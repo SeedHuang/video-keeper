@@ -84,6 +84,7 @@ classDiagram
         +directors
         +cast
         +tags
+        +originWork
     }
     class SoundIP {
         +soundContentType contentType
@@ -222,15 +223,15 @@ classDiagram
 
 ## 功能点
 
-### 视频方面
+### 视频播放（Android App）
 支持主流视频格式与编码，杜比音效与 HDR，4K / 1080p / 720p 60 帧，双击与手势控制，声轨切换，在线与本地字幕。
 
-[查看详情](video.md)
+[查看详情](android/video.md)
 
-### 音乐方面
+### 音乐播放（Android App）
 支持 wav / mp3 / flac 等无损格式，播放特效与封面切换，在线与本地歌词，杜比增强，拖拽调整进度与查看歌词。
 
-[查看详情](music.md)
+[查看详情](android/music.md)
 
 ### 数据传输
 Windows 与 Android 经 Wi-Fi 单向或双向同步，默认增量；仅允许 `video/`、`audio/`、`subtitles/` 三个目录。
