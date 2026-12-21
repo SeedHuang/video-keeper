@@ -1,260 +1,264 @@
 # 我要做一个视频和音频播放器Android App以及它的Electron管理系统，
 
-## 功能点
-### 视频方面：
-+ 支持市面上主流的视频格式，包括但不限于 mp4，mkv，ts等文件
-+ 支持主流视频，音频编码；
-+ 要支持杜比音效，支持hdr
-+ 播放支持60帧播放，如果可以支持智能补帧的话，最好支持；
-+ 双击播放/暂停，支持手势调节亮度、音量、进度条
-+ 支持声轨切换
-+ 支持在线搜索字幕和本地上传字幕，和字幕切换
-+ 支持4k/60帧，1080p/60帧，720p/60帧
-+ 最好支持插帧
+## 设计理念
 
-### 音乐方面：
-+ 支持市面上主流的是音频格式，wav，mp3，flac，等无损格式
-+ 支持音频播放特效和显示音频封面的切换；
-+ 支持在线搜索歌词和本地上传歌词加载；
-+ 支持杜比音效增强；无损播放
-+ 支持拖拽手势调整进度，支持拖拽查看歌词；
+这是 IP 与文件管理的核心，后续功能都按这套结构生长。
+
+### 一、IP 与文件分离
+
+- **IP 是内容身份，文件是物理承载**。一部电影、一集剧、一首歌都是 IP，文件只是它在磁盘上的副本。
+- 同一个 IP 可以有多个文件（不同码率、不同来源），但身份只有一个；换文件不换 IP。
+- 文件被删除、移动、重新编码，IP 定义不受影响；IP 没有文件时只是「暂无可用文件」。
+
+### 二、IP 是泛指，按挂载能力分三类
+
+原作、剧集、季、集、电影、歌曲、有声书都可以是 IP，所以公共字段收在 `IPBase`（id、中英文名、海报）。
+
+| 类别 | 成员 | contentType | 能否挂文件 |
+|---|---|---|---|
+| 分组节点 | TVSeries、Season、Album | 无 | 否 |
+| 终端可播放 IP | Movie、Episode、ShortVideo、Music、Audiobook | 有 | 是 |
+| 来源作品 | OriginWork | 无 | 否 |
+
+`Person`（角色与真人）同样继承 `IPBase`，但只作为被引用对象；`CastMember` 是关系记录，不继承 `IPBase`。
+
+终端可播放 IP 统一继承 `PlayableIPBase`（`IPBase` 的子接口），其下再分两支：`VideoIP`（Movie / Episode / ShortVideo）与 `SoundIP`（Music / Audiobook）。分组节点、来源作品、人员直接继承 `IPBase`。**终端与否、视频侧还是音频侧，在继承层就分开了。**
+
+共有属性提升到中间基类：`VideoIP` 持有导演、出演关系、标签、原著；`SoundIP` 持有专辑、声优/歌手、标签。子类只保留差异化字段——`Episode` 的季与集号、各类型的 `contentType` 字面量。原著至多一个，没有即原创；跨作品引用的 `relatedWorks` 暂不建模。
+
+视频、音频、字幕是**物料**，不是 IP：没有 contentType、不能分组，只能通过 `IPInfo` 绑定终端 IP。
+
+`contentType` 只属于终端可播放 IP，读视图靠它决定渲染成电影、某一集还是短视频。
+
+### 三、绑定 1:1，共享靠同一个 IP
+
+- 每个物料绑定**一个**终端 IP（1:1）。
+- **视频、音轨、非 lrc 字幕绑定 `VideoIP`**：指向同一部电影或同一集，播放时即可互换字幕与音轨。
+- **音乐/有声书物料、lrc 歌词绑定 `SoundIP`**：指向同一首歌或有声书。
+- `Subtitles` 的绑定类型是 `VideoIP | SoundIP`，由文件格式决定走哪一侧。
+
+### 四、引用一律子指向父
+
+- `Episode → Season → TVSeries`、`Music / Audiobook → Album`，分组节点不持有子列表。
+- 这样剧集、专辑、原著的统计只需要一种遍历方向（向上 rollup），不必为两种方向各写一套。
+- 统计结果是**派生视图**：剧集的导演/演员/角色、专辑的曲目、原著的相关作品都不落字段，查询时现算。
+
+### 五、这份 JSON 是读视图
+
+- 类型中的关联对象是**内嵌**的，因为它是读视图——读的时候用最新数据拼接，冗余只是渲染成本。
+- 读视图只出不进：不拿它回写实体，否则内嵌副本会分叉。
+- 落到关系型存储时，独占数据内嵌、共享实体存 id；分界是「独占还是共享」，不是「表还是 JSON」。
+- 子类独有字段（目前只有 `Episode.season` / `num`）先按 `contentType` 用类型守卫收窄再读，禁止 `as unknown as` 直接绕过类型检查。
+
+```typescript
+/** 按 contentType 收窄到具体类型 */
+function asEpisode(ip: VideoIP): ip is Episode {
+  return ip.contentType === "episode";
+}
+```
+
+### 六、文件层与目录对齐
+
+- `FileBase` 统一 id、文件名、hash、路径与时间；物料四类：`Video`、`Track`、`Sound`、`Subtitles`，其中 `Track` 与 `Sound` 共用 `Audio` 基类。
+- 拆分依据是**物理属性**，不是作品类型：`Track` 多了语种与评论标记；`Sound` 没有额外属性，是歌还是有声书由绑定的 IP 决定。
+- 语言只作为物理属性出现在音轨与字幕上（播放切换用）；音乐、有声书的语言属于 IP 层元数据，当前不建模。
+- 目录与类型对应：`video/`、`audio/`（音轨与音乐共用）、`subtitles/`，同步白名单只放这三类目录，其余路径一律不传。
+
+### 七、类关系视图
+
+IP 层：全部继承 `IPBase`；实线箭头是引用，方向一律子指向父（分组节点不持有子列表）。
+
+```mermaid
+classDiagram
+    class IPBase {
+        +string id
+        +string zhName
+        +string foreignName
+        +string poster
+    }
+    class PlayableIPBase {
+        +contentType
+    }
+    class VideoIP {
+        +videoContentType contentType
+        +directors
+        +cast
+        +tags
+    }
+    class SoundIP {
+        +soundContentType contentType
+        +album
+        +voicers
+        +tags
+    }
+    class TVSeries
+    class Season {
+        +number num
+    }
+    class Album
+    class Movie
+    class Episode {
+        +number num
+    }
+    class ShortVideo
+    class Music
+    class Audiobook
+    class OriginWork {
+        +author
+    }
+    class Person {
+        +boolean isACharacter
+    }
+    class Tag {
+        +string id
+        +string zhName
+        +string foreignName
+    }
+    class Dimension {
+        +string id
+        +string zhName
+        +string foreignName
+    }
+    class CastMember {
+        +Person character
+        +Person actor
+    }
+
+    IPBase <|-- TVSeries
+    IPBase <|-- Season
+    IPBase <|-- Album
+    IPBase <|-- PlayableIPBase
+    IPBase <|-- OriginWork
+    IPBase <|-- Person
+
+    PlayableIPBase <|-- VideoIP
+    PlayableIPBase <|-- SoundIP
+    VideoIP <|-- Movie
+    VideoIP <|-- Episode
+    VideoIP <|-- ShortVideo
+    SoundIP <|-- Music
+    SoundIP <|-- Audiobook
+
+    Season --> TVSeries : series
+    Episode --> Season : season
+    Music --> Album : album
+    Audiobook --> Album : album
+    VideoIP --> OriginWork : originWork
+
+    Movie *-- CastMember : cast
+    Episode *-- CastMember : cast
+    ShortVideo *-- CastMember : cast
+    CastMember --> Person : character / actor
+    Movie --> Person : directors
+    Episode --> Person : directors
+    ShortVideo --> Person : directors
+    Music --> Person : voicers
+    Audiobook --> Person : voicers
+    OriginWork --> Person : author
+
+    Movie --> Tag : tags
+    Episode --> Tag : tags
+    ShortVideo --> Tag : tags
+    Music --> Tag : tags
+    Audiobook --> Tag : tags
+    Tag --> Dimension : dimensions
+```
+
+文件层：四类物料都不是 IP；`Video`、`Track` 绑视频侧，`Sound` 绑音频侧，`Subtitles` 按格式走两侧。
+
+```mermaid
+classDiagram
+    class FileBase {
+        +string id
+        +string name
+        +string hash
+        +string path
+        +Date createTime
+        +Date lastModifiedTime
+    }
+    class Multimedia {
+        +number duration
+    }
+    class Video {
+        +videoType type
+    }
+    class Audio {
+        +audioType type
+    }
+    class Track {
+        +string lang
+        +boolean isDirector
+    }
+    class Sound
+    class Subtitles {
+        +subTitlesType type
+        +string lang
+    }
+
+    FileBase <|-- Video
+    FileBase <|-- Audio
+    FileBase <|-- Subtitles
+    Multimedia <|-- Video
+    Multimedia <|-- Audio
+    Audio <|-- Track
+    Audio <|-- Sound
+    Video --> VideoIP : IPInfo
+    Track --> VideoIP : IPInfo
+    Sound --> SoundIP : IPInfo
+    Subtitles --> VideoIP : IPInfo（非 lrc）
+    Subtitles --> SoundIP : IPInfo（lrc）
+```
+
+> 两图为 Mermaid 语法，GitHub 与支持 Mermaid 的编辑器可直接渲染；不支持时显示为代码块，按文本也能读出继承与引用关系。
+
+### 为什么这样设计
+
+- **身份唯一**：统计、去重、共享判断都只认 IP id。
+- **类型自证**：终端与分组节点在继承层就分叉（`PlayableIPBase` vs `IPBase`），无需额外约定或运行时判断。
+- **物料不冒充身份**：音轨不再单独建 IP，它就是绑到视频 IP 上的音频物料，与字幕同等地位。
+- **可扩展**：新增内容类型（综艺、广播剧）只要继承 `IPBase` 并加入终端联合，绑定与统计自动可用。
+- **一处定义**：分组、绑定、聚合各有唯一表达，不会出现两套遍历逻辑。
+- **文件可替换**：升级画质、补字幕只动文件层，内容身份不变。
+
+## 功能点
+
+### 视频方面
+支持主流视频格式与编码，杜比音效与 HDR，4K / 1080p / 720p 60 帧，双击与手势控制，声轨切换，在线与本地字幕。
+
+[查看详情](video.md)
+
+### 音乐方面
+支持 wav / mp3 / flac 等无损格式，播放特效与封面切换，在线与本地歌词，杜比增强，拖拽调整进度与查看歌词。
+
+[查看详情](music.md)
 
 ### 数据传输
-+ windows指定文件夹，和android文件夹机器内容通过wifi进行单向，或双向文件的全量和增量同步（默认增量）；
-+ 上述文件夹只限于video-keeper文件夹，以及下辖的video/<视频名>/video文件，audio文件，字幕文件，以及music/<音频名称>/音频文件，歌词文件，其他文件夹其下文件均不可以传输；
+Windows 与 Android 经 Wi-Fi 单向或双向同步，默认增量；仅允许 `video/`、`audio/`、`subtitles/` 三个目录。
+
+[查看详情](data-transfer.md)
 
 ### 资源管理（Electron应用）
-1. 所有视频和音乐存储在resource文件夹下，不设置默认resource文件夹，如果没有设置过resource文件夹，则打开应用就会跳出弹窗，让用户选择文件夹，或者新建文件夹作为resource文件夹
-2. 支持windows本地和app端的双向全量/增量管理，只要同时处于统一wifi下，两者如果同时在线，就可以建立通信通道，方便双向传输，是否使用socket技术是一个选项
-3. 
+resource 目录选择、双端全量/增量同步、端口与防火墙策略；用户配置持久化在 `%USERPROFILE%\.video-keeper` 下，卸载重装不丢失。
 
-
+[查看详情](resource-management.md)
 
 ### 信息来源
-视频，音频信息，以及标签分析的来源于对应的视频网站和音频网站的爬取，我希望可以建立自己的爬取能力，爬取的能力是不是有第三方解决方案可以使用，并且有通用的方式指定我要爬取什么？这样方便以后可以扩展爬取能力；
+视频、音频与标签信息来自站点爬取，需要可扩展的爬取能力，以及通用的「抓取什么」的指定方式。
 
+[查看详情](data-source.md)
 
+### 安全
+Android 与 PC 各自独立的账号与门锁策略：密码哈希、生物识别、后台重验证档位、存储保护与威胁边界。
 
-
+[查看详情](security.md)
 
 ### 类型定义
-```typescript
-// 视频内容类型
-type videoContentType = "movie" | "tvSeries" | "shortVideo";
+IP、文件、用户与设置三层 TypeScript 契约，JSDoc 标准注释，合并后可直接生成 JSON Schema。
 
-// 音频类型
-type soundContentType = "track" | "music" | "audiobook"
+| 文件 | 内容 |
+|---|---|
+| [IP 层](types/ip.md) | 内容类型枚举、维度与标签、IP 基类（PlayableIPBase / VideoIP / SoundIP）、原著与人物、出演关系，以及电影、剧集、季、集、短视频、专辑、歌曲、有声书 |
+| [文件层](types/file.md) | 文件格式枚举、播放属性、文件基类，以及视频、音轨、音乐/有声书、字幕四类物料 |
+| [用户与设置层](types/user.md) | 门锁延迟枚举、用户、验证状态，以及 Android 端与 PC 端设置 |
 
-// 视频文件格式类型
-type videoType = "MP4" | "AVI" | "MOV" | "MKV" | "WebM" | "3GP" | "FLV" | "MPEG";
-
-// 音频文件格式类型
-type audioType = "WAV" | "AIFF" | "FLAC" | "ALAC" | "MP3" | "AAC";
-
-// 字幕文件格式类型
-type subTitlesType = "srt" | "sub" | "lrc" | "ssa" | "ass";
-```
-
-```typescript
-interface Multimedia {
-  // 播放时间
-  durations: number;
-}
-```
-
-```typescript
-interface Dimension {
-  // 维度id
-  id: string;
-  // 中文名称
-  zhName: string;
-  // 外国名称
-  foreignName: string;
-}
-```
-
-```typescript
-interface Tag {
-  // 标签id
-  id: string;
-  // 中文名称
-  zhName: string;
-  // 外国名称
-  foreignName: string;
-  // 维度
-  dimensions:Array<Dimension>
-}
-```
-
-
-
-```typescript
-interface FileBase {
-  // id
-  id: string;
-  // 文件名称
-  name: string;
-  // 文件hash
-  hash: string;
-  // 文件存储i地址
-  path: string;
-  // 入库时间
-  createTime: Date;
-  // 修改时间
-  lastModifiedTime: Date;
-}
-```
-
-```typescript
-interface IPBase {
-  // id
-  id:string;
-  // 原著中文名称
-  zhName: string;
-  // 原著外文名称
-  foreignName?: string;
-  // 原著图
-  poster?: string;
-}
-```
-
-```typescript
-interface OriginWork extends IPBase {
-  // 作者们
-  author: Array<Person>
-}
-```
-
-```typescript
-// 人物是啥？除了角色不是真人之外，其他的人物都是真人，他们既可以是导演，演员，作者，歌手，等；
-interface Person extends IPBase {
-  // 是否角色
-  isACharacter: boolean;
-}
-```
-
-```typescript
-interface Movie extends IPBase {
-  // 导演们
-  directors?: Array<Person>;
-  // 角色们
-  character?: Array<Person>;
-  // 演员们
-  actors?: Array<Person>;
-  // 原著
-  originWork: OriginWork;
-  //内容类型
-  contentType: "movie";
-}
-```
-
-```typescript
-interface TVSeries extends IPBase {
-  // 季
-  season: number;
-}
-```
-
-```typescript
-interface Episode extends IPBase {
-  // 季
-  season: number;
-  // 集
-  num: number;
-  // 导演们
-  directors?: Array<Person>;
-  // 角色们
-  character?: Array<Person>;
-  // 演员们
-  actors?: Array<Person>;
-  // 原著
-  originWork: OriginWork;
-  // 标签
-  tags: Array<Tag>;
-  //内容类型
-  contentType: "tvSeries";
-}
-```
-
-```typescript
-interface ShortVideo extends IPBase {
-  // 导演们
-  directors?: Array<Person>;
-  // 角色们
-  character?: Array<Person>;
-  // 演员们
-  actors?: Array<Person>;
-  // 原著
-  originWorks?: Array<OriginWork>;
-  //内容类型
-  contentType: "shortVideo";
-}
-```
-
-```typescript
-interface Album extends IPBase {
-
-}
-```
-
-```typescript
-interface Music extends IPBase {
-  // 专辑
-  album? Album;
-  // 声优/歌手
-  voicers: Array<Person>;
-  // IP相关信息
-  tags: Array<Tag>;
-  // 内容类型
-  contentType: "music";
-}
-```
-
-```typescript
-interface Audiobook extends IPBase {
-  // 专辑
-  album? Album;
-  // 声优/歌手
-  voicers: Array<Person>;
-  // IP相关信息
-  tags: Array<Tag>;
-  // 内容类型
-  contentType: "audiobook";
-}
-```
-
-```typescript
-interface Track extends IPBase {
-  // 内容类型
-  contentType: "track";
-}
-```
-
-```typescript
-interface Audio extends FileBase, Multimedia {
-  // 音频类型
-  type: audioType;
-  // IP信息 
-  IPInfo：Array<IPBase>;
-}
-```
-
-```typescript
-interface Subtitles extends FileBase {
-  // 字幕文件类型
-  type: subTitlesType;
-  // IP相关信息
-  IPInfo: Array<IPBase>;
-}
-```
-
-```typescript
-interface Video extends FileBase, Multimedia {
-  // 视频文件类型
-  type: videoType;
-  // IP相关信息
-  IPInfo: Array<IPBase>;
-}
-```
-
-### 
+> 三层不能独立编译：文件层的 `VideoIP` / `SoundIP` 引用 IP 层类型，生成 Schema 或代码前需先合并。
