@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 视频首页</title>
+<style>
+  /* Token 来源：android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F0F0F0; --text-2: rgba(255,255,255,.6); --text-3: rgba(255,255,255,.4);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { color: var(--text); font-family: var(--font); line-height: 1.6; padding: 40px 24px 64px; position: relative; }
+  body::after { content:''; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.015) 3px 4px); }
+  ::-webkit-scrollbar { width: 7px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  .wrap { max-width: 1340px; margin: 0 auto; }
+
+  header { margin-bottom: 26px; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.55); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 10px; max-width: 900px; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  .stage { display: grid; grid-template-columns: repeat(4, 300px); gap: 24px; align-items: start; justify-content: start; overflow-x: auto; padding-bottom: 4px; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .col-title { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-3);
+    border-bottom: 2px solid var(--line-red); padding-bottom: 6px; }
+  .col-title b { color: var(--cyan); font-weight: 600; }
+
+  .device { width: 300px; height: 600px; background: #08080f; border: 1px solid var(--line);
+    border-radius: 9px; padding: 7px; box-shadow: 0 26px 60px rgba(0,0,0,.65); }
+  .screen { width: 100%; height: 100%; background: var(--container); border-radius: 4px;
+    overflow: hidden; display: flex; flex-direction: column; position: relative; }
+
+  .statusbar { height: 22px; flex: 0 0 22px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 9px; color: var(--text-3); }
+  .statusbar .bars { display: flex; gap: 3px; align-items: flex-end; }
+  .statusbar .bars i { display: block; width: 3px; background: var(--text-3); }
+  .statusbar .bars i:nth-child(1) { height: 4px; }
+  .statusbar .bars i:nth-child(2) { height: 7px; }
+  .statusbar .bars i:nth-child(3) { height: 10px; background: var(--cyan); }
+
+  .topbar { flex: 0 0 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    border-bottom: 1px solid var(--line); background: rgba(22,22,22,.98); }
+  .topbar .t { flex: 1; font-size: 13px; font-weight: 600; letter-spacing: .06em; }
+  .topbar .ic { width: 26px; height: 26px; display: grid; place-items: center;
+    border: 1px solid var(--line); clip-path: var(--clip-sm); color: var(--text-2); }
+  .topbar .ic svg { width: 14px; height: 14px; }
+
+  /* 轮播 */
+  .carousel { position: relative; margin: 10px 12px 0; aspect-ratio: 16 / 9; overflow: hidden;
+    border: 1px solid var(--line); clip-path: var(--cyber-clip);
+    background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.02) 3px 4px),
+                linear-gradient(135deg, rgba(94,246,255,.2), rgba(22,22,31,.96) 58%, var(--elevated)); }
+  .carousel .shade { position: absolute; inset: 0; background: linear-gradient(to top, rgba(8,8,15,.92) 0%, rgba(8,8,15,.1) 58%, transparent 100%); }
+  .cinfo { position: absolute; left: 10px; right: 10px; bottom: 22px; }
+  .ctitle { font-size: 13px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .csub { margin-top: 2px; font-size: 9px; color: var(--text-3); letter-spacing: .04em; }
+  .cdots { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; justify-content: center; gap: 4px; }
+  .cdots i { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.3); }
+  .cdots i.on { background: var(--cyan); }
+  .ctags { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+  .ctags .tag, .ctags .tag-logo { background: rgba(8,8,15,.6); }
+  .ctags .tag-logo.dolby { background: rgba(247,80,73,.26); }
+
+  /* Tab */
+  .tabs { flex: 0 0 42px; display: flex; align-items: stretch; padding: 0 6px;
+    border-bottom: 1px solid var(--line); background: rgba(22,22,22,.98); position: relative; }
+  .tabs.stuck { box-shadow: 0 8px 16px rgba(0,0,0,.55); }
+  .tab { position: relative; flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; letter-spacing: .06em; color: var(--text-3); }
+  .tab.on { color: var(--cyan); font-weight: 700; }
+  .tab.on::after { content: ''; position: absolute; left: 26%; right: 26%; bottom: -1px; height: 2px; background: var(--cyan); }
+  .badge { position: absolute; top: 5px; right: 8px; min-width: 13px; height: 13px; padding: 0 3px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 8px; font-weight: 700; color: #fff; background: var(--red);
+    clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px); }
+
+  /* 列表 */
+  .list { flex: 1; overflow: hidden; padding: 4px 12px 0; }
+  .acard { display: flex; align-items: center; gap: 10px; padding: 8px; margin-bottom: 4px;
+    background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); position: relative; }
+  .thumb { position: relative; flex: 0 0 auto; width: 96px; height: 54px; overflow: hidden;
+    border: 1px solid var(--line); clip-path: var(--clip-sm);
+    background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.02) 3px 4px),
+                linear-gradient(135deg, rgba(94,246,255,.18), rgba(22,22,31,.95) 58%, var(--elevated)); }
+  .tbadge { position: absolute; top: 4px; left: 4px; width: 13px; height: 13px; display: grid; place-items: center;
+    background: rgba(8,8,15,.72); border: 1px solid var(--line); clip-path: var(--clip-sm); color: var(--cyan); }
+  .tbadge svg { width: 8px; height: 8px; }
+  .abody { flex: 1; min-width: 0; }
+  .aline { display: flex; align-items: center; gap: 6px; }
+  .atitle { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .adur { flex: 0 0 auto; font-size: 9px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .asub { margin-top: 2px; font-size: 8.5px; color: var(--text-3); letter-spacing: .04em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .atags { display: flex; align-items: center; gap: 4px; margin-top: 4px; height: 14px; }
+  .tag { display: inline-flex; align-items: center; justify-content: center; height: 14px;
+    font-size: 8px; letter-spacing: .08em; text-transform: uppercase; padding: 0 4px;
+    border: 1px solid var(--line); color: var(--text-2); clip-path: var(--clip-sm); }
+  .tag-res { color: var(--yellow); border-color: rgba(240,181,55,.45); }
+  .tag-logo { display: inline-flex; align-items: center; justify-content: center; height: 14px; padding: 0 4px;
+    border: 1px solid var(--line-cyan); clip-path: var(--clip-sm); }
+  .tag-logo.dolby { border-color: var(--line-red); background: rgba(247,80,73,.12); }
+  .tag-logo svg { width: auto; height: 7px; display: block; }
+  .logo-hdr { color: var(--cyan); }
+  .logo-dolby { color: var(--red); }
+  .acard.miss { opacity: .55; }
+  .miss-tag { position: absolute; top: 6px; right: 6px; font-size: 8px; letter-spacing: .08em;
+    padding: 0 4px; height: 14px; display: inline-flex; align-items: center;
+    color: var(--red); border: 1px solid var(--line-red); background: rgba(247,80,73,.14); clip-path: var(--clip-sm); }
+
+  /* 底部导航 */
+  .navbar { flex: 0 0 52px; border-top: 1px solid var(--line); background: rgba(22,22,22,.98);
+    display: flex; align-items: center; justify-content: space-around; padding: 0 4px 3px; }
+  .navitem { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 8.5px;
+    letter-spacing: .06em; color: var(--text-3); padding: 5px 10px; }
+  .navitem svg { width: 15px; height: 15px; }
+  .navitem.on { color: #fff; background: rgba(247,80,73,.9); clip-path: var(--cyber-clip); }
+
+  /* 空态 */
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 0 24px 46px; text-align: center; }
+  .empty .big { width: 38px; height: 38px; color: rgba(94,246,255,.32); margin-bottom: 12px; }
+  .empty .msg { font-size: 11.5px; color: var(--text-2); }
+  .empty .hint2 { margin-top: 6px; font-size: 9.5px; color: var(--text-3); line-height: 1.6; }
+
+  .cap { font-size: 10.5px; color: var(--text-3); line-height: 1.6; max-width: 300px; }
+  .cap b { color: var(--text-2); font-weight: 600; }
+  .cap code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  .notes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 8px; }
+  .note { background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); padding: 12px 14px; }
+  .note h3 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin-bottom: 7px; }
+  .note ul { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--text-2); }
+  .note li::before { content: '//'; color: var(--red); margin-right: 6px; }
+  .note code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  footer { margin-top: 22px; font-size: 10.5px; color: var(--text-3); }
+  footer code { font-family: var(--mono); color: var(--cyan); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Android · Video Home</div>
+    <h1>Video Home <em>Preview</em></h1>
+    <div class="sub">
+      底部导航「视频」对应的页面：只收电影 / 剧集 / 短视频，音频侧内容不出现。
+      与音频首页是同一套骨架的两个实例——轮播 + Tab + 列表，差别只在内容类型与轮播对象。
+    </div>
+  </header>
+
+  <div class="stage">
+    <!-- 01 电影 Tab -->
+    <div class="col">
+      <div class="col-title">01 <b>首屏</b> · 轮播 + 电影 Tab</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="t">视频首页</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></div>
+          </div>
+
+          <div class="carousel">
+            <div class="shade"></div>
+            <div class="ctags">
+              <span class="tag tag-logo"><svg class="logo-hdr" viewBox="3 9 18 6"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+              <span class="tag tag-logo dolby"><svg class="logo-dolby" viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+              <span class="tag tag-res">4K</span>
+            </div>
+            <div class="cinfo">
+              <div class="ctitle">奥本海默</div>
+              <div class="csub">电影 · 2023 · 3:00:00</div>
+            </div>
+            <div class="cdots"><i></i><i class="on"></i><i></i></div>
+          </div>
+
+          <div class="tabs">
+            <div class="tab on">电影<span class="badge">3</span></div>
+            <div class="tab">剧集<span class="badge">2</span></div>
+            <div class="tab">短视频<span class="badge">5</span></div>
+          </div>
+
+          <div class="list">
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">星际穿越</span><span class="adur">2:49:00</span></div>
+                <div class="asub">2014 · 电影</div>
+                <div class="atags">
+                  <span class="tag tag-logo"><svg class="logo-hdr" viewBox="3 9 18 6"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+                  <span class="tag tag-logo dolby"><svg class="logo-dolby" viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+                  <span class="tag tag-res">4K</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">沙丘 2</span><span class="adur">2:46:00</span></div>
+                <div class="asub">2024 · 电影</div>
+                <div class="atags">
+                  <span class="tag tag-logo dolby"><svg class="logo-dolby" viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+                  <span class="tag tag-res">4K</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">让子弹飞</span><span class="adur">2:12:00</span></div>
+                <div class="asub">2010 · 电影</div>
+                <div class="atags"><span class="tag tag-res">1080p</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="navbar">
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</div>
+            <div class="navitem on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">轮播取<b>电影 + 剧集</b>混排的最近 3 个（剧集按最新一集算），<b>短视频不进轮播</b>。电影卡右上挂 HDR / 杜比 / 分辨率（取最优物料），剧集卡不挂。下方三个 Tab 都带未看新增角标：电影 3、剧集 2、短视频 5。</div>
+    </div>
+
+    <!-- 02 剧集 Tab -->
+    <div class="col">
+      <div class="col-title">02 <b>切 Tab</b> · 剧集 + 吸顶</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="t">视频首页</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></div>
+          </div>
+
+          <div class="tabs stuck">
+            <div class="tab">电影<span class="badge">3</span></div>
+            <div class="tab on">剧集</div>
+            <div class="tab">短视频<span class="badge">5</span></div>
+          </div>
+
+          <div class="list">
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">星际迷航</span><span class="adur">12 集</span></div>
+                <div class="asub">3 季 · 2024</div>
+                <div class="atags">
+                  <span class="tag tag-logo dolby"><svg class="logo-dolby" viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+                  <span class="tag tag-res">4K</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">三体</span><span class="adur">30 集</span></div>
+                <div class="asub">1 季 · 2023</div>
+                <div class="atags">
+                  <span class="tag tag-logo"><svg class="logo-hdr" viewBox="3 9 18 6"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+                  <span class="tag tag-res">4K</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">老友记</span><span class="adur">236 集</span></div>
+                <div class="asub">10 季 · 1994</div>
+                <div class="atags"><span class="tag tag-res">1080p</span></div>
+              </div>
+            </div>
+
+            <div class="acard miss">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">灌篮高手</span><span class="adur">101 集</span></div>
+                <div class="asub">物料缺失 · 去 PC 端同步</div>
+                <div class="atags"><span class="tag tag-res">1080p</span></div>
+              </div>
+              <span class="miss-tag">文件缺失</span>
+            </div>
+          </div>
+
+          <div class="navbar">
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</div>
+            <div class="navitem on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">轮播滚出后 <b>Tab 吸顶</b>；切到「剧集」时该 Tab 角标清零，电影 3 / 短视频 5 保留。剧集按<b>部</b>呈现：时长位是可播集数，副行是「季数 · 年份」，不展开季与集。</div>
+    </div>
+
+    <!-- 03 短视频 Tab -->
+    <div class="col">
+      <div class="col-title">03 <b>短视频</b> Tab</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="t">视频首页</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></div>
+          </div>
+
+          <div class="tabs stuck">
+            <div class="tab">电影<span class="badge">3</span></div>
+            <div class="tab">剧集<span class="badge">2</span></div>
+            <div class="tab on">短视频</div>
+          </div>
+
+          <div class="list">
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">赛博朋克夜景实拍</span><span class="adur">00:42</span></div>
+                <div class="asub">短视频</div>
+                <div class="atags">
+                  <span class="tag tag-logo"><svg class="logo-hdr" viewBox="3 9 18 6"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+                  <span class="tag tag-res">4K</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">厨房 30 秒：煎牛排</span><span class="adur">00:58</span></div>
+                <div class="asub">短视频</div>
+                <div class="atags"><span class="tag tag-res">1080p</span></div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">地铁站的猫</span><span class="adur">00:21</span></div>
+                <div class="asub">短视频</div>
+                <div class="atags"><span class="tag tag-res">1080p</span></div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">雨天的便利店</span><span class="adur">01:12</span></div>
+                <div class="asub">短视频</div>
+                <div class="atags"><span class="tag tag-res">1080p</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="navbar">
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</div>
+            <div class="navitem on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">短视频是<b>单条内容</b>：卡面只显示时长与规格，副行固定「短视频」，点击直接可播；它们不进轮播，但照常进列表、也计入自己的 Tab 角标。</div>
+    </div>
+
+    <!-- 04 只有短视频的空态 -->
+    <div class="col">
+      <div class="col-title">04 <b>只有短视频</b> · 轮播不渲染</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="t">视频首页</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></div>
+          </div>
+
+          <div class="tabs">
+            <div class="tab on">电影</div>
+            <div class="tab">剧集</div>
+            <div class="tab">短视频<span class="badge">5</span></div>
+          </div>
+
+          <div class="empty">
+            <svg class="big" viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>
+            <div class="msg">还没有电影内容</div>
+            <div class="hint2">去 PC 端同步，或切到「短视频」看已有的 5 条</div>
+          </div>
+
+          <div class="navbar">
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</div>
+            <div class="navitem on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">库里只有短视频时：<b>轮播整块不渲染</b>，Tab 条直接顶到标题栏下；切到空的「电影」只给该 Tab 的空态，Tab 不隐藏、不置灰、位置不跳。</div>
+    </div>
+
+    <!-- 规则 -->
+    <div class="notes">
+      <div class="note">
+        <h3>轮播</h3>
+        <ul>
+          <li>电影 + 剧集混排取最近 3 个；<b>短视频不进</b></li>
+          <li>「最近上传」按子项算：电影看物料、剧集看最新一集</li>
+          <li>5s 自动、手动后暂停 5s；1 个时不动、0 个不渲染</li>
+          <li>16:9 大卡，右上不挂 HDR / 杜比（多物料没有统一规格）</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>Tab</h3>
+        <ul>
+          <li>三项固定：电影 → 剧集 → 短视频，默认电影</li>
+          <li>切换：内容 fade through 90/210 + 指示线横移 240ms（通用规格见 layout）</li>
+          <li>每 Tab 独立保存滚动与分页游标，切回不重查</li>
+          <li>不做「最近观看」，也不设排行榜</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>角标</h3>
+        <ul>
+          <li>三个 Tab 都带；数 = 上次查看后新增的可播条数</li>
+          <li>电影按部、剧集按<b>有更新的剧数</b>（不是集数）、短视频按条</li>
+          <li>≥1 才显示，<code>&gt; 99</code> 显示 <code>99+</code>；切入即清零且只清一个</li>
+          <li>与首页入口的总量角标口径不同</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>列表与排序</h3>
+        <ul>
+          <li>页大小 20、距底 2 屏、按稳定 id 去重</li>
+          <li>电影 / 短视频卡：时长位 = 时长；剧集：时长位 = 可播集数</li>
+          <li>剧集只到「部」，不展开季与集，点进详情再选</li>
+          <li>排序固定创建时间降序；轮播看子项、列表看创建时间</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <footer>规范：<code>pages/videoHome/index.md</code> · 同构的音频侧见 <code>pages/soundHome/index.md</code> · 卡片见 <code>components/card/index.md</code></footer>
+</div>
+</body>
+</html>
