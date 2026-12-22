@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 音频详情</title>
+<style>
+  /* Token 来源：android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F0F0F0; --text-2: rgba(255,255,255,.6); --text-3: rgba(255,255,255,.4);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { color: var(--text); font-family: var(--font); line-height: 1.6; padding: 40px 24px 64px; position: relative; }
+  body::after { content:''; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.015) 3px 4px); }
+  ::-webkit-scrollbar { width: 7px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  .wrap { max-width: 1700px; margin: 0 auto; }
+
+  header { margin-bottom: 26px; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.55); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 10px; max-width: 900px; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  .stage { display: grid; grid-template-columns: repeat(5, 300px); gap: 24px; align-items: start; justify-content: start; overflow-x: auto; padding-bottom: 4px; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .col-title { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-3);
+    border-bottom: 2px solid var(--line-red); padding-bottom: 6px; }
+  .col-title b { color: var(--cyan); font-weight: 600; }
+
+  .device { width: 300px; height: 600px; background: #08080f; border: 1px solid var(--line);
+    border-radius: 9px; padding: 7px; box-shadow: 0 26px 60px rgba(0,0,0,.65); }
+  .screen { width: 100%; height: 100%; background: var(--container); border-radius: 4px;
+    overflow: hidden; display: flex; flex-direction: column; position: relative; }
+
+  .statusbar { height: 22px; flex: 0 0 22px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 9px; color: var(--text-3); }
+  .statusbar .bars { display: flex; gap: 3px; align-items: flex-end; }
+  .statusbar .bars i { display: block; width: 3px; background: var(--text-3); }
+  .statusbar .bars i:nth-child(1) { height: 4px; }
+  .statusbar .bars i:nth-child(2) { height: 7px; }
+  .statusbar .bars i:nth-child(3) { height: 10px; background: var(--cyan); }
+
+  .topbar { flex: 0 0 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+  .topbar .ic { width: 24px; height: 24px; display: grid; place-items: center; color: var(--text-2); }
+  .topbar .ic svg { width: 13px; height: 13px; }
+  .topbar .t { flex: 1; text-align: center; font-size: 11px; letter-spacing: .1em; color: var(--text-2); }
+
+  /* 唱片区 */
+  .stage-area { flex: 0 0 auto; display: grid; place-items: center; padding: 14px 0 8px; }
+  .disc { position: relative; width: 196px; height: 196px; border-radius: 50%;
+    background: repeating-radial-gradient(circle at center, rgba(255,255,255,.045) 0 1px, transparent 1px 5px),
+                linear-gradient(150deg, rgba(240,181,55,.22), rgba(22,22,31,.97) 62%, #101018);
+    border: 1px solid var(--line); animation: spin 20s linear infinite; }
+  .disc::after { content: ''; position: absolute; inset: 34%; border-radius: 50%;
+    background: var(--container); border: 1px solid var(--line); }
+  .disc.paused { animation-play-state: paused; }
+  .disc.flat { border-radius: 6px; animation: none; width: 172px; height: 172px; }
+  .disc.flat::after { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* 歌词 */
+  .lyrics { width: 100%; padding: 6px 26px; display: flex; flex-direction: column; align-items: center;
+    gap: 9px; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent); }
+  .ly { font-size: 10px; color: rgba(255,255,255,.35); text-align: center; line-height: 1.4; }
+  .ly.cur { font-size: 12.5px; color: var(--cyan); font-weight: 600; }
+
+  /* 歌曲信息 */
+  .sinfo { padding: 6px 20px 0; text-align: center; }
+  .sname { font-size: 17px; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sartist { margin-top: 3px; font-size: 10px; color: var(--text-2); }
+  .salbum { margin-top: 1px; font-size: 9px; color: var(--text-3); }
+  .salbum b { color: var(--text-2); font-weight: 500; }
+
+  /* 进度 */
+  .prog { padding: 10px 20px 0; }
+  .pbar { height: 3px; background: rgba(255,255,255,.14); position: relative; }
+  .pbar i { display: block; height: 100%; background: var(--cyan); }
+  .pbar b { position: absolute; top: 50%; width: 7px; height: 7px; border-radius: 50%; background: #fff; transform: translate(-50%,-50%); }
+  .pt { display: flex; justify-content: space-between; margin-top: 4px; font-size: 8px;
+    color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+  /* 控制 */
+  .ctl { display: flex; align-items: center; justify-content: center; gap: 28px; padding: 8px 0 2px; }
+  .cbtn { display: grid; place-items: center; color: var(--text-2); }
+  .cbtn svg { width: 18px; height: 18px; }
+  .cplay { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--cyan); color: #0E0E17; }
+  .cplay svg { width: 18px; height: 18px; }
+  .subctl { display: flex; align-items: center; justify-content: space-between; padding: 4px 40px 0;
+    font-size: 8.5px; color: var(--text-3); letter-spacing: .06em; }
+  .subctl .hl { color: var(--cyan); }
+
+  /* 底部操作 */
+  .bottombar { margin-top: auto; display: flex; align-items: center; justify-content: space-around;
+    padding: 8px 12px 12px; border-top: 1px solid var(--line); font-size: 8.5px; color: var(--text-3); }
+  .bq { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;
+    border: 1px solid var(--line-cyan); background: var(--cyan-soft); color: var(--cyan); clip-path: var(--clip-sm); }
+  .bi { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .bi svg { width: 14px; height: 14px; }
+
+  /* 音质弹层 */
+  .mask { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--elevated);
+    border-top: 1px solid var(--line-cyan); clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px); }
+  .sheet h4 { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); padding: 10px 14px 6px; }
+  .qrow { display: flex; align-items: center; gap: 8px; padding: 10px 14px; font-size: 11px;
+    border-top: 1px solid rgba(255,255,255,.05); color: var(--text-2); }
+  .qrow.on { color: var(--cyan); background: rgba(94,246,255,.08); }
+  .qrow .q { flex: 1; }
+  .qrow .sz { font-size: 9px; color: var(--text-3); }
+  .qrow .ck { width: 12px; height: 12px; opacity: 0; }
+  .qrow.on .ck { opacity: 1; }
+
+  /* 播放列表弹层：分段 + 紧凑行 */
+  .segs { display: flex; gap: 6px; padding: 0 14px 6px; overflow-x: auto; }
+  .segs::-webkit-scrollbar { display: none; }
+  .seg { flex: 0 0 auto; height: 24px; display: inline-flex; align-items: center; padding: 0 9px;
+    font-size: 9.5px; color: var(--text-2); border: 1px solid var(--line); clip-path: var(--clip-sm); white-space: nowrap; }
+  .seg.on { background: var(--cyan); border-color: var(--cyan); color: #0E0E17; font-weight: 700; }
+  .crow { position: relative; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 8px;
+    border-top: 1px solid rgba(255,255,255,.06); font-size: 12.5px; color: var(--text-2); }
+  .crow.on { background: linear-gradient(90deg, rgba(94,246,255,.1), transparent 62%); color: #fff; }
+  .crow.on::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--cyan); }
+  .crow.on::after { content: '✓'; position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    font-size: 10px; color: var(--cyan); }
+  .idx { flex: 0 0 24px; text-align: right; font-size: 9.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .crow.on .idx { color: var(--cyan); }
+  .cname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cdur { flex: 0 0 auto; margin-right: 18px; font-size: 9.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+  .cap { font-size: 10.5px; color: var(--text-3); line-height: 1.6; max-width: 300px; }
+  .cap b { color: var(--text-2); font-weight: 600; }
+  .cap code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  .notes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 18px; }
+  .note { background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); padding: 12px 14px; }
+  .note h3 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin-bottom: 7px; }
+  .note ul { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--text-2); }
+  .note li::before { content: '//'; color: var(--red); margin-right: 6px; }
+  .note code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  footer { margin-top: 22px; font-size: 10.5px; color: var(--text-3); }
+  footer code { font-family: var(--mono); color: var(--cyan); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Android · Sound Detail</div>
+    <h1>Sound Detail <em>Preview</em></h1>
+    <div class="sub">
+      参照音乐 App 的详情页：<b>居中唱片 / 歌词 + 歌名歌手 + 进度 + 三主控 + 底部操作</b>。整页不滚动，只放本项目能做的事。
+    </div>
+  </header>
+
+  <div class="stage">
+    <!-- 01 音乐 · 封面 -->
+    <div class="col">
+      <div class="col-title">01 <b>音乐</b> · 封面态（播放中）</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">正在播放</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/></svg></div>
+          </div>
+
+          <div class="stage-area"><div class="disc"></div></div>
+
+          <div class="sinfo">
+            <div class="sname">Cornfield Chase</div>
+            <div class="sartist">Hans Zimmer</div>
+            <div class="salbum">专辑：<b>Interstellar OST</b></div>
+          </div>
+
+          <div class="prog">
+            <div class="pbar"><i style="width:34%"></i><b style="left:34%"></b></div>
+            <div class="pt"><span>00:43</span><span>02:06</span></div>
+          </div>
+
+          <div class="ctl">
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></div>
+            <div class="cplay"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,19H18V5H14M6,19H10V5H6V19Z"/></svg></div>
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></div>
+          </div>
+          <div class="subctl"><span>顺序播放</span><span class="hl">播放列表</span></div>
+
+          <div class="bottombar">
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,3V13.55C11.41,13.21 10.73,13 10,13A3,3 0 0,0 7,16A3,3 0 0,0 10,19A3,3 0 0,0 13,16V7H17V5H12V3Z"/></svg><span class="bq">FLAC 24/96</span></div>
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M11,7V13L16,16L17,14.27L13,11.75V7H11Z"/></svg><span>专辑</span></div>
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M13,9V3.5L18.5,9H13Z"/></svg><span>文件信息</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">封面 <b>20s 转一圈</b>，暂停停住、恢复继续；切歌角度归零。整页不滚动：唱片、信息、进度、主控、底部操作一屏排完。</div>
+    </div>
+
+    <!-- 02 歌词 -->
+    <div class="col">
+      <div class="col-title">02 <b>歌词</b> · 点封面切换</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">正在播放</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/></svg></div>
+          </div>
+
+          <div class="stage-area" style="padding:10px 0 6px">
+            <div class="lyrics">
+              <div class="ly">We used to look up at the sky</div>
+              <div class="ly">and wonder at our place in the stars</div>
+              <div class="ly cur">Now we just look down and worry</div>
+              <div class="ly">about our place in the dirt</div>
+              <div class="ly">— Cooper</div>
+            </div>
+          </div>
+
+          <div class="sinfo">
+            <div class="sname">Cornfield Chase</div>
+            <div class="sartist">Hans Zimmer</div>
+            <div class="salbum">专辑：<b>Interstellar OST</b></div>
+          </div>
+
+          <div class="prog">
+            <div class="pbar"><i style="width:34%"></i><b style="left:34%"></b></div>
+            <div class="pt"><span>00:43</span><span>02:06</span></div>
+          </div>
+
+          <div class="ctl">
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></div>
+            <div class="cplay"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,19H18V5H14M6,19H10V5H6V19Z"/></svg></div>
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></div>
+          </div>
+          <div class="subctl"><span>顺序播放</span><span class="hl">播放列表</span></div>
+
+          <div class="bottombar">
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,3V13.55C11.41,13.21 10.73,13 10,13A3,3 0 0,0 7,16A3,3 0 0,0 10,19A3,3 0 0,0 13,16V7H17V5H12V3Z"/></svg><span class="bq">FLAC 24/96</span></div>
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M11,7V13L16,16L17,14.27L13,11.75V7H11Z"/></svg><span>专辑</span></div>
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M13,9V3.5L18.5,9H13Z"/></svg><span>文件信息</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">点封面切歌词，<b>同位同尺寸</b>不跳页；当前行青色加大，上下渐隐，随播放自动居中。无 lrc 显示「暂无歌词」，不做假动画。</div>
+    </div>
+
+    <!-- 03 有声书 -->
+    <div class="col">
+      <div class="col-title">03 <b>有声书</b> · 章节 + 倍速</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">正在播放</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/></svg></div>
+          </div>
+
+          <div class="stage-area"><div class="disc flat"></div></div>
+
+          <div class="sinfo">
+            <div class="sname">第 3 章：红岸之一</div>
+            <div class="sartist">播音：李野墨 · 作者：刘慈欣</div>
+            <div class="salbum">有声书：<b>三体</b> · 已听 3 / 28 章</div>
+          </div>
+
+          <div class="prog">
+            <div class="pbar"><i style="width:22%"></i><b style="left:22%"></b></div>
+            <div class="pt"><span>04:18</span><span>19:44</span></div>
+          </div>
+
+          <div class="ctl">
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></div>
+            <div class="cplay"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,19H18V5H14M6,19H10V5H6V19Z"/></svg></div>
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></div>
+          </div>
+          <div class="subctl"><span class="hl">1.25x</span><span>定时 30 分钟</span></div>
+
+          <div class="bottombar">
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,3V13.55C11.41,13.21 10.73,13 10,13A3,3 0 0,0 7,16A3,3 0 0,0 10,19A3,3 0 0,0 13,16V7H17V5H12V3Z"/></svg><span class="bq">128kbps</span></div>
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M11,7V13L16,16L17,14.27L13,11.75V7H11Z"/></svg><span>整本</span></div>
+            <div class="bi"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M13,9V3.5L18.5,9H13Z"/></svg><span>文件信息</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">有声书<b>封面不转</b>；主控是上一章 / 下一章，次控常驻倍速与定时；信息行多一条「已听 X / Y 章」。</div>
+    </div>
+
+    <!-- 04 音质弹层 -->
+    <div class="col">
+      <div class="col-title">04 <b>切音质</b> · 物料弹层</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">正在播放</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/></svg></div>
+          </div>
+
+          <div class="stage-area"><div class="disc paused"></div></div>
+
+          <div class="sinfo">
+            <div class="sname">Cornfield Chase</div>
+            <div class="sartist">Hans Zimmer</div>
+            <div class="salbum">专辑：<b>Interstellar OST</b></div>
+          </div>
+
+          <div class="prog">
+            <div class="pbar"><i style="width:34%"></i><b style="left:34%"></b></div>
+            <div class="pt"><span>00:43</span><span>02:06</span></div>
+          </div>
+
+          <div class="ctl">
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></div>
+            <div class="cplay"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,19H18V5H14M6,19H10V5H6V19Z"/></svg></div>
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></div>
+          </div>
+
+          <div class="bottombar">
+            <div class="bi"><span class="bq">FLAC 24/96</span></div>
+            <div class="bi"><span>专辑</span></div>
+            <div class="bi"><span>文件信息</span></div>
+          </div>
+
+          <div class="mask"></div>
+          <div class="sheet">
+            <h4>音质（同一 IP 的物料）</h4>
+            <div class="qrow on"><span class="q">FLAC 24/96</span><span class="sz">48.2 MB</span><span class="ck"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></span></div>
+            <div class="qrow"><span class="q">FLAC 24/48</span><span class="sz">26.7 MB</span><span class="ck"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></span></div>
+            <div class="qrow"><span class="q">320kbps</span><span class="sz">5.1 MB</span><span class="ck"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">点音质标签弹<b>同一 IP 的物料列表</b>，选中项高亮；切换失败保留原物料继续播，不中断。</div>
+    </div>
+
+    <!-- 05 曲目弹层 -->
+    <div class="col">
+      <div class="col-title">05 <b>曲目列表</b> · 弹层（分段）</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">正在播放</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/></svg></div>
+          </div>
+
+          <div class="stage-area"><div class="disc"></div></div>
+          <div class="sinfo">
+            <div class="sname">Cornfield Chase</div>
+            <div class="sartist">Hans Zimmer</div>
+            <div class="salbum">专辑：<b>Interstellar OST</b></div>
+          </div>
+          <div class="prog">
+            <div class="pbar"><i style="width:34%"></i><b style="left:34%"></b></div>
+            <div class="pt"><span>00:43</span><span>02:06</span></div>
+          </div>
+          <div class="ctl">
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"/></svg></div>
+            <div class="cplay"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14,19H18V5H14M6,19H10V5H6V19Z"/></svg></div>
+            <div class="cbtn"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"/></svg></div>
+          </div>
+
+          <div class="mask"></div>
+          <div class="sheet">
+            <h4>播放列表 · Interstellar OST（16 首）</h4>
+            <div class="crow"><span class="idx">1</span><span class="cname">Dreaming of the Crash</span><span class="cdur">03:20</span></div>
+            <div class="crow on"><span class="idx">2</span><span class="cname">Cornfield Chase</span><span class="cdur">02:06</span></div>
+            <div class="crow"><span class="idx">3</span><span class="cname">Dust</span><span class="cdur">02:41</span></div>
+            <div class="crow"><span class="idx">4</span><span class="cname">Day One</span><span class="cdur">03:19</span></div>
+            <div class="crow"><span class="idx">5</span><span class="cname">Stay</span><span class="cdur">06:52</span></div>
+            <div class="crow"><span class="idx">6</span><span class="cname">Message from Home</span><span class="cdur">03:01</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">次控「播放列表」打开弹层，内容与 album 的列表<b>同构</b>：分段 tab + 紧凑行；点另一首换源续播、弹层收起，不退出本页。</div>
+    </div>
+
+    <div class="notes">
+      <div class="note">
+        <h3>布局</h3>
+        <ul>
+          <li>整页<b>不滚动</b>，一屏排完：唱片 / 歌词 + 信息 + 进度 + 控制 + 底部</li>
+          <li>封面 1:1 居中，宽约屏宽 66%，四周留白</li>
+          <li>歌名 20dp、歌手、专辑（可点进 album）</li>
+          <li>底部操作：音质、专辑、文件信息</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>唱片与歌词</h3>
+        <ul>
+          <li>播放中 20s 转一圈，暂停停住、恢复接着转</li>
+          <li>切歌封面淡出淡入 90ms，角度归零</li>
+          <li>点封面切成歌词，同位同尺寸；上滑展开全屏歌词</li>
+          <li>当前行青色加大，上下渐隐，随播放居中</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>控制</h3>
+        <ul>
+          <li>主控：上一首 / 播放暂停 / 下一首</li>
+          <li>次控：播放模式、播放列表、倍速（有声书）</li>
+          <li>左右滑唱片区切歌（超 1/4 屏宽判定）</li>
+          <li>拖进度条跟手预览，松手 seek</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>有声书与其他</h3>
+        <ul>
+          <li>封面不转；主控变上一章 / 下一章</li>
+          <li>倍速 0.75–2x、定时 15 / 30 / 60 分 / 播完本章</li>
+          <li>不做评论、歌词分享、在线下载、均衡器</li>
+          <li>退出页面不停播，音乐继续</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <footer>规范：<code>pages/soundDetail/index.md</code> · 专辑入口见 <code>pages/album/index.md</code> · lrc 物料见 <code>types/file.md</code></footer>
+</div>
+</body>
+</html>
