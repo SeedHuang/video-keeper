@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 音频首页</title>
+<style>
+  /* Token 来源：android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F0F0F0; --text-2: rgba(255,255,255,.6); --text-3: rgba(255,255,255,.4);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { color: var(--text); font-family: var(--font); line-height: 1.6; padding: 40px 24px 64px; position: relative; }
+  body::after { content:''; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.015) 3px 4px); }
+  ::-webkit-scrollbar { width: 7px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  .wrap { max-width: 1340px; margin: 0 auto; }
+
+  header { margin-bottom: 26px; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.55); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 10px; max-width: 900px; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  .stage { display: grid; grid-template-columns: repeat(4, 300px); gap: 24px; align-items: start; justify-content: start; overflow-x: auto; padding-bottom: 4px; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .col-title { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-3);
+    border-bottom: 2px solid var(--line-red); padding-bottom: 6px; }
+  .col-title b { color: var(--cyan); font-weight: 600; }
+
+  /* 设备 */
+  .device { width: 300px; height: 600px; background: #08080f; border: 1px solid var(--line);
+    border-radius: 9px; padding: 7px; box-shadow: 0 26px 60px rgba(0,0,0,.65); }
+  .screen { width: 100%; height: 100%; background: var(--container); border-radius: 4px;
+    overflow: hidden; display: flex; flex-direction: column; position: relative; }
+
+  .statusbar { height: 22px; flex: 0 0 22px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 9px; color: var(--text-3); }
+  .statusbar .bars { display: flex; gap: 3px; align-items: flex-end; }
+  .statusbar .bars i { display: block; width: 3px; background: var(--text-3); }
+  .statusbar .bars i:nth-child(1) { height: 4px; }
+  .statusbar .bars i:nth-child(2) { height: 7px; }
+  .statusbar .bars i:nth-child(3) { height: 10px; background: var(--cyan); }
+
+  /* 标题栏 */
+  .topbar { flex: 0 0 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    border-bottom: 1px solid var(--line); background: rgba(22,22,22,.98); }
+  .topbar .t { flex: 1; font-size: 13px; font-weight: 600; letter-spacing: .06em; }
+  .topbar .ic { width: 26px; height: 26px; display: grid; place-items: center;
+    border: 1px solid var(--line); clip-path: var(--clip-sm); color: var(--text-2); }
+  .topbar .ic svg { width: 14px; height: 14px; }
+
+  /* 轮播 */
+  .carousel { position: relative; margin: 10px 12px 0; aspect-ratio: 16 / 9; overflow: hidden;
+    border: 1px solid var(--line); clip-path: var(--cyber-clip);
+    background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.02) 3px 4px),
+                linear-gradient(135deg, rgba(240,181,55,.22), rgba(22,22,31,.96) 58%, var(--elevated)); }
+  .carousel .shade { position: absolute; inset: 0; background: linear-gradient(to top, rgba(8,8,15,.92) 0%, rgba(8,8,15,.1) 58%, transparent 100%); }
+  .cinfo { position: absolute; left: 10px; right: 10px; bottom: 22px; }
+  .ctitle { font-size: 13px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .csub { margin-top: 2px; font-size: 9px; color: var(--text-3); letter-spacing: .04em; }
+  .cdots { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; justify-content: center; gap: 4px; }
+  .cdots i { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.3); }
+  .cdots i.on { background: var(--cyan); }
+
+  /* Tab 条 */
+  .tabs { flex: 0 0 42px; display: flex; align-items: stretch; padding: 0 6px;
+    border-bottom: 1px solid var(--line); background: rgba(22,22,22,.98); position: relative; }
+  .tabs.stuck { box-shadow: 0 8px 16px rgba(0,0,0,.55); }
+  .tab { position: relative; flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; letter-spacing: .06em; color: var(--text-3); }
+  .tab.on { color: var(--cyan); font-weight: 700; }
+  .tab.on::after { content: ''; position: absolute; left: 26%; right: 26%; bottom: -1px; height: 2px; background: var(--cyan); }
+  .badge { position: absolute; top: 5px; right: 8px; min-width: 13px; height: 13px; padding: 0 3px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 8px; font-weight: 700; color: #fff; background: var(--red);
+    clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px); }
+
+  /* 列表 */
+  .list { flex: 1; overflow: hidden; padding: 4px 12px 0; }
+  .acard { display: flex; align-items: center; gap: 10px; padding: 8px; margin-bottom: 4px;
+    background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); position: relative; }
+  .thumb { position: relative; flex: 0 0 auto; width: 96px; height: 54px; overflow: hidden;
+    border: 1px solid var(--line); clip-path: var(--clip-sm);
+    background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.02) 3px 4px),
+                linear-gradient(135deg, rgba(240,181,55,.2), rgba(22,22,31,.95) 58%, var(--elevated)); }
+  .tbadge { position: absolute; top: 4px; left: 4px; width: 13px; height: 13px; display: grid; place-items: center;
+    background: rgba(8,8,15,.72); border: 1px solid var(--line); clip-path: var(--clip-sm); color: var(--yellow); }
+  .tbadge svg { width: 8px; height: 8px; }
+  .abody { flex: 1; min-width: 0; }
+  .aline { display: flex; align-items: center; gap: 6px; }
+  .atitle { flex: 1; min-width: 0; font-size: 11.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .adur { flex: 0 0 auto; font-size: 9px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .asub { margin-top: 2px; font-size: 8.5px; color: var(--text-3); letter-spacing: .04em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .atags { display: flex; align-items: center; gap: 4px; margin-top: 4px; height: 14px; }
+  .tag { display: inline-flex; align-items: center; justify-content: center; height: 14px;
+    font-size: 8px; letter-spacing: .08em; text-transform: uppercase; padding: 0 4px;
+    border: 1px solid var(--line); color: var(--text-2); clip-path: var(--clip-sm); }
+  .tag-rate { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .tag-logo { border-color: var(--line-red); background: rgba(247,80,73,.12); }
+  .tag-logo svg { width: auto; height: 7px; display: block; color: var(--red); }
+  .acard.miss { opacity: .55; }
+  .miss-tag { position: absolute; top: 6px; right: 6px; font-size: 8px; letter-spacing: .08em;
+    padding: 0 4px; height: 14px; display: inline-flex; align-items: center;
+    color: var(--red); border: 1px solid var(--line-red); background: rgba(247,80,73,.14); clip-path: var(--clip-sm); }
+
+  /* 排行榜 */
+  .sec { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 0;
+    font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
+  .sec b { color: var(--text-2); font-weight: 600; }
+  .rank { flex: 0 0 15px; text-align: center; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .rank.r1 { color: var(--yellow); }
+  .rank.r2 { color: var(--cyan); }
+  .rank.r3 { color: var(--red); }
+  .rank.r4 { color: var(--text-3); font-weight: 400; }
+
+  /* 底部导航 */
+  .navbar { flex: 0 0 52px; border-top: 1px solid var(--line); background: rgba(22,22,22,.98);
+    display: flex; align-items: center; justify-content: space-around; padding: 0 4px 3px; }
+  .navitem { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 8.5px;
+    letter-spacing: .06em; color: var(--text-3); padding: 5px 10px; }
+  .navitem svg { width: 15px; height: 15px; }
+  .navitem.on { color: #fff; background: rgba(247,80,73,.9); clip-path: var(--cyber-clip); }
+
+  /* 空态 */
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 0 24px 46px; text-align: center; }
+  .empty .big { width: 38px; height: 38px; color: rgba(240,181,55,.35); margin-bottom: 12px; }
+  .empty .msg { font-size: 11.5px; color: var(--text-2); }
+  .empty .hint2 { margin-top: 6px; font-size: 9.5px; color: var(--text-3); line-height: 1.6; }
+
+  .cap { font-size: 10.5px; color: var(--text-3); line-height: 1.6; max-width: 300px; }
+  .cap b { color: var(--text-2); font-weight: 600; }
+  .cap code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  /* 规则 */
+  .notes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 8px; }
+  .note { background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); padding: 12px 14px; }
+  .note h3 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin-bottom: 7px; }
+  .note ul { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--text-2); }
+  .note li::before { content: '//'; color: var(--red); margin-right: 6px; }
+  .note code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  footer { margin-top: 22px; font-size: 10.5px; color: var(--text-3); }
+  footer code { font-family: var(--mono); color: var(--cyan); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Android · Sound Home</div>
+    <h1>Sound Home <em>Preview</em></h1>
+    <div class="sub">
+      底部导航「音频」对应的页面：只收音乐 / 专辑 / 有声书 / 排行榜，视频侧内容不出现。
+      与综合首页的分工是——首页做跨类型发现，这里做音频库的浏览。
+    </div>
+  </header>
+
+  <div class="stage">
+    <!-- 01 音乐 Tab -->
+    <div class="col">
+      <div class="col-title">01 <b>首屏</b> · 轮播 + 音乐 Tab</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="t">音频首页</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></div>
+          </div>
+
+          <div class="carousel">
+            <div class="shade"></div>
+            <div class="cinfo">
+              <div class="ctitle">Interstellar OST</div>
+              <div class="csub">音乐专辑 · 16 首</div>
+            </div>
+            <div class="cdots"><i></i><i class="on"></i><i></i></div>
+          </div>
+
+          <div class="tabs">
+            <div class="tab on">音乐<span class="badge">5</span></div>
+            <div class="tab">专辑<span class="badge">2</span></div>
+            <div class="tab">有声书<span class="badge">1</span></div>
+            <div class="tab">排行榜</div>
+          </div>
+
+          <div class="list">
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">夜曲</span><span class="adur">04:35</span></div>
+                <div class="asub">叶惠美 · 周杰伦</div>
+                <div class="atags">
+                  <span class="tag tag-logo"><svg viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+                  <span class="tag tag-rate">FLAC 24/96</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">Cornfield Chase</span><span class="adur">02:06</span></div>
+                <div class="asub">Interstellar OST · Hans Zimmer</div>
+                <div class="atags">
+                  <span class="tag tag-logo"><svg viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+                  <span class="tag tag-rate">FLAC 24/48</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">Bohemian Rhapsody</span><span class="adur">05:55</span></div>
+                <div class="asub">A Night at the Opera · Queen</div>
+                <div class="atags"><span class="tag tag-rate">FLAC 24/96</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="navbar">
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</div>
+            <div class="navitem on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">轮播取<b>最近上传 top3</b> 的音乐 / 有声书专辑（按子项最新添加时间）；下方 Tab 带<b>未看新增</b>角标，音乐 5、专辑 2、有声书 1，排行榜不带。</div>
+    </div>
+
+    <!-- 02 专辑 Tab · 吸顶 -->
+    <div class="col">
+      <div class="col-title">02 <b>切 Tab</b> · 吸顶 + 角标清零</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="t">音频首页</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></div>
+          </div>
+
+          <div class="tabs stuck">
+            <div class="tab">音乐<span class="badge">5</span></div>
+            <div class="tab on">专辑</div>
+            <div class="tab">有声书<span class="badge">1</span></div>
+            <div class="tab">排行榜</div>
+          </div>
+
+          <div class="list">
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">叶惠美</span><span class="adur">12 首</span></div>
+                <div class="asub">周杰伦</div>
+                <div class="atags">
+                  <span class="tag tag-logo"><svg viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+                  <span class="tag tag-rate">320kbps</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">Interstellar OST</span><span class="adur">16 首</span></div>
+                <div class="asub">Hans Zimmer</div>
+                <div class="atags"><span class="tag tag-rate">FLAC 24/48</span></div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">A Night at the Opera</span><span class="adur">11 首</span></div>
+                <div class="asub">Queen</div>
+                <div class="atags"><span class="tag tag-rate">FLAC 24/96</span></div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">沙丘 2 OST</span><span class="adur">14 首</span></div>
+                <div class="asub">Hans Zimmer</div>
+                <div class="atags"><span class="tag tag-rate">FLAC 24/48</span></div>
+              </div>
+            </div>
+
+            <div class="acard miss">
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">范特西 EP</span><span class="adur">5 首</span></div>
+                <div class="asub">物料缺失 · 去 PC 端同步</div>
+                <div class="atags"><span class="tag tag-rate">320kbps</span></div>
+              </div>
+              <span class="miss-tag">文件缺失</span>
+            </div>
+          </div>
+
+          <div class="navbar">
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</div>
+            <div class="navitem on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">轮播滚出后 <b>Tab 吸顶</b>在标题栏下；切到「专辑」时该 Tab 的角标清零，别的 Tab 角标保留（音乐 5、有声书 1）。最后一张是物料缺失态。</div>
+    </div>
+
+    <!-- 03 排行榜 -->
+    <div class="col">
+      <div class="col-title">03 <b>排行榜</b> · 派生两段</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="t">音频首页</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></div>
+          </div>
+
+          <div class="tabs stuck">
+            <div class="tab">音乐</div>
+            <div class="tab">专辑</div>
+            <div class="tab">有声书</div>
+            <div class="tab on">排行榜</div>
+          </div>
+
+          <div class="list">
+            <div class="sec"><b>歌曲</b><span>按播放次数</span></div>
+
+            <div class="acard">
+              <div class="rank r1">1</div>
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">夜曲</span><span class="adur">04:35</span></div>
+                <div class="asub">叶惠美 · 周杰伦</div>
+                <div class="atags"><span class="tag tag-rate">FLAC 24/96</span></div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="rank r2">2</div>
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">Bohemian Rhapsody</span><span class="adur">05:55</span></div>
+                <div class="asub">A Night at the Opera · Queen</div>
+                <div class="atags"><span class="tag tag-rate">FLAC 24/96</span></div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="rank r3">3</div>
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">Cornfield Chase</span><span class="adur">02:06</span></div>
+                <div class="asub">Interstellar OST · Hans Zimmer</div>
+                <div class="atags"><span class="tag tag-rate">FLAC 24/48</span></div>
+              </div>
+            </div>
+
+            <div class="acard">
+              <div class="rank r4">4</div>
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">晴天</span><span class="adur">04:29</span></div>
+                <div class="asub">叶惠美 · 周杰伦</div>
+                <div class="atags"><span class="tag tag-rate">320kbps</span></div>
+              </div>
+            </div>
+
+            <div class="sec"><b>有声书</b><span>按播放次数</span></div>
+
+            <div class="acard">
+              <div class="rank r1">1</div>
+              <div class="thumb"><span class="tbadge"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+              <div class="abody">
+                <div class="aline"><span class="atitle">三体</span><span class="adur">28 章</span></div>
+                <div class="asub">播音 · 李野墨</div>
+                <div class="atags"><span class="tag tag-rate">128kbps</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="navbar">
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</div>
+            <div class="navitem on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">排行榜是<b>派生视图</b>：两段（歌曲 / 有声书专辑），按播放次数降序，每段最多 50 条；音乐专辑不进排行。名次 1 黄、2 青、3 红、4 起 40% 白。</div>
+    </div>
+
+    <!-- 04 空态 -->
+    <div class="col">
+      <div class="col-title">04 <b>空态</b> · 某 Tab 为空</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="t">音频首页</div>
+            <div class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg></div>
+          </div>
+
+          <div class="tabs stuck">
+            <div class="tab">音乐</div>
+            <div class="tab">专辑</div>
+            <div class="tab on">有声书</div>
+            <div class="tab">排行榜</div>
+          </div>
+
+          <div class="empty">
+            <svg class="big" viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>
+            <div class="msg">有声书分类下还没有内容</div>
+            <div class="hint2">去 PC 端同步一本有声书，章节会按「本」归到该专辑下</div>
+          </div>
+
+          <div class="navbar">
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</div>
+            <div class="navitem on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</div>
+            <div class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.68 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">某个 Tab 为空时只给该 Tab 的空态：<b>Tab 不隐藏、不置灰、位置不跳</b>；切进来角标已清零。整库无音频时轮播整块不渲染。</div>
+    </div>
+
+    <!-- 规则 -->
+    <div class="notes">
+      <div class="note">
+        <h3>轮播</h3>
+        <ul>
+          <li>取最近上传 top3 专辑（音乐 + 有声书混排），按<b>子项最新添加时间</b>，不取 Album 创建时间</li>
+          <li>5s 自动轮播、循环；手动滑动后暂停 5s 再恢复</li>
+          <li>只有 1 个时不动、不显示指示器；0 个整块不渲染</li>
+          <li>16:9 大卡，右上不挂 HDR / 杜比（专辑没有统一规格）</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>Tab</h3>
+        <ul>
+          <li>四项固定：音乐 → 专辑 → 有声书 → 排行榜，默认音乐</li>
+          <li>切换：内容 fade through 90ms 出 / 210ms 进，指示线横移 240ms（通用规格，见 layout）</li>
+          <li>每个 Tab 独立保存滚动位置与分页游标，切回不重查</li>
+          <li>首次进入只加载当前 Tab；再次点当前 Tab 回顶部</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>角标</h3>
+        <ul>
+          <li>音乐 / 专辑 / 有声书带；排行榜不带（派生排序没有「新增」）</li>
+          <li>数 = 上次查看该 Tab 之后新增的可播条数，不是总数</li>
+          <li>≥1 才显示，<code>&gt; 99</code> 显示 <code>99+</code>；切入即清零且只清一个</li>
+          <li>与首页入口的总量角标口径不同，两个数不要求相等</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>列表与排行</h3>
+        <ul>
+          <li>三类走列表组件：页大小 20、距底 2 屏、按稳定 id 去重</li>
+          <li>专辑 / 有声书复用音频列表卡，只把时长位换成「N 首 / N 章」</li>
+          <li>排行榜两段（歌曲 / 有声书专辑），每段最多 50 条、不分页</li>
+          <li>排行卡面 = 音频列表卡 + 左侧名次；播放次数 0 不进榜</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <footer>规范：<code>pages/soundHome/index.md</code> · 卡片见 <code>components/card/index.md</code> · 列表见 <code>components/list/index.md</code></footer>
+</div>
+</body>
+</html>
