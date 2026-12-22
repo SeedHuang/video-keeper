@@ -60,8 +60,8 @@
 | `ic_search` | MDI `magnify` | 首页标题栏搜索入口 | 24 |
 | `ic_more` | MDI `dots-vertical` | 标题栏更多 | 24 |
 | `ic_settings` | MDI `cog` | 底部导航「设置」 | 24 |
-| `ic_chevron_right` | MDI `chevron-right` | 列表卡 / 列表项跳转箭头 | 16 |
-| `ic_check` | MDI `check` | 列表项当前项勾选 | 12 |
+| `ic_chevron_right` | MDI `chevron-right` | 列表卡 / 紧凑行跳转箭头 | 16 |
+| `ic_check` | MDI `check` | 紧凑行当前项勾选 | 12 |
 
 ### 播放器控制
 

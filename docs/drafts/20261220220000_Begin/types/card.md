@@ -112,34 +112,50 @@ export type AnyAudioCard = AudioCard;
 export type AnyCard = AnyVideoCard | AnyAudioCard;
 ```
 
-## 列表项
+## 列表转发给卡片的生命周期信号
 
-列表项不是卡片：无封面、无卡片底，靠 1dp 分隔线组织，用于「选一项」的场景（剧集、音轨、字幕、设置、分组入口）。
+卡片不自己算可见性；列表算出可见区后，把下面这些信号转发给对应的卡片节点，由卡片决定加载、释放与动效。
 
 ```ts
 /**
- * 列表项尾部形式
+ * 列表转发给卡片节点的生命周期信号
+ *
+ * - `appear`：进入可见区或预取区 → 卡片开始加载封面、启动进度动画
+ * - `disappear`：离开可见区 → 卡片释放图片、暂停动效
+ * - `scrollIdle`：滚动停止 → 卡片补加载、允许解码
+ * - `lowMemory`：系统低内存 → 卡片丢弃缓存图，保留占位
+ */
+export type CardLifecycleSignal = "appear" | "disappear" | "scrollIdle" | "lowMemory";
+```
+
+## 紧凑行
+
+紧凑行不是卡片：无封面、无卡片底，靠 1dp 分隔线组织，用于「选一项」的场景（剧集、音轨、字幕、设置、分组入口）。
+
+```ts
+/**
+ * 紧凑行尾部形式
  *
  * - `none`：只有文字
  * - `chevron`：右箭头，表示可进入下一级
  * - `check`：勾选，表示当前项
  */
-export type ListItemTrailing = "none" | "chevron" | "check";
+export type RowTrailing = "none" | "chevron" | "check";
 
 /**
- * 列表项语义色调
+ * 紧凑行语义色调
  *
  * - `default`：常规行
  * - `danger`：删除类操作，标题红色
  */
-export type ListItemTone = "default" | "danger";
+export type RowTone = "default" | "danger";
 
 /**
- * 列表项
+ * 紧凑行
  *
- * 与卡片的分工：卡片用于「看内容」，列表项用于「选一项」。
+ * 与卡片的分工：卡片用于「看内容」，紧凑行用于「选一项」。
  */
-export interface ListItem {
+export interface CompactRow {
   /** 左侧前置标识，如 `E01`、`TR1`、`CC`；不传则正文左对齐 */
   lead?: string;
   /** 主标题，单行显示，超出由 UI 省略 */
@@ -153,9 +169,9 @@ export interface ListItem {
   /** 是否禁用：整行 40% 透明，不响应点击 */
   disabled?: boolean;
   /** 语义色调，缺省为 `default` */
-  tone?: ListItemTone;
+  tone?: RowTone;
   /** 尾部形式，缺省为 `none` */
-  trailing?: ListItemTrailing;
+  trailing?: RowTrailing;
 }
 ```
 

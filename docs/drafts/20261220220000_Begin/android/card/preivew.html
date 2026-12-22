@@ -217,7 +217,7 @@
   .card-md .overlay-bottom { left: 8px; right: 8px; bottom: 7px; }
   .card-md .overlay-bottom .duration { font-size: 9px; }
 
-  /* ---------- 列表项：无封面，靠分隔线组织 ---------- */
+  /* ---------- 紧凑行：无封面，靠分隔线组织 ---------- */
   .cap {
     font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
     color: var(--text-3); margin: 2px 2px 6px;
@@ -236,7 +236,7 @@
     cursor: pointer;
   }
   .item:last-child { border-bottom: 0; }
-  /* 按住：扫光一次，参数同 layout/index.md 的列表项 */
+  /* 按住：扫光一次，参数同 layout/index.md 的紧凑行 */
   .item::before {
     content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 55%;
     transform: translateX(-140%); pointer-events: none; z-index: 1;
@@ -651,10 +651,10 @@
     </div>
   </section>
 
-  <!-- ================= 列表项 ================= -->
+  <!-- ================= 紧凑行 ================= -->
   <section class="group">
     <div class="group-head">
-      <h2><b>05</b> 列表项</h2>
+      <h2><b>05</b> 紧凑行</h2>
       <span class="meta">无封面 · 分隔线组织 · 单行省略</span>
     </div>
     <div class="canvas">
@@ -892,15 +892,15 @@
 
     <div class="panel red">
       <div class="panel-inner">
-        <h3>列表项 · 与列表卡的分工</h3>
+        <h3>紧凑行 · 与列表卡的分工</h3>
         <ul class="plain">
-          <li>列表项无封面、无卡片底，靠 1dp 分隔线组织，密度更高</li>
-          <li>列表卡用于「看内容」，列表项用于「选一项」：剧集、音轨、字幕、设置、分组入口</li>
+          <li>紧凑行无封面、无卡片底，靠 1dp 分隔线组织，密度更高</li>
+          <li>列表卡用于「看内容」，紧凑行用于「选一项」：剧集、音轨、字幕、设置、分组入口</li>
           <li>单行 48dp，双行自然撑高；左右内边距 14dp</li>
           <li>当前项：左侧 2dp 青条 + 淡青渐变 + 勾选，不整行反白</li>
-          <li>按住扫光 460ms，与 <code>layout/index.md</code> 的列表项一致</li>
+          <li>按住扫光 460ms，与 <code>layout/index.md</code> 的紧凑行一致</li>
         </ul>
-        <div class="hint">按住任一列表项可看扫光。</div>
+        <div class="hint">按住任一紧凑行可看扫光。</div>
       </div>
     </div>
 
@@ -929,7 +929,7 @@
       if (typeof e.button === 'number' && e.button !== 0) return;
       held = true;
       card.classList.remove('release', 'press');
-      void card.offsetWidth;   // 强制重排，保证列表项的扫光可以重复触发
+      void card.offsetWidth;   // 强制重排，保证紧凑行的扫光可以重复触发
       card.classList.add('press');
     });
 
