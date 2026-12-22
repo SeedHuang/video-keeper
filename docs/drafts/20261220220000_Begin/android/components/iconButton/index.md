@@ -30,7 +30,7 @@
 | 状态 | 表现 |
 |---|---|
 | 默认 | 图标与文案 60% 白 |
-| 按下 | `scale(0.94)`，90ms 按下、240ms 回弹（普通按钮规则，见 [layout](../layout/index.md)） |
+| 按下 | `scale(0.94)`，90ms 按下、240ms 回弹（普通按钮规则，见 [layout](../../pages/layout/index.md)） |
 | 置灰 | 整项 40% 透明，**不显示角标**，不响应点击 |
 | 选中（预留） | 图标转青、文案转白；当前版本未使用 |
 
@@ -60,5 +60,5 @@
 |---|---|
 | [list/index.md](../list/index.md) | 列表栅格、列数与准入要求 |
 | [icons/index.md](../icons/index.md) | 图标资源名（如 `ic_movie`、`ic_type_video`） |
-| [layout/index.md](../layout/index.md) | 按住 / 松开两态参数 |
-| [types/card.md](../../types/card.md) | 后续补 `IconButton` 类型时放这里 |
+| [layout/index.md](../../pages/layout/index.md) | 按住 / 松开两态参数 |
+| [types/card.md](../../../types/components/card.md) | 后续补 `IconButton` 类型时放这里 |

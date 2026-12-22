@@ -56,14 +56,14 @@
 |---|---|
 | 列数 | **可配置**：1 / 2 / 3 / 6 列按需选择，或 `auto` 按容器宽度算；同一列表内固定不混排 |
 | 列数常用档 | 1 列（大卡、列表卡、紧凑行）、2 列（中卡）、6 列（快捷入口这类图标网格） |
-| 配置类型 | `ListGridConfig`（`layout` / `columns` / `columnGap` / `rowGap`），见 [types/card.md](../../types/card.md#列表栅格) |
+| 配置类型 | `ListGridConfig`（`layout` / `columns` / `columnGap` / `rowGap`），见 [types/card.md](../../../types/components/card.md#列表栅格) |
 | 页面左右内边距 | 12dp |
 | 列表项间距 | 卡片类 10dp；紧凑行 0（用分隔线） |
 | 组间距 | 12dp（组标题与上一组之间 16dp） |
 | 分隔线 | 紧凑行 1dp `rgba(255,255,255,0.06)`，最后一项不画 |
 | 对齐 | 同一列表内宽度一致；两列时列宽相等、间距 10dp |
 
-> 间距档位暂定 `0 / 8 / 10 / 12`；若 [designtoken](../designtoken/index.md) 后续定义统一间距令牌，以令牌为准并回写本表。
+> 间距档位暂定 `0 / 8 / 10 / 12`；若 [designtoken](../../designtoken/index.md) 后续定义统一间距令牌，以令牌为准并回写本表。
 
 ## 四、加载机制
 
@@ -130,7 +130,7 @@
 
 ## 七、交互
 
-- **按压反馈**：卡片类用缩放、紧凑行用扫光，按住 / 松开两态，参数见 [layout/index.md](../layout/index.md)。
+- **按压反馈**：卡片类用缩放、紧凑行用扫光，按住 / 松开两态，参数见 [layout/index.md](../../pages/layout/index.md)。
 - **点击**：卡片类进详情页；紧凑行执行该行的动作（切音轨、切字幕、进设置、进分组）。
 - **长按**：仅播放记录列表支持长按删除记录（只删记录，不动文件）。
 - **滑动删除**：不提供。左右平铺本身没有横向滚动，再加滑动手势容易误触；删除统一用长按。
@@ -170,7 +170,7 @@
 | 文档 | 关系 |
 |---|---|
 | [android/card/index.md](../card/index.md) | 大卡 / 中卡 / 列表卡 / 紧凑行的字段与状态 |
-| [types/card.md](../../types/card.md) | 卡片与紧凑行的类型定义 |
-| [android/home/index.md](../home/index.md) | 首页里的列表：快捷入口、播放记录分组 |
-| [layout/index.md](../layout/index.md) | 页面骨架、按住 / 松开两态 |
-| [designtoken/index.md](../designtoken/index.md) | 间距、颜色、动效令牌 |
+| [types/card.md](../../../types/components/card.md) | 卡片与紧凑行的类型定义 |
+| [android/pages/home/index.md](../../pages/home/index.md) | 首页里的列表：快捷入口、播放记录分组 |
+| [layout/index.md](../../pages/layout/index.md) | 页面骨架、按住 / 松开两态 |
+| [designtoken/index.md](../../designtoken/index.md) | 间距、颜色、动效令牌 |

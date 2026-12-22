@@ -6,7 +6,7 @@
 
 ## 一、同步卡
 
-本文只定显隐；卡内状态、进度、按钮与颜色见 [Card/index.md](../Card/index.md) 的「同步卡」。
+本文只定显隐；卡内状态、进度、按钮与颜色见 [Card/index.md](../../components/card/index.md) 的「同步卡」。
 
 - **显示条件**：存在同步任务记录就显示——进行中、已暂停、失败、刚完成都算。
 - **不显示**：没有任务历史（首次使用、从未同步过）时整块不渲染，不留空位。
@@ -182,6 +182,6 @@ flowchart TD
 | 文档 | 关系 |
 |---|---|
 | [layout/index.md](../layout/index.md) | 页面骨架、底部导航、Tab 与页面切换动效、按住 / 松开两态 |
-| [Card/index.md](../Card/index.md) | 列表卡与播放记录大卡的叠层规则 |
-| [icons/index.md](../icons/index.md) | 6 个类型图标、搜索、排序、筛选的资源名 |
-| [designtoken/index.md](../designtoken/index.md) | 颜色、尺寸、动效令牌 |
+| [Card/index.md](../../components/card/index.md) | 列表卡与播放记录大卡的叠层规则 |
+| [icons/index.md](../../components/icons/index.md) | 6 个类型图标、搜索、排序、筛选的资源名 |
+| [designtoken/index.md](../../designtoken/index.md) | 颜色、尺寸、动效令牌 |

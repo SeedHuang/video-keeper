@@ -2,7 +2,7 @@
 
 卡片的渲染契约。与 IP / 文件层不同，**卡片是读取视图，不落表**：它由「可播 IP + 其物料属性」现算得到，只描述渲染所需字段。
 
-对应说明见 [android/card/index.md](../android/card/index.md)。
+对应说明见 [android/components/card/index.md](../../android/components/card/index.md)。
 
 ```ts
 /**
@@ -130,7 +130,7 @@ export type CardLifecycleSignal = "appear" | "disappear" | "scrollIdle" | "lowMe
 
 ## 图标按钮
 
-图标 + 一行文案的复合组件，用作入口型列表项（首页六类快捷入口）。说明见 [android/iconButton/index.md](../../android/iconButton/index.md)。
+图标 + 一行文案的复合组件，用作入口型列表项（首页六类快捷入口）。说明见 [android/components/iconButton/index.md](../../android/components/iconButton/index.md)。
 
 ```ts
 /**
@@ -184,7 +184,7 @@ export interface ListGridConfig {
 
 ## 列表项准入要求
 
-节点要进列表，必须满足 [android/list/index.md](../../android/list/index.md) 的六条：稳定 id、接收生命周期信号、不假设位置与列数、可上报高度、按压反馈自管、复用安全。
+节点要进列表，必须满足 [android/components/list/index.md](../../android/components/list/index.md) 的六条：稳定 id、接收生命周期信号、不假设位置与列数、可上报高度、按压反馈自管、复用安全。
 
 ## 紧凑行
 
@@ -303,5 +303,5 @@ export interface SyncCard {
 
 | 类型 | 关系 |
 |---|---|
-| [IP 层](ip.md) | `ipId` 指向 PlayableIPBase 的某个终端 IP；`title` 取 IP 名称 |
-| [文件层](file.md) | `hdr` / `dolby` / `resolution` / `rate` / `durationMs` 来自绑定的物料 |
+| [IP 层](../ip.md) | `ipId` 指向 PlayableIPBase 的某个终端 IP；`title` 取 IP 名称 |
+| [文件层](../file.md) | `hdr` / `dolby` / `resolution` / `rate` / `durationMs` 来自绑定的物料 |
