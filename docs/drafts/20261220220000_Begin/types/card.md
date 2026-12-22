@@ -1,0 +1,233 @@
+# 卡片
+
+卡片的渲染契约。与 IP / 文件层不同，**卡片是读取视图，不落表**：它由「可播 IP + 其物料属性」现算得到，只描述渲染所需字段。
+
+对应说明见 [android/card/index.md](../android/card/index.md)。
+
+```ts
+/**
+ * 卡片栅格
+ *
+ * - `large`：大卡，一行一列
+ * - `medium`：中卡，一行两列
+ * - `list`：列表卡，一行一列（96×54 缩略图 + 右侧三行）
+ */
+export type CardSize = "large" | "medium" | "list";
+
+/**
+ * 媒体类型
+ *
+ * 决定卡片左上角的类型图标：`video` → ic_type_video，`audio` → ic_type_audio。
+ */
+export type CardMedia = "video" | "audio";
+
+/**
+ * 进度层
+ *
+ * 可选插槽。播放记录复用大卡时追加：底部一条进度文案 + 3px 进度条。
+ * 大卡本体不写这类业务文案，统一由使用方传入。
+ */
+export interface CardProgressLayer {
+  /** 进度文案，如「看到 42%」「已听 3 / 12 首」 */
+  text: string;
+  /** 进度比例，0–1 */
+  ratio: number;
+  /** 是否已看完：为真时进度条转绿 */
+  done?: boolean;
+}
+
+/**
+ * 卡片基类
+ *
+ * 只描述「一个可播内容 + 它的物料属性」，不绑定具体业务场景。
+ * 三个尺寸共用同一套字段，差异由 `size` 驱动渲染。
+ */
+export interface CardBase<S extends CardSize, M extends CardMedia> {
+  /** 栅格尺寸 */
+  size: S;
+  /** 媒体类型 */
+  media: M;
+  /** 关联的可播 IP，点击跳对应详情页；路由由 media 推导 */
+  ipId: string;
+  /** 标题，单行显示，超出由 UI 省略 */
+  title: string;
+  /** 时长（毫秒），显示在底部一行右侧 */
+  durationMs: number;
+  /** 封面；缺省时用占位图 */
+  poster?: string;
+  /** 可选进度层，播放记录场景使用 */
+  progress?: CardProgressLayer;
+}
+
+/**
+ * 视频卡
+ *
+ * 右上角按 HDR → 杜比 → 分辨率 的顺序渲染标签框，缺哪项就不渲染哪项。
+ */
+export interface VideoCard<S extends CardSize = CardSize> extends CardBase<S, "video"> {
+  /** 是否有 HDR，对应 ic_hdr（青色标签框） */
+  hdr: boolean;
+  /** 是否有杜比，对应 ic_dolby（红色标签框） */
+  dolby: boolean;
+  /** 分辨率标签，如 `4K`、`1080P`、`720P`（黄色标签框） */
+  resolution: string;
+}
+
+/**
+ * 音频卡
+ *
+ * 右上角按 杜比 → 码率 的顺序渲染标签框。
+ */
+export interface AudioCard<S extends CardSize = CardSize> extends CardBase<S, "audio"> {
+  /** 是否有杜比，对应 ic_dolby（红色标签框） */
+  dolby: boolean;
+  /** 码率标签，如 `FLAC 24/96`、`ALAC`、`AAC`（青色标签框） */
+  rate: string;
+}
+```
+
+## 六种卡片变体
+
+文档里的「大卡 / 中卡 / 列表卡 × 视频 / 音频」是同一套字段与栅格的组合，用别名表达，不重复定义：
+
+```ts
+/** 大卡 · 视频 */
+export type VideoLargeCard = VideoCard<"large">;
+/** 大卡 · 音频 */
+export type AudioLargeCard = AudioCard<"large">;
+
+/** 中卡 · 视频 */
+export type VideoMediumCard = VideoCard<"medium">;
+/** 中卡 · 音频 */
+export type AudioMediumCard = AudioCard<"medium">;
+
+/** 列表卡 · 视频 */
+export type VideoListCard = VideoCard<"list">;
+/** 列表卡 · 音频 */
+export type AudioListCard = AudioCard<"list">;
+
+/** 任意视频卡 / 任意音频卡，便于写通用组件 */
+export type AnyVideoCard = VideoCard;
+export type AnyAudioCard = AudioCard;
+export type AnyCard = AnyVideoCard | AnyAudioCard;
+```
+
+## 列表项
+
+列表项不是卡片：无封面、无卡片底，靠 1dp 分隔线组织，用于「选一项」的场景（剧集、音轨、字幕、设置、分组入口）。
+
+```ts
+/**
+ * 列表项尾部形式
+ *
+ * - `none`：只有文字
+ * - `chevron`：右箭头，表示可进入下一级
+ * - `check`：勾选，表示当前项
+ */
+export type ListItemTrailing = "none" | "chevron" | "check";
+
+/**
+ * 列表项语义色调
+ *
+ * - `default`：常规行
+ * - `danger`：删除类操作，标题红色
+ */
+export type ListItemTone = "default" | "danger";
+
+/**
+ * 列表项
+ *
+ * 与卡片的分工：卡片用于「看内容」，列表项用于「选一项」。
+ */
+export interface ListItem {
+  /** 左侧前置标识，如 `E01`、`TR1`、`CC`；不传则正文左对齐 */
+  lead?: string;
+  /** 主标题，单行显示，超出由 UI 省略 */
+  title: string;
+  /** 副标题，单行显示，如「播放至 00:42:18」 */
+  subtitle?: string;
+  /** 尾部次要信息，如时长 `01:32:10`、`SRT · 外挂` */
+  meta?: string;
+  /** 是否当前项：左侧 2dp 青条 + 淡青渐变 + 勾选，标题转白 */
+  current?: boolean;
+  /** 是否禁用：整行 40% 透明，不响应点击 */
+  disabled?: boolean;
+  /** 语义色调，缺省为 `default` */
+  tone?: ListItemTone;
+  /** 尾部形式，缺省为 `none` */
+  trailing?: ListItemTrailing;
+}
+```
+
+## 同步卡
+
+同步卡不是卡片浏览类组件：不带封面、不叠标签、不支持长按删除，只表达任务状态与操作。
+
+```ts
+/**
+ * 同步任务状态
+ *
+ * - `running`：进行中（青）
+ * - `paused`：已暂停（黄）
+ * - `done`：已完成（绿）
+ * - `failed`：失败（红）
+ * - `canceled`：用户取消（红）
+ */
+export type SyncState = "running" | "paused" | "done" | "failed" | "canceled";
+
+/**
+ * 同步卡上的操作
+ *
+ * - `pause`：暂停（主按钮，外发光）
+ * - `resume`：继续（主按钮，外发光）
+ * - `cancel`：取消（危险，内层填充转红，需二次确认）
+ * - `resync`：重新同步（主按钮）
+ * - `retry`：重试（主按钮）
+ */
+export type SyncAction = "pause" | "resume" | "cancel" | "resync" | "retry";
+
+/**
+ * 同步卡
+ *
+ * 首页内容区最上方，最多一张；没有任务历史时整卡不渲染。
+ */
+export interface SyncCard {
+  /** 任务状态 */
+  state: SyncState;
+  /** 目标设备名，如 `DESKTOP-VK` */
+  deviceName: string;
+  /** 已传文件数 */
+  transferred: number;
+  /** 文件总数 */
+  total: number;
+  /** 当前文件（进行中时显示） */
+  currentFile?: string;
+  /** 速度，字节/秒（进行中时显示） */
+  speedBps?: number;
+  /** 剩余时间，毫秒（进行中时显示） */
+  remainingMs?: number;
+  /** 结束时间，ISO 字符串（已完成/失败时用于「X 分钟前完成」） */
+  finishedAt?: string;
+  /** 本次新增文件数（已完成时显示） */
+  addedFiles?: number;
+  /** 失败原因（失败时显示） */
+  errorMessage?: string;
+  /** 该状态下可用的操作，按数组顺序从左到右渲染 */
+  actions: SyncAction[];
+}
+```
+
+## 约束
+
+- **卡片不落表**：`CardBase` 的字段全部由 IP 与物料派生，不新增存储字段。
+- **标签来源是物料**：HDR / 杜比 / 分辨率取自视频物料；杜比 / 码率取自音频物料；同一 IP 有多个物料时取当前主物料。
+- **标题与时长不由卡片改写**：截断、省略、格式化（如 `01:32:10`）都在渲染层做，卡片只给原始值。
+- **进度层是插槽**：`progress` 缺省即普通卡片；播放记录传入后成为记录卡。
+- **同步卡独立**：不与 `AnyCard` 混用，避免误加封面或标签。
+
+## 与其它类型的关系
+
+| 类型 | 关系 |
+|---|---|
+| [IP 层](ip.md) | `ipId` 指向 PlayableIPBase 的某个终端 IP；`title` 取 IP 名称 |
+| [文件层](file.md) | `hdr` / `dolby` / `resolution` / `rate` / `durationMs` 来自绑定的物料 |

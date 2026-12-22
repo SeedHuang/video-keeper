@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 卡片</title>
+<style>
+  /* Token 来源：android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+
+    --bg: #0E0E17;
+    --container: #161616;
+    --elevated: #1A1A26;
+
+    --red: #F75049;
+    --cyan: #5EF6FF;
+    --green: #1DED83;
+    --yellow: #F0B537;
+
+    --text: #F0F0F0;
+    --text-2: rgba(255, 255, 255, 0.6);
+    --text-3: rgba(255, 255, 255, 0.4);
+
+    --line: rgba(255, 255, 255, 0.08);
+    --line-cyan: rgba(94, 246, 255, 0.3);
+    --line-red: rgba(247, 80, 73, 0.5);
+    --cyan-soft: rgba(94, 246, 255, 0.1);
+    --red-soft: rgba(247, 80, 73, 0.15);
+
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body {
+    color: var(--text);
+    font-family: var(--font);
+    line-height: 1.6;
+    padding: 44px 24px 72px;
+    position: relative;
+  }
+  body::after {
+    content: ''; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255, 255, 255, 0.015) 3px 4px);
+  }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--red); }
+
+  .wrap { max-width: 1080px; margin: 0 auto; }
+
+  header { margin-bottom: 36px; }
+  .kicker { font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247, 80, 73, 0.55); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 10px; max-width: 760px; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  /* ---------- 分组 ---------- */
+  .group { margin-bottom: 44px; }
+  .group-head {
+    display: flex; align-items: baseline; gap: 12px;
+    border-bottom: 2px solid var(--line-red);
+    padding-bottom: 8px; margin-bottom: 18px;
+  }
+  .group-head h2 { font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; }
+  .group-head h2 b { color: var(--red); font-weight: 700; }
+  .group-head .meta { margin-left: auto; font-size: 11px; color: var(--text-3); letter-spacing: 0.1em; }
+
+  .canvas {
+    width: 360px; max-width: 100%;
+    background: var(--container);
+    border: 1px solid var(--line);
+    padding: 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .canvas.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .canvas + .canvas { margin-top: 10px; }
+
+  /* ---------- 卡片通用 ---------- */
+  .card {
+    position: relative;
+    background: var(--elevated);
+    clip-path: var(--cyber-clip);
+    border: 1px solid var(--line);
+    cursor: pointer;
+    transition:
+      transform 90ms cubic-bezier(0.3, 0, 0.8, 0.15),
+      border-color 160ms ease-out;
+    overflow: hidden;
+  }
+  .card.release { transition: transform 240ms cubic-bezier(0.22, 1.3, 0.36, 1); }
+  .card.press { transform: scale(0.985); border-color: var(--line-cyan); }
+  @media (hover: hover) and (pointer: fine) {
+    .card:hover:not(.press) { transform: translateY(-2px); border-color: var(--line-cyan); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .card.release { transition: none; }
+    .card.press, .card:hover:not(.press) { transform: none; }
+  }
+
+  /* ---------- 封面：占位色只取主题令牌（视频青 / 音频琥珀），不用紫蓝渐变 ---------- */
+  .cover { position: relative; overflow: hidden; }
+  .cover-art {
+    position: absolute; inset: 0;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgba(255, 255, 255, 0.018) 3px 4px),
+      linear-gradient(135deg, rgba(94, 246, 255, 0.2) 0%, rgba(22, 22, 31, 0.96) 44%, var(--elevated) 100%);
+  }
+  .cover-art::after {
+    content: ''; position: absolute; inset: 0;
+    background: radial-gradient(130px 95px at 76% 24%, rgba(94, 246, 255, 0.16), transparent 70%);
+  }
+  .art-audio {
+    background:
+      repeating-linear-gradient(0deg, transparent 0 3px, rgba(255, 255, 255, 0.018) 3px 4px),
+      linear-gradient(140deg, rgba(240, 181, 55, 0.2) 0%, rgba(22, 22, 31, 0.96) 44%, var(--elevated) 100%);
+  }
+  .art-audio::after {
+    background: radial-gradient(130px 95px at 76% 24%, rgba(240, 181, 55, 0.14), transparent 70%);
+  }
+  .cover-shade {
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(6, 6, 12, 0.35) 0%, transparent 32%, rgba(6, 6, 12, 0.9) 100%);
+  }
+
+  /* 左上角：媒体类型（视频 / 音频），位置固定不随标签数量变化 */
+  .overlay-type {
+    position: absolute; top: 7px; left: 7px;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .type-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 16px; min-width: 19px; padding: 0 3px;
+    background: rgba(6, 6, 12, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    clip-path: var(--clip-sm);
+    color: rgba(255, 255, 255, 0.9);
+    line-height: 0;
+  }
+  .type-badge .icon { height: 8px; width: auto; display: block; }
+  .card-lg .type-badge .icon { height: 8.5px; }
+  .card-md .type-badge { height: 14px; min-width: 17px; padding: 0 2px; }
+  .card-md .type-badge .icon { height: 7.5px; }
+  .lrow .type-badge { height: 14px; min-width: 17px; padding: 0 2px; }
+  .lrow .type-badge .icon { height: 7.5px; }
+
+  /* 右上角：标签 */
+  .overlay-top {
+    position: absolute; top: 7px; right: 7px;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .logo { height: 11px; width: auto; display: block; }
+  .logo-hdr { color: var(--cyan); }
+  .logo-dolby { color: var(--red); }
+  .tag {
+    font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 1px 5px; line-height: 1.5;
+    clip-path: var(--clip-sm);
+    border: 1px solid var(--line);
+    color: var(--text-2);
+  }
+  .tag-res { color: var(--yellow); border-color: rgba(240, 181, 55, 0.45); }
+  .tag-rate { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  /* 图标也用同样的 Tag 框，保证三个元素等高同形 */
+  .tag, .tag-logo {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 16px;
+  }
+  .tag-logo {
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    clip-path: var(--clip-sm);
+    line-height: 0;
+  }
+  .tag-logo.hdr { border-color: var(--line-cyan); }
+  .tag-logo.dolby { border-color: var(--line-red); background: rgba(247, 80, 73, 0.12); }
+  .tag-logo .logo { height: 8px; }
+  .card-lg .tag-logo .logo { height: 8.5px; }
+  .card-md .tag, .card-md .tag-logo { height: 14px; }
+  .card-md .tag-logo { padding: 0 3px; }
+  .card-md .tag-logo .logo { height: 7px; }
+
+  /* 底部一行：左标题、右时长 */
+  .overlay-bottom {
+    position: absolute; left: 10px; right: 10px; bottom: 8px;
+    display: flex; align-items: baseline; gap: 8px;
+  }
+  .overlay-bottom .duration {
+    flex: 0 0 auto;
+    font-size: 9.5px; letter-spacing: 0.08em;
+    color: rgba(255, 255, 255, 0.82);
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  }
+  .title {
+    flex: 1; min-width: 0;
+    font-size: 14px; font-weight: 600; letter-spacing: 0.02em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+  }
+
+  /* ---------- 大卡 ---------- */
+  .card-lg .cover { aspect-ratio: 16 / 9; }
+  .card-lg .title { font-size: 15px; }
+  .card-lg .logo { height: 12px; }
+
+  /* ---------- 中卡 ---------- */
+  .card-md .cover { aspect-ratio: 2 / 3; }
+  .card-md .title { font-size: 12.5px; }
+  .card-md .logo { height: 10px; }
+  .card-md .tag { font-size: 8px; padding: 1px 4px; }
+  .card-md .overlay-top { top: 6px; right: 6px; gap: 4px; }
+  .card-md .overlay-type { top: 6px; left: 6px; }
+  .card-md .overlay-bottom { left: 8px; right: 8px; bottom: 7px; }
+  .card-md .overlay-bottom .duration { font-size: 9px; }
+
+  /* ---------- 列表项：无封面，靠分隔线组织 ---------- */
+  .cap {
+    font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--text-3); margin: 2px 2px 6px;
+  }
+  .cap b { color: var(--cyan); font-weight: 600; }
+  .items {
+    background: #101018;
+    border: 1px solid var(--line);
+    clip-path: var(--cyber-clip);
+  }
+  .item {
+    position: relative; overflow: hidden;
+    display: flex; align-items: center; gap: 10px;
+    min-height: 48px; padding: 9px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    cursor: pointer;
+  }
+  .item:last-child { border-bottom: 0; }
+  /* 按住：扫光一次，参数同 layout/index.md 的列表项 */
+  .item::before {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 55%;
+    transform: translateX(-140%); pointer-events: none; z-index: 1;
+    background: linear-gradient(90deg, transparent, rgba(94, 246, 255, 0.35), transparent);
+  }
+  .item.press::before { animation: itemSweep 460ms cubic-bezier(0.23, 1, 0.32, 1); }
+  @keyframes itemSweep { from { transform: translateX(-140%); } to { transform: translateX(240%); } }
+
+  .item-lead {
+    flex: 0 0 26px;
+    font-size: 10.5px; letter-spacing: 0.1em;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .item-body { flex: 1; min-width: 0; }
+  .item-title {
+    font-size: 13px; letter-spacing: 0.02em; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .item-sub {
+    margin-top: 2px;
+    font-size: 10.5px; letter-spacing: 0.05em; color: var(--text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .item-meta {
+    flex: 0 0 auto;
+    font-size: 10px; letter-spacing: 0.08em; color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .item-chev { flex: 0 0 auto; color: var(--text-3); font-size: 15px; line-height: 1; }
+
+  /* 当前 / 选中项：左侧 2dp 青条 + 淡青渐变，不做整行反白 */
+  .item.on { background: linear-gradient(90deg, rgba(94, 246, 255, 0.1), transparent 62%); }
+  .item.on::after {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
+    background: var(--cyan);
+  }
+  .item.on .item-title { color: #fff; }
+  .item.on .item-lead { color: var(--cyan); }
+
+  .item-check { flex: 0 0 auto; width: 12px; height: 12px; color: var(--cyan); opacity: 0; }
+  .item.on .item-check { opacity: 1; }
+
+  .item.danger .item-title { color: var(--red); }
+  .item.danger .item-sub { color: rgba(247, 80, 73, 0.55); }
+  .item.disabled { opacity: 0.4; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .item.press::before { animation: none; }
+  }
+
+  /* ---------- 列表卡：横排，96×54 横版缩略图 + 右侧三行 ---------- */
+  .lrow { display: flex; align-items: center; gap: 10px; padding: 8px; }
+  .lrow .overlay-type { top: 4px; left: 4px; }
+  .lthumb {
+    position: relative; flex: 0 0 auto; overflow: hidden;
+    width: 96px; height: 54px;
+    clip-path: var(--clip-sm);
+    border: 1px solid var(--line);
+  }
+  .lbody { flex: 1; min-width: 0; }
+  .lt {
+    font-size: 13px; letter-spacing: 0.02em; color: var(--text);
+    line-height: 1.25;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .lmeta {
+    margin-top: 2px;
+    font-size: 9.5px; letter-spacing: 0.06em; color: var(--text-3);
+    line-height: 1.2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ltags { display: flex; align-items: center; gap: 5px; margin-top: 4px; }
+  .lchev { flex: 0 0 auto; color: var(--text-3); font-size: 15px; line-height: 1; }
+
+  /* ---------- 同步卡 ---------- */
+  .sync-card { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .sync-head { display: flex; align-items: center; gap: 8px; }
+  .sync-ic {
+    flex: 0 0 auto; width: 26px; height: 26px;
+    display: grid; place-items: center;
+    border: 1px solid var(--line); clip-path: var(--clip-sm);
+    color: var(--cyan);
+  }
+  .sync-ic svg { width: 14px; height: 14px; }
+  .sync-name {
+    flex: 1; min-width: 0;
+    font-size: 12px; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sync-name b { font-size: 10px; font-weight: 500; letter-spacing: 0.08em; color: var(--text-3); }
+  .sync-state {
+    flex: 0 0 auto;
+    font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase;
+    padding: 1px 6px; border: 1px solid; clip-path: var(--clip-sm);
+  }
+  .st-run { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .st-pause { color: var(--yellow); border-color: rgba(240, 181, 55, 0.45); background: rgba(240, 181, 55, 0.1); }
+  .st-done { color: var(--green); border-color: rgba(29, 237, 131, 0.45); background: rgba(29, 237, 131, 0.1); }
+  .st-fail { color: var(--red); border-color: var(--line-red); background: rgba(247, 80, 73, 0.12); }
+
+  .sync-bar { height: 4px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+  .sync-bar i { display: block; height: 100%; background: var(--cyan); }
+  .sync-card.pause .sync-bar i { background: var(--yellow); }
+  .sync-card.done .sync-bar i { background: var(--green); }
+  .sync-card.fail .sync-bar i { background: var(--red); }
+
+  .sync-meta {
+    display: flex; justify-content: space-between; gap: 10px;
+    font-size: 9.5px; letter-spacing: 0.04em; color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .sync-file {
+    font-size: 10px; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sync-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 2px; }
+
+  /* 主操作：按住外发光；松开渐隐（参数同 layout/index.md） */
+  .halo-wrap { position: relative; display: inline-flex; }
+  .halo-wrap .halo {
+    position: absolute; inset: -6px; pointer-events: none;
+    background: radial-gradient(closest-side, rgba(94, 246, 255, 0.55), rgba(94, 246, 255, 0));
+    filter: blur(6px); opacity: 0;
+    transition: opacity 240ms ease-out;
+  }
+  .halo-wrap:active .halo { opacity: 1; transition: opacity 90ms ease-out; }
+
+  .sync-btn {
+    position: relative; overflow: hidden;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 28px; padding: 0 12px;
+    font: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em;
+    color: #fff; background: rgba(94, 246, 255, 0.16);
+    border: 1px solid var(--line-cyan); clip-path: var(--clip-sm);
+    cursor: pointer;
+    transition: transform 240ms cubic-bezier(0.22, 1.3, 0.36, 1), background-color 240ms ease-out;
+  }
+  .sync-btn .bi { width: 12px; height: 12px; display: block; }
+  .sync-btn:active { transform: scale(0.94); transition: transform 90ms cubic-bezier(0.3, 0, 0.8, 0.15); }
+
+  /* 危险操作：按住内层填充转红 */
+  .sync-btn.danger { color: var(--red); background: transparent; border-color: var(--line-red); }
+  .sync-btn.danger::before {
+    content: ''; position: absolute; inset: 0;
+    background: rgba(247, 80, 73, 0.24);
+    transform: translateY(100%);
+    transition: transform 240ms cubic-bezier(0.22, 1.3, 0.36, 1);
+  }
+  .sync-btn.danger:active::before { transform: translateY(0); transition: transform 90ms cubic-bezier(0.3, 0, 0.8, 0.15); }
+  .sync-btn > * { position: relative; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sync-btn, .halo-wrap .halo, .sync-btn.danger::before { transition: none; }
+    .sync-btn:active { transform: none; }
+  }
+
+  /* ---------- 说明面板 ---------- */
+  .notes { margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .panel {
+    background: var(--container);
+    border: 1px solid var(--line);
+    padding: 1px;
+    clip-path: var(--cyber-clip);
+  }
+  .panel-inner {
+    clip-path: var(--cyber-clip);
+    background: var(--container);
+    padding: 16px 18px;
+  }
+  .panel h3 {
+    font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--cyan); margin-bottom: 10px;
+  }
+  .panel.red h3 { color: var(--red); }
+  ul.plain { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--text-2); }
+  ul.plain li::before { content: '//'; color: var(--red); margin-right: 7px; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px; color: var(--cyan);
+    background: var(--cyan-soft); padding: 1px 4px;
+  }
+  .hint { margin-top: 12px; font-size: 11px; color: var(--text-3); }
+  .hint b { color: var(--yellow); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Android · Card Components</div>
+    <h1>Card <em>System</em></h1>
+    <div class="sub">
+      依据 <b>Card/index.md</b> 的三种栅格：大卡一行一列、中卡一行两列、列表卡一行一列；
+      大卡与中卡的标题、时长、标签全部叠在封面内，HDR 与杜比用官方标志（HDR 青、杜比红）；
+      左上角固定视频 / 音频类型图标，底部一行左标题、右时长，标题单行超出省略。
+    </div>
+  </header>
+
+  <!-- ================= 大卡 ================= -->
+  <section class="group">
+    <div class="group-head">
+      <h2><b>01</b> 大卡</h2>
+      <span class="meta">一行一列 · 点击跳转详情</span>
+    </div>
+    <div class="canvas">
+      <article class="card card-lg" data-href="video-detail">
+        <div class="cover">
+          <div class="cover-art"></div>
+          <div class="cover-shade"></div>
+          <div class="overlay-type"><span class="type-badge video"><svg class="icon" viewBox="3 6 18 12" role="img" aria-label="视频"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+          <div class="overlay-top">
+            <span class="tag-logo hdr"><svg class="logo logo-hdr" viewBox="3 9 18 6" role="img" aria-label="HDR"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-res">4K</span>
+          </div>
+          <div class="overlay-bottom">
+            <div class="title">星际穿越</div>
+            <span class="duration">01:32:10</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card card-lg" data-href="audio-detail">
+        <div class="cover">
+          <div class="cover-art art-audio"></div>
+          <div class="cover-shade"></div>
+          <div class="overlay-type"><span class="type-badge audio"><svg class="icon" viewBox="3 1 18 19" role="img" aria-label="音频"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+          <div class="overlay-top">
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-rate">FLAC 24/96</span>
+          </div>
+          <div class="overlay-bottom">
+            <div class="title">夜曲</div>
+            <span class="duration">04:35</span>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================= 中卡 ================= -->
+  <section class="group">
+    <div class="group-head">
+      <h2><b>02</b> 中卡</h2>
+      <span class="meta">一行两列 · 点击跳转详情</span>
+    </div>
+    <div class="canvas grid2">
+      <article class="card card-md" data-href="video-detail">
+        <div class="cover">
+          <div class="cover-art"></div>
+          <div class="cover-shade"></div>
+          <div class="overlay-type"><span class="type-badge video"><svg class="icon" viewBox="3 6 18 12" role="img" aria-label="视频"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+          <div class="overlay-top">
+            <span class="tag-logo hdr"><svg class="logo logo-hdr" viewBox="3 9 18 6" role="img" aria-label="HDR"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-res">1080P</span>
+          </div>
+          <div class="overlay-bottom">
+            <div class="title">沙丘</div>
+            <span class="duration">02:14:08</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card card-md" data-href="audio-detail">
+        <div class="cover">
+          <div class="cover-art art-audio"></div>
+          <div class="cover-shade"></div>
+          <div class="overlay-type"><span class="type-badge audio"><svg class="icon" viewBox="3 1 18 19" role="img" aria-label="音频"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+          <div class="overlay-top">
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-rate">ALAC</span>
+          </div>
+          <div class="overlay-bottom">
+            <div class="title">月光</div>
+            <span class="duration">03:58</span>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================= 列表卡 ================= -->
+  <section class="group">
+    <div class="group-head">
+      <h2><b>03</b> 列表卡</h2>
+      <span class="meta">一行一列 · 点击跳转详情</span>
+    </div>
+    <div class="canvas">
+      <article class="card lrow" data-href="video-detail">
+        <div class="lthumb">
+          <div class="cover-art"></div>
+          <div class="overlay-type"><span class="type-badge video"><svg class="icon" viewBox="3 6 18 12" role="img" aria-label="视频"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+        </div>
+        <div class="lbody">
+          <div class="lt">星际穿越</div>
+          <div class="lmeta">01:32:10 · 播放至 42%</div>
+          <div class="ltags">
+            <span class="tag-logo hdr"><svg class="logo logo-hdr" viewBox="3 9 18 6" role="img" aria-label="HDR"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-res">4K</span>
+          </div>
+        </div>
+        <span class="lchev">›</span>
+      </article>
+
+      <article class="card lrow" data-href="audio-detail">
+        <div class="lthumb">
+          <div class="cover-art art-audio"></div>
+          <div class="overlay-type"><span class="type-badge audio"><svg class="icon" viewBox="3 1 18 19" role="img" aria-label="音频"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+        </div>
+        <div class="lbody">
+          <div class="lt">夜曲</div>
+          <div class="lmeta">04:35 · 已听 3 次</div>
+          <div class="ltags">
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-rate">FLAC 24/96</span>
+          </div>
+        </div>
+        <span class="lchev">›</span>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================= 超长标题 ================= -->
+  <section class="group">
+    <div class="group-head">
+      <h2><b>04</b> 超长标题</h2>
+      <span class="meta">大卡 / 中卡 / 列表卡 · 单行 · 省略号截断</span>
+    </div>
+    <div class="canvas">
+      <article class="card card-lg" data-href="video-detail">
+        <div class="cover">
+          <div class="cover-art"></div>
+          <div class="cover-shade"></div>
+          <div class="overlay-type"><span class="type-badge video"><svg class="icon" viewBox="3 6 18 12" role="img" aria-label="视频"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+          <div class="overlay-top">
+            <span class="tag-logo hdr"><svg class="logo logo-hdr" viewBox="3 9 18 6" role="img" aria-label="HDR"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-res">4K</span>
+          </div>
+          <div class="overlay-bottom">
+            <div class="title">星际穿越：穿越星际的时间简史·导演剪辑加长版</div>
+            <span class="duration">01:32:10</span>
+          </div>
+        </div>
+      </article>
+    </div>
+    <div class="canvas grid2">
+      <article class="card card-md" data-href="video-detail">
+        <div class="cover">
+          <div class="cover-art"></div>
+          <div class="cover-shade"></div>
+          <div class="overlay-type"><span class="type-badge video"><svg class="icon" viewBox="3 6 18 12" role="img" aria-label="视频"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+          <div class="overlay-top">
+            <span class="tag tag-res">1080P</span>
+          </div>
+          <div class="overlay-bottom">
+            <div class="title">沙丘：第二部 完整未删减导演剪辑版</div>
+            <span class="duration">02:14:08</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card card-md" data-href="audio-detail">
+        <div class="cover">
+          <div class="cover-art art-audio"></div>
+          <div class="cover-shade"></div>
+          <div class="overlay-type"><span class="type-badge audio"><svg class="icon" viewBox="3 1 18 19" role="img" aria-label="音频"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+          <div class="overlay-top">
+            <span class="tag tag-rate">ALAC</span>
+          </div>
+          <div class="overlay-bottom">
+            <div class="title">夜曲 · 24bit 母带重制典藏版</div>
+            <span class="duration">03:58</span>
+          </div>
+        </div>
+      </article>
+    </div>
+    <div class="canvas">
+      <article class="card lrow" data-href="video-detail">
+        <div class="lthumb">
+          <div class="cover-art"></div>
+          <div class="overlay-type"><span class="type-badge video"><svg class="icon" viewBox="3 6 18 12" role="img" aria-label="视频"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></span></div>
+        </div>
+        <div class="lbody">
+          <div class="lt">星际穿越：穿越星际的时间简史·导演剪辑加长版</div>
+          <div class="lmeta">01:32:10 · 播放至 42%</div>
+          <div class="ltags">
+            <span class="tag-logo hdr"><svg class="logo logo-hdr" viewBox="3 9 18 6" role="img" aria-label="HDR"><path fill="currentColor" d="M21 11.5v-1c0-.8-.7-1.5-1.5-1.5H16v6h1.5v-2h1.1l.9 2H21l-.9-2.1c.5-.3.9-.8.9-1.4m-1.5 0h-2v-1h2zm-13-.5h-2V9H3v6h1.5v-2.5h2V15H8V9H6.5zM13 9H9.5v6H13c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5m0 4.5h-2v-3h2z"/></svg></span>
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-res">4K</span>
+          </div>
+        </div>
+        <span class="lchev">›</span>
+      </article>
+
+      <article class="card lrow" data-href="audio-detail">
+        <div class="lthumb">
+          <div class="cover-art art-audio"></div>
+          <div class="overlay-type"><span class="type-badge audio"><svg class="icon" viewBox="3 1 18 19" role="img" aria-label="音频"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></span></div>
+        </div>
+        <div class="lbody">
+          <div class="lt">夜曲 · 24bit 母带重制典藏版（钢琴独奏现场）</div>
+          <div class="lmeta">04:35 · 已听 3 次</div>
+          <div class="ltags">
+            <span class="tag-logo dolby"><svg class="logo logo-dolby" viewBox="0 3.564 24 16.872" role="img" aria-label="Dolby"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+            <span class="tag tag-rate">FLAC 24/96</span>
+          </div>
+        </div>
+        <span class="lchev">›</span>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================= 列表项 ================= -->
+  <section class="group">
+    <div class="group-head">
+      <h2><b>05</b> 列表项</h2>
+      <span class="meta">无封面 · 分隔线组织 · 单行省略</span>
+    </div>
+    <div class="canvas">
+      <div class="cap">剧集 <b>EPISODE</b></div>
+      <div class="items">
+        <div class="item on">
+          <span class="item-lead">E01</span>
+          <div class="item-body">
+            <div class="item-title">第一章 · 末日余晖</div>
+            <div class="item-sub">播放至 00:42:18</div>
+          </div>
+          <span class="item-meta">01:32:10</span>
+          <svg class="item-check" viewBox="0 0 24 24" role="img" aria-label="当前"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+        <div class="item">
+          <span class="item-lead">E02</span>
+          <div class="item-body">
+            <div class="item-title">第二章 · 冰原列车</div>
+            <div class="item-sub">未看</div>
+          </div>
+          <span class="item-meta">00:58:02</span>
+          <svg class="item-check" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+        <div class="item">
+          <span class="item-lead">E03</span>
+          <div class="item-body">
+            <div class="item-title">第三章 · 十维空间与时间奇点（导演剪辑加长版）</div>
+          </div>
+          <span class="item-meta">01:12:44</span>
+          <svg class="item-check" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="canvas">
+      <div class="cap">音轨 <b>TRACK</b></div>
+      <div class="items">
+        <div class="item on">
+          <span class="item-lead">TR1</span>
+          <div class="item-body">
+            <div class="item-title">国语 · 5.1 环绕</div>
+            <div class="item-sub">zh-CN · 默认轨</div>
+          </div>
+          <svg class="item-check" viewBox="0 0 24 24" role="img" aria-label="当前"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+        <div class="item">
+          <span class="item-lead">TR2</span>
+          <div class="item-body">
+            <div class="item-title">原声 · Dolby Atmos</div>
+            <div class="item-sub">en-US</div>
+          </div>
+          <svg class="item-check" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+        <div class="item">
+          <span class="item-lead">TR3</span>
+          <div class="item-body">
+            <div class="item-title">导演评论轨</div>
+            <div class="item-sub">en-US · 音轨 3</div>
+          </div>
+          <span class="tag">评论</span>
+          <svg class="item-check" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+      </div>
+
+      <div class="cap">字幕 <b>SUBTITLE</b></div>
+      <div class="items">
+        <div class="item on">
+          <span class="item-lead">CC</span>
+          <div class="item-body"><div class="item-title">简体中文</div></div>
+          <span class="item-meta">SRT · 外挂</span>
+          <svg class="item-check" viewBox="0 0 24 24" role="img" aria-label="当前"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+        <div class="item">
+          <span class="item-lead">CC</span>
+          <div class="item-body"><div class="item-title">English · SDH</div></div>
+          <span class="item-meta">ASS · 内嵌</span>
+          <svg class="item-check" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+        <div class="item">
+          <span class="item-lead">—</span>
+          <div class="item-body"><div class="item-title">关闭字幕</div></div>
+          <svg class="item-check" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="canvas">
+      <div class="cap">设置 / 入口 / 危险 <b>SETTING</b></div>
+      <div class="items">
+        <div class="item">
+          <div class="item-body">
+            <div class="item-title">播放设置</div>
+            <div class="item-sub">默认 4K 硬解 · 记住音轨与字幕</div>
+          </div>
+          <span class="item-chev">›</span>
+        </div>
+        <div class="item">
+          <div class="item-body">
+            <div class="item-title">星际穿越系列</div>
+            <div class="item-sub">电影 1 部 · 剧集 1 季</div>
+          </div>
+          <span class="item-meta">4 项</span>
+          <span class="item-chev">›</span>
+        </div>
+        <div class="item disabled">
+          <div class="item-body">
+            <div class="item-title">在线搜索字幕</div>
+            <div class="item-sub">未开启网络权限</div>
+          </div>
+          <span class="item-chev">›</span>
+        </div>
+        <div class="item danger">
+          <div class="item-body">
+            <div class="item-title">删除这部作品</div>
+            <div class="item-sub">仅移除索引，不删除文件</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 同步卡 ================= -->
+  <section class="group">
+    <div class="group-head">
+      <h2><b>06</b> 同步卡</h2>
+      <span class="meta">四态 · 卡面操作 · 点击进传输列表</span>
+    </div>
+    <div class="canvas">
+      <div class="cap">进行中 <b>RUNNING</b></div>
+      <article class="card sync-card" data-href="transfer-list">
+        <div class="sync-head">
+          <span class="sync-ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.97 4,10.43 4,12A8,8 0 0,0 12,20V23L16,19L12,15M12,4V1L8,5L12,9V6A6,6 0 0,1 18,12C18,13 17.75,13.97 17.3,14.8L18.76,16.26C19.54,15.03 20,13.57 20,12A8,8 0 0,0 12,4Z"/></svg></span>
+          <span class="sync-name">同步到 PC <b>DESKTOP-VK</b></span>
+          <span class="sync-state st-run">进行中</span>
+        </div>
+        <div class="sync-bar"><i style="width:38%"></i></div>
+        <div class="sync-meta"><span>已传 128 / 340 个文件 · 38%</span><span>12.4 MB/s · 剩余 3 分 12 秒</span></div>
+        <div class="sync-file">正在传：Interstellar.2014.2160p.BluRay.mkv</div>
+        <div class="sync-actions">
+          <span class="halo-wrap"><i class="halo"></i><button class="sync-btn"><svg class="bi" viewBox="0 0 24 24"><path fill="currentColor" d="M14,19H18V5H14M6,19H10V5H6V19Z"/></svg><span>暂停</span></button></span>
+          <button class="sync-btn danger"><svg class="bi" viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg><span>取消</span></button>
+        </div>
+      </article>
+
+      <div class="cap">已暂停 <b>PAUSED</b></div>
+      <article class="card sync-card pause" data-href="transfer-list">
+        <div class="sync-head">
+          <span class="sync-ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.97 4,10.43 4,12A8,8 0 0,0 12,20V23L16,19L12,15M12,4V1L8,5L12,9V6A6,6 0 0,1 18,12C18,13 17.75,13.97 17.3,14.8L18.76,16.26C19.54,15.03 20,13.57 20,12A8,8 0 0,0 12,4Z"/></svg></span>
+          <span class="sync-name">同步到 PC <b>DESKTOP-VK</b></span>
+          <span class="sync-state st-pause">已暂停</span>
+        </div>
+        <div class="sync-bar"><i style="width:38%"></i></div>
+        <div class="sync-meta"><span>已传 128 / 340 个文件 · 已暂停</span><span>剩余 198 个文件</span></div>
+        <div class="sync-file">继续后从 Interstellar.2014.2160p.BluRay.mkv 接着传</div>
+        <div class="sync-actions">
+          <span class="halo-wrap"><i class="halo"></i><button class="sync-btn"><svg class="bi" viewBox="0 0 24 24"><path fill="currentColor" d="M8,5.14V19.14L19,12.14L8,5.14Z"/></svg><span>继续</span></button></span>
+          <button class="sync-btn danger"><svg class="bi" viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg><span>取消</span></button>
+        </div>
+      </article>
+
+      <div class="cap">已完成 <b>DONE</b></div>
+      <article class="card sync-card done" data-href="transfer-list">
+        <div class="sync-head">
+          <span class="sync-ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.97 4,10.43 4,12A8,8 0 0,0 12,20V23L16,19L12,15M12,4V1L8,5L12,9V6A6,6 0 0,1 18,12C18,13 17.75,13.97 17.3,14.8L18.76,16.26C19.54,15.03 20,13.57 20,12A8,8 0 0,0 12,4Z"/></svg></span>
+          <span class="sync-name">同步到 PC <b>DESKTOP-VK</b></span>
+          <span class="sync-state st-done">已完成</span>
+        </div>
+        <div class="sync-bar"><i style="width:100%"></i></div>
+        <div class="sync-meta"><span>340 / 340 个文件 · 100%</span><span>6 分钟前完成</span></div>
+        <div class="sync-file">本次新增 42 个文件 · 合计 18.6 GB</div>
+        <div class="sync-actions">
+          <span class="halo-wrap"><i class="halo"></i><button class="sync-btn"><svg class="bi" viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.97 4,10.43 4,12A8,8 0 0,0 12,20V23L16,19L12,15M12,4V1L8,5L12,9V6A6,6 0 0,1 18,12C18,13 17.75,13.97 17.3,14.8L18.76,16.26C19.54,15.03 20,13.57 20,12A8,8 0 0,0 12,4Z"/></svg><span>重新同步</span></button></span>
+        </div>
+      </article>
+
+      <div class="cap">失败 <b>FAILED</b></div>
+      <article class="card sync-card fail" data-href="transfer-list">
+        <div class="sync-head">
+          <span class="sync-ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.97 4,10.43 4,12A8,8 0 0,0 12,20V23L16,19L12,15M12,4V1L8,5L12,9V6A6,6 0 0,1 18,12C18,13 17.75,13.97 17.3,14.8L18.76,16.26C19.54,15.03 20,13.57 20,12A8,8 0 0,0 12,4Z"/></svg></span>
+          <span class="sync-name">同步到 PC <b>DESKTOP-VK</b></span>
+          <span class="sync-state st-fail">失败</span>
+        </div>
+        <div class="sync-bar"><i style="width:62%"></i></div>
+        <div class="sync-meta"><span>已传 211 / 340 个文件 · 62%</span><span>连接中断，已重试 2 次</span></div>
+        <div class="sync-file">最后失败：Dune.Part.Two.2024.2160p.mkv</div>
+        <div class="sync-actions">
+          <span class="halo-wrap"><i class="halo"></i><button class="sync-btn"><svg class="bi" viewBox="0 0 24 24"><path fill="currentColor" d="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/></svg><span>重试</span></button></span>
+          <button class="sync-btn danger"><svg class="bi" viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg><span>取消</span></button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================= 说明 ================= -->
+  <div class="notes">
+    <div class="panel">
+      <div class="panel-inner">
+        <h3>大卡 / 中卡 · 封面内叠层</h3>
+        <ul class="plain">
+          <li>左上角：视频 / 音频 类型图标，位置固定</li>
+          <li>右上角：HDR / 杜比 镂空 Logo + 分辨率或码率标签</li>
+          <li>底部一行：左侧标题（单行省略）+ 右侧时长</li>
+          <li>不再单独设置标题栏与标签栏</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="panel red">
+      <div class="panel-inner">
+        <h3>列表卡 · 横版影院（已选）</h3>
+        <ul class="plain">
+          <li>缩略图左上角：视频 / 音频 类型图标</li>
+          <li>左侧横版 16:9 缩略图 96 × 54，切角 6dp</li>
+          <li>右侧三行：标题 / 时长 · 播放进度 / Logo 标签行</li>
+          <li>三行正好填满 54dp 缩略图高度，整行约 71dp</li>
+          <li>最右跳转箭头，点击进详情</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-inner">
+        <h3>交互 · Token</h3>
+        <ul class="plain">
+          <li>按下 <code>scale(0.985)</code>，90ms</li>
+          <li>松开回弹 240ms</li>
+          <li>切角 12dp，标签切角 6dp</li>
+          <li>HDR 青、杜比红，均为官方实心标志</li>
+          <li>类型图标为 MDI <code>video</code> / <code>headphones</code> 实心路径</li>
+          <li>占位封面：视频青、音频琥珀，只取主题令牌，不用紫蓝渐变</li>
+        </ul>
+        <div class="hint">按住卡片可看按下态。</div>
+      </div>
+    </div>
+
+    <div class="panel red">
+      <div class="panel-inner">
+        <h3>列表项 · 与列表卡的分工</h3>
+        <ul class="plain">
+          <li>列表项无封面、无卡片底，靠 1dp 分隔线组织，密度更高</li>
+          <li>列表卡用于「看内容」，列表项用于「选一项」：剧集、音轨、字幕、设置、分组入口</li>
+          <li>单行 48dp，双行自然撑高；左右内边距 14dp</li>
+          <li>当前项：左侧 2dp 青条 + 淡青渐变 + 勾选，不整行反白</li>
+          <li>按住扫光 460ms，与 <code>layout/index.md</code> 的列表项一致</li>
+        </ul>
+        <div class="hint">按住任一列表项可看扫光。</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-inner">
+        <h3>同步卡 · 状态与操作</h3>
+        <ul class="plain">
+          <li>只在有同步任务时出现，无任务历史不占位</li>
+          <li>同一时间只允许一个任务，首页最多一张</li>
+          <li>主按钮按住外发光；取消按住内层填充转红</li>
+          <li>卡面只留进度 + 当前文件 + 操作，明细进传输列表</li>
+          <li>进行中青、已暂停黄、已完成绿、失败红</li>
+        </ul>
+        <div class="hint">点卡面进传输列表；按住按钮看两态。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  document.querySelectorAll('.card, .item').forEach(card => {
+    let held = false;
+
+    card.addEventListener('pointerdown', e => {
+      if (typeof e.button === 'number' && e.button !== 0) return;
+      held = true;
+      card.classList.remove('release', 'press');
+      void card.offsetWidth;   // 强制重排，保证列表项的扫光可以重复触发
+      card.classList.add('press');
+    });
+
+    const release = () => {
+      if (!held) return;
+      held = false;
+      card.classList.remove('press');
+      card.classList.add('release');
+      setTimeout(() => card.classList.remove('release'), 300);
+    };
+
+    card.addEventListener('pointerup', release);
+    card.addEventListener('pointercancel', release);
+    card.addEventListener('pointerleave', release);
+    card.addEventListener('blur', release);
+  });
+})();
+</script>
+</body>
+</html>
