@@ -39,7 +39,7 @@
 
 终端可播放 IP 统一继承 `PlayableIPBase`（`IPBase` 的子接口），其下再分两支：`VideoIP`（Movie / Episode / ShortVideo）与 `SoundIP`（Music / Audiobook）。分组节点、来源作品、人员直接继承 `IPBase`。**终端与否、视频侧还是音频侧，在继承层就分开了。**
 
-共有属性提升到中间基类：`VideoIP` 持有导演、出演关系、标签、原著；`SoundIP` 持有专辑、声优/歌手、标签。子类只保留差异化字段——`Episode` 的季与集号、各类型的 `contentType` 字面量。原著至多一个，没有即原创；跨作品引用的 `relatedWorks` 暂不建模。
+共有属性提升到中间基类：`VideoIP` 与 `SoundIP` 都持有出演关系、标签、原著；`VideoIP` 另有导演，`SoundIP` 另有专辑与声优/歌手。子类只保留差异化字段——`Episode` 的季与集号、`Music` / `Audiobook` 的专辑内序号、各类型的 `contentType` 字面量。原著至多一个，没有即原创；跨作品引用的 `relatedWorks` 暂不建模。
 
 视频、音频、字幕是**物料**，不是 IP：没有 contentType、不能分组，只能通过 `IPInfo` 绑定终端 IP。
 
@@ -56,7 +56,7 @@
 
 - `Episode → Season → TVSeries`、`Music / Audiobook → Album`，分组节点不持有子列表。
 - 这样剧集、专辑、原著的统计只需要一种遍历方向（向上 rollup），不必为两种方向各写一套。
-- 统计结果是**派生视图**：剧集的导演/演员/角色、专辑的曲目、原著的相关作品都不落字段，查询时现算。
+- **人物与原著挂在节点上，不靠聚合推导**：剧集（TVSeries）与专辑（Album）各自持有导演 / 演播、出演关系、原著；只有「曲目、集数、季度」这类集合仍是**派生视图**，查询时现算。
 
 ### 五、这份 JSON 是读视图
 
@@ -105,20 +105,34 @@ classDiagram
         +soundContentType contentType
         +album
         +voicers
+        +cast
+        +originWork
         +tags
     }
-    class TVSeries
+    class TVSeries {
+        +directors
+        +cast
+        +originWork
+    }
     class Season {
         +number num
     }
-    class Album
+    class Album {
+        +voicers
+        +cast
+        +originWork
+    }
     class Movie
     class Episode {
         +number num
     }
     class ShortVideo
-    class Music
-    class Audiobook
+    class Music {
+        +number num
+    }
+    class Audiobook {
+        +number num
+    }
     class OriginWork {
         +author
     }
@@ -160,16 +174,19 @@ classDiagram
     Music --> Album : album
     Audiobook --> Album : album
     VideoIP --> OriginWork : originWork
+    SoundIP --> OriginWork : originWork
+    TVSeries --> OriginWork : originWork
+    Album --> OriginWork : originWork
 
-    Movie *-- CastMember : cast
-    Episode *-- CastMember : cast
-    ShortVideo *-- CastMember : cast
+    VideoIP *-- CastMember : cast
+    SoundIP *-- CastMember : cast
+    TVSeries *-- CastMember : cast
+    Album *-- CastMember : cast
     CastMember --> Person : character / actor
-    Movie --> Person : directors
-    Episode --> Person : directors
-    ShortVideo --> Person : directors
-    Music --> Person : voicers
-    Audiobook --> Person : voicers
+    VideoIP --> Person : directors
+    TVSeries --> Person : directors
+    SoundIP --> Person : voicers
+    Album --> Person : voicers
     OriginWork --> Person : author
 
     Movie --> Tag : tags
@@ -273,7 +290,7 @@ IP、文件、用户与设置四类数据契约，外加卡片的渲染契约，
 
 | 文件 | 内容 |
 |---|---|
-| [IP 层](types/ip.md) | 内容类型枚举、维度与标签、IP 基类（PlayableIPBase / VideoIP / SoundIP）、原著与人物、出演关系，以及电影、剧集、季、集、短视频、专辑、歌曲、有声书 |
+| [IP 层](types/ip.md) | 内容类型枚举、维度与标签、IP 基类（PlayableIPBase / VideoIP / SoundIP）、原著与人物、出演关系，以及电影、剧集、季、集、短视频、专辑、歌曲、有声书；剧集与专辑节点也持有导演 / 演播、出演关系与原著 |
 | [文件层](types/file.md) | 文件格式枚举、播放属性、文件基类，以及视频、音轨、音乐/有声书、字幕四类物料 |
 | [用户与设置层](types/user.md) | 门锁延迟枚举、用户、验证状态，以及 Android 端与 PC 端设置 |
 | [卡片层](types/components/card.md) | 卡片栅格与媒体类型、卡片基类与进度层插槽、视频/音频卡与六种变体、紧凑行，以及同步卡 |

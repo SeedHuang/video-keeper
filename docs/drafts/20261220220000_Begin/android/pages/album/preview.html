@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 专辑</title>
+<style>
+  /* Token 来源：android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F0F0F0; --text-2: rgba(255,255,255,.6); --text-3: rgba(255,255,255,.4);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { color: var(--text); font-family: var(--font); line-height: 1.6; padding: 40px 24px 64px; position: relative; }
+  body::after { content:''; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.015) 3px 4px); }
+  ::-webkit-scrollbar { width: 7px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  .wrap { max-width: 1340px; margin: 0 auto; }
+
+  header { margin-bottom: 26px; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.55); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 10px; max-width: 920px; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  .stage { display: grid; grid-template-columns: repeat(4, 300px); gap: 24px; align-items: start; justify-content: start; overflow-x: auto; padding-bottom: 4px; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .col-title { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-3);
+    border-bottom: 2px solid var(--line-red); padding-bottom: 6px; }
+  .col-title b { color: var(--cyan); font-weight: 600; }
+
+  .device { width: 300px; height: 600px; background: #08080f; border: 1px solid var(--line);
+    border-radius: 9px; padding: 7px; box-shadow: 0 26px 60px rgba(0,0,0,.65); }
+  .screen { width: 100%; height: 100%; background: var(--container); border-radius: 4px;
+    overflow: hidden; display: flex; flex-direction: column; position: relative; }
+
+  .statusbar { height: 22px; flex: 0 0 22px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 9px; color: var(--text-3); }
+  .statusbar .bars { display: flex; gap: 3px; align-items: flex-end; }
+  .statusbar .bars i { display: block; width: 3px; background: var(--text-3); }
+  .statusbar .bars i:nth-child(1) { height: 4px; }
+  .statusbar .bars i:nth-child(2) { height: 7px; }
+  .statusbar .bars i:nth-child(3) { height: 10px; background: var(--cyan); }
+
+  /* 标题栏 */
+  .topbar { flex: 0 0 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    border-bottom: 1px solid var(--line); background: rgba(22,22,22,.98); }
+  .topbar .back { width: 26px; height: 26px; display: grid; place-items: center;
+    border: 1px solid var(--line); clip-path: var(--clip-sm); color: var(--text-2); }
+  .topbar .back svg { width: 13px; height: 13px; }
+  .topbar .t { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 介绍区 */
+  .hero { display: flex; gap: 12px; padding: 12px 16px 14px; }
+  .poster { flex: 0 0 auto; width: 72px; height: 108px; border: 1px solid var(--line); clip-path: var(--clip-sm);
+    background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.02) 3px 4px),
+                linear-gradient(150deg, rgba(94,246,255,.2), rgba(22,22,31,.96) 60%, var(--elevated)); }
+  .poster.audio { background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.02) 3px 4px),
+                linear-gradient(150deg, rgba(240,181,55,.2), rgba(22,22,31,.96) 60%, var(--elevated)); }
+  .hinfo { flex: 1; min-width: 0; }
+  .htitle { font-size: 13px; font-weight: 700; line-height: 1.3; max-height: 2.6em; overflow: hidden; }
+  .hforeign { margin-top: 2px; font-size: 9.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hsub { margin-top: 3px; font-size: 9px; color: var(--text-3); letter-spacing: .04em; }
+  .hperson { margin-top: 5px; font-size: 9.5px; color: var(--text-2); line-height: 1.5; }
+  .hperson b { color: var(--text-3); font-weight: 500; margin-right: 4px; }
+
+  /* 演员行 */
+  .cast { position: relative; margin-top: 2px; }
+  .cast-line { font-size: 9.5px; color: var(--text-2); line-height: 1.6;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 46px; }
+  .cast-fade { position: absolute; right: 42px; top: 0; width: 34px; height: 15px;
+    background: linear-gradient(90deg, rgba(22,22,22,0), var(--container)); }
+  .cast-more { position: absolute; right: 0; top: -2px; font: inherit; font-size: 9.5px;
+    color: var(--cyan); background: none; border: none; padding: 0; }
+  .cast.open .cast-line { white-space: normal; padding-right: 0; }
+  .cast.open .cast-fade, .cast.open .cast-more { display: none; }
+  .cast-collapse { display: none; width: max-content; margin: 3px 0 0 auto; font: inherit; font-size: 9.5px;
+    color: var(--cyan); background: none; border: none; padding: 0; }
+  .cast.open + .cast-collapse { display: block; }
+
+  /* 标签 */
+  .htags { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+  .tag { display: inline-flex; align-items: center; justify-content: center; height: 14px;
+    font-size: 8px; letter-spacing: .08em; text-transform: uppercase; padding: 0 4px;
+    border: 1px solid var(--line); color: var(--text-2); clip-path: var(--clip-sm); }
+  .tag-res { color: var(--yellow); border-color: rgba(240,181,55,.45); }
+  .tag-rate { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .tag-logo { border-color: var(--line-red); background: rgba(247,80,73,.12); }
+  .tag-logo svg { width: auto; height: 7px; display: block; color: var(--red); }
+
+  /* 季 chips */
+  .seasons { display: flex; gap: 6px; padding: 0 16px 8px; }
+  .season { height: 26px; display: inline-flex; align-items: center; padding: 0 10px;
+    font-size: 10px; color: var(--text-2); border: 1px solid var(--line); clip-path: var(--clip-sm); }
+  .season.on { background: var(--cyan); border-color: var(--cyan); color: #0E0E17; font-weight: 700; }
+
+  /* 播放列表：紧凑行 */
+  .list { flex: 1; overflow: hidden; }
+  .crow { position: relative; display: flex; align-items: center; gap: 10px;
+    height: 48px; padding: 0 14px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .crow.on { background: linear-gradient(90deg, rgba(94,246,255,.1), transparent 62%); }
+  .crow.on::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--cyan); }
+  .idx { flex: 0 0 24px; text-align: right; font-size: 10px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .crow.on .idx { color: var(--cyan); }
+  .cname { flex: 1; min-width: 0; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crow.on .cname { color: #fff; }
+  .cdur { flex: 0 0 auto; font-size: 9px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .crow.miss { opacity: .4; }
+  .missing { flex: 0 0 auto; font-size: 8px; letter-spacing: .08em; color: var(--red);
+    border: 1px solid var(--line-red); padding: 0 4px; height: 14px; display: inline-flex; align-items: center;
+    clip-path: var(--clip-sm); background: rgba(247,80,73,.14); }
+
+  .cap { font-size: 10.5px; color: var(--text-3); line-height: 1.6; max-width: 300px; }
+  .cap b { color: var(--text-2); font-weight: 600; }
+  .cap code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  .notes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 8px; }
+  .note { background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); padding: 12px 14px; }
+  .note h3 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin-bottom: 7px; }
+  .note ul { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--text-2); }
+  .note li::before { content: '//'; color: var(--red); margin-right: 6px; }
+  .note code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  footer { margin-top: 22px; font-size: 10.5px; color: var(--text-3); }
+  footer code { font-family: var(--mono); color: var(--cyan); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Android · Album</div>
+    <h1>Album <em>Preview</em></h1>
+    <div class="sub">
+      剧集、音乐专辑、有声书共用这一个聚合详情页：带 <b>albumId</b> 进来，按<b>子项 contentType</b> 决定形态。
+      上面是介绍区（海报 + 元信息 + 人物），下面是播放列表（列表 + 紧凑行）。
+    </div>
+  </header>
+
+  <div class="stage">
+    <!-- 01 剧集 · 演员收起 -->
+    <div class="col">
+      <div class="col-title">01 <b>剧集</b> · 演员收起</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="back"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">星际迷航</div>
+          </div>
+
+          <div class="hero">
+            <div class="poster"></div>
+            <div class="hinfo">
+              <div class="htitle">星际迷航</div>
+              <div class="hforeign">Star Trek</div>
+              <div class="hsub">2024 · 3 季 12 集</div>
+              <div class="hperson"><b>导演</b>J·J·艾布拉姆斯</div>
+              <div class="hperson"><b>原著</b>吉恩·罗登贝瑞</div>
+              <div class="cast">
+                <div class="cast-line">柯克(Captain Kirk) - 克里斯·派恩(Chris Pine) · 斯波克(Spock) - 扎克瑞·昆图(Zachary Quinto) · 乌胡拉(Uhura) - 佐伊·索尔达娜(Zoe Saldana)</div>
+                <div class="cast-fade"></div>
+                <button class="cast-more">显示全部</button>
+              </div>
+              <div class="htags">
+                <span class="tag tag-res">4K</span>
+                <span class="tag tag-logo"><svg viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="seasons">
+            <div class="season on">第 1 季</div>
+            <div class="season">第 2 季</div>
+            <div class="season">第 3 季</div>
+          </div>
+
+          <div class="list">
+            <div class="crow"><span class="idx">1</span><span class="cname">远方的召唤</span><span class="cdur">48:12</span></div>
+            <div class="crow on"><span class="idx">2</span><span class="cname">双星迷航</span><span class="cdur">51:03</span></div>
+            <div class="crow"><span class="idx">3</span><span class="cname">第 3 集</span><span class="cdur">46:30</span></div>
+            <div class="crow"><span class="idx">4</span><span class="cname">曲速边界</span><span class="cdur">49:55</span></div>
+            <div class="crow miss"><span class="idx">5</span><span class="cname">暗物质</span><span class="missing">文件缺失</span><span class="cdur">47:20</span></div>
+            <div class="crow"><span class="idx">6</span><span class="cname">第 6 集</span><span class="cdur">50:08</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">介绍区三行人物：导演、原著、演员。<b>演员只占一行</b>，放不下时右侧渐隐并在行末给「显示全部」；放得下就不出按钮。第 2 集是当前播放项（左青条 + 高亮），第 5 集物料缺失。</div>
+    </div>
+
+    <!-- 02 剧集 · 演员展开 -->
+    <div class="col">
+      <div class="col-title">02 <b>演员展开</b> · 收起全部</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="back"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">星际迷航</div>
+          </div>
+
+          <div class="hero" style="padding-bottom:8px">
+            <div class="poster"></div>
+            <div class="hinfo">
+              <div class="htitle">星际迷航</div>
+              <div class="hforeign">Star Trek</div>
+              <div class="hsub">2024 · 3 季 12 集</div>
+              <div class="hperson"><b>导演</b>J·J·艾布拉姆斯</div>
+              <div class="hperson"><b>原著</b>吉恩·罗登贝瑞</div>
+              <div class="cast open">
+                <div class="cast-line">柯克(Captain Kirk) - 克里斯·派恩(Chris Pine) · 斯波克(Spock) - 扎克瑞·昆图(Zachary Quinto) · 乌胡拉(Uhura) - 佐伊·索尔达娜(Zoe Saldana) · 麦考伊(Bones) - 卡尔·厄本(Karl Urban) · 斯科蒂(Scotty) - 西蒙·佩吉(Simon Pegg) · 苏鲁(Sulu) - 约翰·赵(John Cho)</div>
+              </div>
+              <button class="cast-collapse">收起全部</button>
+              <div class="htags">
+                <span class="tag tag-res">4K</span>
+                <span class="tag tag-logo"><svg viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="seasons">
+            <div class="season on">第 1 季</div>
+            <div class="season">第 2 季</div>
+            <div class="season">第 3 季</div>
+          </div>
+
+          <div class="list">
+            <div class="crow"><span class="idx">1</span><span class="cname">远方的召唤</span><span class="cdur">48:12</span></div>
+            <div class="crow on"><span class="idx">2</span><span class="cname">双星迷航</span><span class="cdur">51:03</span></div>
+            <div class="crow"><span class="idx">3</span><span class="cname">第 3 集</span><span class="cdur">46:30</span></div>
+            <div class="crow"><span class="idx">4</span><span class="cname">曲速边界</span><span class="cdur">49:55</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">点「显示全部」后演员<b>换行排满</b>，右下角出现「收起全部」；类目（导演 / 原著）永远单行。收起后回到一行，滚动位置不动，展开状态不记忆。</div>
+    </div>
+
+    <!-- 03 音乐专辑 -->
+    <div class="col">
+      <div class="col-title">03 <b>音乐专辑</b> · 曲目列表</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="back"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">Interstellar OST</div>
+          </div>
+
+          <div class="hero">
+            <div class="poster audio"></div>
+            <div class="hinfo">
+              <div class="htitle">Interstellar OST</div>
+              <div class="hforeign">星际穿越 原声带</div>
+              <div class="hsub">16 首 · 58 分钟</div>
+              <div class="hperson"><b>歌手</b>Hans Zimmer</div>
+              <div class="htags">
+                <span class="tag tag-rate">FLAC 24/48</span>
+                <span class="tag tag-logo"><svg viewBox="0 3.564 24 16.872"><path fill="currentColor" d="M0 3.564v16.872h2.488c4.648 0 8.438-3.788 8.438-8.436s-3.79-8.436-8.438-8.436zm21.512 0c-4.648 0-8.438 3.788-8.438 8.436s3.79 8.436 8.438 8.436H24V3.564z"/></svg></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="list">
+            <div class="crow on"><span class="idx">1</span><span class="cname">Dreaming of the Crash</span><span class="cdur">03:20</span></div>
+            <div class="crow"><span class="idx">2</span><span class="cname">Cornfield Chase</span><span class="cdur">02:06</span></div>
+            <div class="crow"><span class="idx">3</span><span class="cname">Dust</span><span class="cdur">02:41</span></div>
+            <div class="crow"><span class="idx">4</span><span class="cname">Day One</span><span class="cdur">03:19</span></div>
+            <div class="crow"><span class="idx">5</span><span class="cname">Stay</span><span class="cdur">06:52</span></div>
+            <div class="crow"><span class="idx">6</span><span class="cname">Message from Home</span><span class="cdur">03:01</span></div>
+            <div class="crow"><span class="idx">7</span><span class="cname">The Wormhole</span><span class="cdur">02:30</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">音频类没有季切换，介绍区只有「歌手」一行（有声书是「播音 + 作者」）。曲目按曲号排，第 1 首是当前播放项；点击任一行从该项开始播。</div>
+    </div>
+
+    <!-- 04 有声书 -->
+    <div class="col">
+      <div class="col-title">04 <b>有声书</b> · 章节列表</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="topbar">
+            <div class="back"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="t">三体</div>
+          </div>
+
+          <div class="hero">
+            <div class="poster audio"></div>
+            <div class="hinfo">
+              <div class="htitle">三体</div>
+              <div class="hforeign">The Three-Body Problem</div>
+              <div class="hsub">28 章 · 9 小时 12 分</div>
+              <div class="hperson"><b>播音</b>李野墨</div>
+              <div class="hperson"><b>原著</b>刘慈欣</div>
+              <div class="cast">
+                <div class="cast-line">叶文洁 - 季冠霖 · 罗辑 - 赵岭 · 史强 - 李野墨 · 汪淼 - 吴磊 · 申玉菲 - 乔诗语</div>
+                <div class="cast-fade"></div>
+                <button class="cast-more">显示全部</button>
+              </div>
+              <div class="htags"><span class="tag tag-rate">128kbps</span></div>
+            </div>
+          </div>
+
+          <div class="list">
+            <div class="crow"><span class="idx">1</span><span class="cname">科学边界</span><span class="cdur">18:20</span></div>
+            <div class="crow"><span class="idx">2</span><span class="cname">疯狂年代</span><span class="cdur">21:05</span></div>
+            <div class="crow on"><span class="idx">3</span><span class="cname">红岸之一</span><span class="cdur">19:44</span></div>
+            <div class="crow"><span class="idx">4</span><span class="cname">红岸之二</span><span class="cdur">20:12</span></div>
+            <div class="crow"><span class="idx">5</span><span class="cname">三体、周文王、长夜</span><span class="cdur">22:37</span></div>
+            <div class="crow"><span class="idx">6</span><span class="cname">宇宙闪烁</span><span class="cdur">19:58</span></div>
+            <div class="crow"><span class="idx">7</span><span class="cname">第 7 章</span><span class="cdur">18:46</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">有声书除了「播音 / 原著」，还有<b>角色 - 演播者</b>一行（与视频演员同一套格式与「显示全部」）；章号取 <code>num</code>，无标题回退「第 N 章」。</div>
+    </div>
+
+    <!-- 规则 -->
+    <div class="notes">
+      <div class="note">
+        <h3>介绍区</h3>
+        <ul>
+          <li>海报 96×144dp（2:3），与文字间距 12dp；无海报用主题占位（视频青 / 音频琥珀）</li>
+          <li>标题 17dp / 600，最多 2 行；外文名 11dp，副行 10.5dp</li>
+          <li>副行：剧集「2024 · 3 季 12 集」、专辑「16 首 · 58 分钟」、有声书「28 章 · 9 小时 12 分」</li>
+          <li>标签最多 2 个；不放「播放全部」按钮</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>人物与演员</h3>
+        <ul>
+          <li>视频类三行：导演 / 原著 / 演员；原创作品不出现「原著」行</li>
+          <li>有声书：播音 / 原著 / 角色-演播者；音乐专辑：歌手 +（翻唱时的）原著</li>
+          <li>条目格式 <code>角色(外文名) - 演员(外文名)</code>，单边缺失只显示存在的一边</li>
+          <li>演员默认一行（20dp），溢出才出「显示全部」；右侧 40dp 渐隐</li>
+          <li>展开换行显示全部，右下「收起全部」；240ms 高度过渡，状态不记忆</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>播放列表</h3>
+        <ul>
+          <li>列表容器 + 紧凑行：单行 48dp、左右 14dp、1dp 分隔线</li>
+          <li>序号列 24dp 右对齐、等宽数字；标题 12.5dp；时长 9.5dp</li>
+          <li>当前播放项：左 2dp 青条 + 淡青渐变，标题转白</li>
+          <li>物料缺失：整行 40% + 「文件缺失」，不启动播放</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>分支与状态</h3>
+        <ul>
+          <li>按子项 contentType 分支：Episode / Music / Audiobook</li>
+          <li>只有剧集有季 chips；1 季时不渲染</li>
+          <li>albumId 无效：整页「找不到这个专辑」+ 返回</li>
+          <li>无子项：介绍照常，列表给「还没有可播放的内容」</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <footer>规范：<code>pages/album/index.md</code> · 紧凑行见 <code>components/card/index.md</code> · 列表见 <code>components/list/index.md</code></footer>
+</div>
+</body>
+</html>

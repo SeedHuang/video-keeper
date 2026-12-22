@@ -112,6 +112,10 @@ interface SoundIP extends PlayableIPBase {
   album?: Album;
   /** 声优/歌手 */
   voicers: Array<Person>;
+  /** 出演关系：有声书用「角色 - 演播者」，音乐通常不填 */
+  cast?: Array<CastMember>;
+  /** 原著，原创作品缺省；原著至多一个（有声书是原著小说，音乐是原曲） */
+  originWork?: OriginWork;
   /** 标签 */
   tags: Array<Tag>;
 }
@@ -165,7 +169,12 @@ interface Movie extends VideoIP {
  * 只做归类：不挂文件、不带 contentType；季由 Season 承载。
  */
 interface TVSeries extends IPBase {
-
+  /** 导演列表 */
+  directors?: Array<Person>;
+  /** 出演关系 */
+  cast?: Array<CastMember>;
+  /** 原著，原创作品缺省；原著至多一个 */
+  originWork?: OriginWork;
 }
 
 /**
@@ -206,7 +215,12 @@ interface ShortVideo extends VideoIP {
  * 只做归类：可分组歌曲与有声书，不挂文件、不带 contentType。
  */
 interface Album extends IPBase {
-
+  /** 歌手 / 播音 */
+  voicers?: Array<Person>;
+  /** 出演关系：有声书用「角色 - 演播者」 */
+  cast?: Array<CastMember>;
+  /** 原著，原创作品缺省；原著至多一个 */
+  originWork?: OriginWork;
 }
 
 /**
