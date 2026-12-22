@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 搜索</title>
+<style>
+  /* Token 来源：android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F0F0F0; --text-2: rgba(255,255,255,.6); --text-3: rgba(255,255,255,.4);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { color: var(--text); font-family: var(--font); line-height: 1.6; padding: 40px 24px 64px; position: relative; }
+  body::after { content:''; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.015) 3px 4px); }
+  ::-webkit-scrollbar { width: 7px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  .wrap { max-width: 1340px; margin: 0 auto; }
+
+  header { margin-bottom: 26px; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.55); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 10px; max-width: 900px; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  .stage { display: grid; grid-template-columns: repeat(4, 300px); gap: 24px; align-items: start; justify-content: start; overflow-x: auto; padding-bottom: 4px; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .col-title { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-3);
+    border-bottom: 2px solid var(--line-red); padding-bottom: 6px; }
+  .col-title b { color: var(--cyan); font-weight: 600; }
+
+  /* 设备 */
+  .device { width: 300px; height: 600px; background: #08080f; border: 1px solid var(--line);
+    border-radius: 9px; padding: 7px; box-shadow: 0 26px 60px rgba(0,0,0,.65); }
+  .screen { width: 100%; height: 100%; background: var(--container); border-radius: 4px;
+    overflow: hidden; display: flex; flex-direction: column; }
+
+  .statusbar { height: 22px; flex: 0 0 22px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 9px; color: var(--text-3); }
+  .statusbar .bars { display: flex; gap: 3px; align-items: flex-end; }
+  .statusbar .bars i { display: block; width: 3px; background: var(--text-3); }
+  .statusbar .bars i:nth-child(1) { height: 4px; }
+  .statusbar .bars i:nth-child(2) { height: 7px; }
+  .statusbar .bars i:nth-child(3) { height: 10px; background: var(--cyan); }
+
+  /* 搜索条：返回 + 输入框 + 清空 */
+  .searchbar { flex: 0 0 52px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    border-bottom: 1px solid var(--line); background: rgba(22,22,22,.98); }
+  .sb-back { flex: 0 0 auto; width: 26px; height: 26px; display: grid; place-items: center;
+    border: 1px solid var(--line); clip-path: var(--clip-sm); color: var(--text-2); }
+  .sb-back svg { width: 14px; height: 14px; }
+  .field { flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; gap: 7px;
+    padding: 0 9px; background: var(--elevated); border: 1px solid var(--line); clip-path: var(--clip-sm); }
+  .field.focus { border-color: var(--line-cyan);
+    box-shadow: 0 0 0 1px rgba(94,246,255,.16), 0 0 16px rgba(94,246,255,.12); }
+  .field .ico { flex: 0 0 auto; width: 13px; height: 13px; color: var(--text-3); }
+  .field .ph { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; }
+  .field .val { font-size: 11.5px; color: var(--text); white-space: nowrap; overflow: hidden; }
+  .field .caret { flex: 0 0 auto; width: 1px; height: 13px; background: var(--cyan); animation: blink 1.05s steps(1) infinite; }
+  @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+  .clr { flex: 0 0 auto; width: 18px; height: 18px; display: grid; place-items: center;
+    margin-left: auto; color: var(--text-3); }
+  .clr svg { width: 11px; height: 11px; }
+
+  /* 内容区 */
+  .content { flex: 1; overflow: hidden; padding: 10px 12px 14px; }
+  .content.center { display: grid; place-items: center; }
+  .empty-msg { font-size: 11px; color: var(--text-3); letter-spacing: .04em; }
+
+  .sec-head { display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--text-3); letter-spacing: .08em; margin-bottom: 4px; }
+  .sec-head .clr-all { font: inherit; font-size: 10px; color: var(--cyan); background: none; border: none; cursor: pointer; }
+
+  .hist { display: flex; align-items: center; gap: 8px; height: 32px;
+    border-bottom: 1px solid rgba(255,255,255,.05); }
+  .hist .t { flex: 1; min-width: 0; font-size: 11.5px; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hist .x { flex: 0 0 auto; width: 16px; height: 16px; display: grid; place-items: center; color: rgba(255,255,255,.26); }
+  .hist .x svg { width: 10px; height: 10px; }
+
+  .sugg { display: flex; align-items: center; gap: 8px; padding: 7px 4px;
+    border-bottom: 1px solid rgba(255,255,255,.05); }
+  .s-ic { flex: 0 0 auto; width: 22px; height: 22px; display: grid; place-items: center;
+    border: 1px solid var(--line); clip-path: var(--clip-sm); }
+  .s-ic.video { color: var(--cyan); }
+  .s-ic.audio { color: var(--yellow); }
+  .s-ic svg { width: 11px; height: 11px; }
+  .s-main { flex: 1; min-width: 0; }
+  .s-t { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s-m { font-size: 9px; color: var(--text-3); letter-spacing: .04em; }
+  .go { flex: 0 0 auto; font-size: 9px; color: var(--text-3); letter-spacing: .1em; }
+  .hl { color: var(--cyan); background: rgba(94,246,255,.16); }
+
+  .hint { display: flex; gap: 6px; font-size: 9.5px; color: var(--yellow); letter-spacing: .02em;
+    background: rgba(240,181,55,.07); border-left: 2px solid rgba(240,181,55,.5);
+    padding: 5px 7px; margin-bottom: 8px; }
+
+  /* 键盘示意 */
+  .keyboard { flex: 0 0 188px; background: #0B0B12; border-top: 1px solid var(--line);
+    padding: 7px 6px 6px; display: flex; flex-direction: column; gap: 5px; }
+  .krow { display: flex; gap: 4px; flex: 1; }
+  .krow i { flex: 1; background: rgba(255,255,255,.06); border-radius: 3px; }
+  .krow i.w15 { flex: 1.7; }
+  .krow i.space { flex: 5; }
+  .krow i.search { flex: 1.7; background: rgba(94,246,255,.14); border: 1px solid var(--line-cyan); }
+
+  .cap { font-size: 10.5px; color: var(--text-3); line-height: 1.6; max-width: 300px; }
+  .cap b { color: var(--text-2); font-weight: 600; }
+  .cap code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  /* 规则说明 */
+  .notes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin-top: 8px; }
+  .note { background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); padding: 12px 14px; }
+  .note h3 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin-bottom: 7px; }
+  .note ul { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--text-2); }
+  .note li::before { content: '//'; color: var(--red); margin-right: 6px; }
+  .note code { font-family: var(--mono); font-size: 9.5px; color: var(--cyan); background: var(--cyan-soft); padding: 0 3px; }
+
+  footer { margin-top: 22px; font-size: 10.5px; color: var(--text-3); }
+  footer code { font-family: var(--mono); color: var(--cyan); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Android · Search</div>
+    <h1>Search <em>Preview</em></h1>
+    <div class="sub">
+      搜索页只做一件事：<b>把用户想找的内容变成一个查询词</b>。负责输入、历史与建议，结果展示交给搜索结果页。
+      只搜本机已同步的内容，不联网、不走 PC 端。
+    </div>
+  </header>
+
+  <div class="stage">
+    <!-- 01 首次进入 -->
+    <div class="col">
+      <div class="col-title">01 <b>首次进入</b> · 无历史</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="searchbar">
+            <div class="sb-back"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="field focus">
+              <svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg>
+              <span class="ph">搜索电影、剧集、音乐…</span>
+              <i class="caret"></i>
+            </div>
+          </div>
+          <div class="content center">
+            <div class="empty-msg">搜索本机已同步的内容</div>
+          </div>
+          <div class="keyboard">
+            <div class="krow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="krow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="krow"><i class="w15"></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="w15"></i></div>
+            <div class="krow"><i class="w15"></i><i class="space"></i><i class="search"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">进入即<b>自动聚焦</b>并弹起键盘；没有历史时内容区只有一句说明，不放大图、不放推荐。</div>
+    </div>
+
+    <!-- 02 有历史 -->
+    <div class="col">
+      <div class="col-title">02 <b>有历史</b> · 无输入</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="searchbar">
+            <div class="sb-back"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="field">
+              <svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg>
+              <span class="ph">搜索电影、剧集、音乐…</span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="sec-head"><span>搜索历史</span><button class="clr-all">清空</button></div>
+            <div class="hist"><span class="t">星际穿越</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">沙丘</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">周杰伦</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">三体</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">Interstellar</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">xingji</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">波西米亚狂想曲</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">灌篮高手</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">让子弹飞</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+            <div class="hist"><span class="t">老友记</span><span class="x"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">历史最多 <b>10 条</b>，去重、最新在前；单条右侧 <code>ic_close</code> 删除，「清空」需二次确认。此屏为键盘收起时看到的完整列表。</div>
+    </div>
+
+    <!-- 03 输入中 -->
+    <div class="col">
+      <div class="col-title">03 <b>输入中</b> · 建议</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="searchbar">
+            <div class="sb-back"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="field focus">
+              <svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg>
+              <span class="val">星际</span>
+              <i class="caret"></i>
+              <span class="clr"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="sugg">
+              <div class="s-ic video"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>穿越</div><div class="s-m">电影 · 2014</div></div>
+              <div class="go">›</div>
+            </div>
+            <div class="sugg">
+              <div class="s-ic video"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>迷航</div><div class="s-m">剧集 · 3 季</div></div>
+              <div class="go">›</div>
+            </div>
+            <div class="sugg">
+              <div class="s-ic video"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>宝贝</div><div class="s-m">剧集 · 2 季</div></div>
+              <div class="go">›</div>
+            </div>
+            <div class="sugg">
+              <div class="s-ic audio"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>穿越 · 原声带</div><div class="s-m">专辑 · 16 首</div></div>
+              <div class="go">›</div>
+            </div>
+            <div class="sugg">
+              <div class="s-ic audio"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>迷航 · 有声书</div><div class="s-m">有声书 · 24 章</div></div>
+              <div class="go">›</div>
+            </div>
+          </div>
+          <div class="keyboard">
+            <div class="krow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="krow"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="krow"><i class="w15"></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="w15"></i></div>
+            <div class="krow"><i class="w15"></i><i class="space"></i><i class="search"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">停止输入 <b>300ms</b> 自动查询；建议最多 <b>5 条</b>，只取标题命中，按同一优先级排序。点建议直接进详情，不再经过结果页。</div>
+    </div>
+
+    <!-- 04 拼音命中 -->
+    <div class="col">
+      <div class="col-title">04 <b>拼音命中</b> · 高亮落原文</div>
+      <div class="device">
+        <div class="screen">
+          <div class="statusbar"><span>12:30</span><div class="bars"><i></i><i></i><i></i></div></div>
+          <div class="searchbar">
+            <div class="sb-back"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></svg></div>
+            <div class="field focus">
+              <svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></svg>
+              <span class="val">xj</span>
+              <i class="caret"></i>
+              <span class="clr"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></span>
+            </div>
+          </div>
+          <div class="content">
+            <div class="hint">输入首字母 xj，命中的是拼音串，高亮仍落在原文「星际」上。</div>
+            <div class="sugg">
+              <div class="s-ic video"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>穿越</div><div class="s-m">电影 · 2014</div></div>
+              <div class="go">›</div>
+            </div>
+            <div class="sugg">
+              <div class="s-ic video"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>迷航</div><div class="s-m">剧集 · 3 季</div></div>
+              <div class="go">›</div>
+            </div>
+            <div class="sugg">
+              <div class="s-ic video"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>宝贝</div><div class="s-m">剧集 · 2 季</div></div>
+              <div class="go">›</div>
+            </div>
+            <div class="sugg">
+              <div class="s-ic video"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>之门</div><div class="s-m">电影 · 1994</div></div>
+              <div class="go">›</div>
+            </div>
+            <div class="sugg">
+              <div class="s-ic audio"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg></div>
+              <div class="s-main"><div class="s-t"><span class="hl">星际</span>穿越 · 原声带</div><div class="s-m">专辑 · 16 首</div></div>
+              <div class="go">›</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cap">标题维护全拼与首字母两个派生串：<code>xingji</code>、<code>xingjichuanyue</code>、<code>xj</code> 都能命中；全拼与原文同档，首字母排在其后。</div>
+    </div>
+
+    <!-- 规则 -->
+    <div class="notes">
+      <div class="note">
+        <h3>输入行为</h3>
+        <ul>
+          <li>输入即搜：停止输入 300ms 触发，不需回车</li>
+          <li>提交（键盘搜索键）：收起键盘 → 进搜索结果页，带当前词</li>
+          <li>清空键：回到「历史 + 建议」，焦点仍在输入框</li>
+          <li>只输空格视为空输入；回到搜索页不回填上次词</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>历史与建议</h3>
+        <ul>
+          <li>历史 10 条，去重、最新在前，存本地不随同步上传</li>
+          <li>单条删除 / 清空（二次确认）</li>
+          <li>建议最多 5 条，仅标题命中；未到 300ms 保持上一屏，不闪加载态</li>
+          <li>无建议时不显示建议区，也不显示「无结果」</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>搜索范围</h3>
+        <ul>
+          <li>可搜：标题、原名 / 别名、人物、标签、剧集名 / 专辑名、拼音</li>
+          <li>不搜：简介、评论、字幕内容、歌词内容</li>
+          <li>只搜本机可播（物料存在且 <code>syncState = synced</code>）</li>
+          <li>分组节点可命中：搜剧名回剧集，搜专辑名回专辑</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>搜索条规格</h3>
+        <ul>
+          <li>条高 52dp，输入框 34dp，图标 13–14dp</li>
+          <li>占位色 text-3；聚焦时边框转青色并带光晕，光标闪烁</li>
+          <li>输入框单行，超长横向滚动，不换行、不撑高</li>
+          <li>搜索条固定顶部，内容区滚动时不动</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <footer>规范：<code>pages/Search/index.md</code> · 结果页见 <code>pages/SearchResult/index.md</code></footer>
+</div>
+</body>
+</html>

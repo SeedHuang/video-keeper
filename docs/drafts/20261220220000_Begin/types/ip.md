@@ -213,6 +213,8 @@ interface Album extends IPBase {
  * 歌曲，终端可播放 IP
  */
 interface Music extends SoundIP {
+  /** 专辑内序号，1 起；老数据可能缺失 */
+  num?: number;
   /** 内容类型 */
   contentType: "music";
 }
@@ -221,6 +223,8 @@ interface Music extends SoundIP {
  * 有声书，终端可播放 IP
  */
 interface Audiobook extends SoundIP {
+  /** 章节序号，1 起；老数据可能缺失 */
+  num?: number;
   /** 内容类型 */
   contentType: "audiobook";
 }

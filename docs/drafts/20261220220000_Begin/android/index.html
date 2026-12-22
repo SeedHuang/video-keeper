@@ -149,7 +149,7 @@
 
   <!-- 页面 -->
   <section class="group">
-    <div class="group-head"><h2><b>02</b> 页面方案</h2><span class="meta">首页 / 布局</span></div>
+    <div class="group-head"><h2><b>02</b> 页面方案</h2><span class="meta">首页 / 搜索 / 结果 / 布局</span></div>
     <div class="grid">
       <a class="item" href="pages/home/preview.html">
         <div class="top"><span class="name">首页</span><span class="tag">页面</span></div>
@@ -162,6 +162,32 @@
           <li>回卷：集→剧、曲→专辑、章→有声书</li>
         </ul>
         <div class="foot">文档：<code>pages/home/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/Search/preview.html">
+        <div class="top"><span class="name">搜索</span><span class="tag">页面</span></div>
+        <div class="path">pages/Search/preview.html</div>
+        <div class="desc">搜索页四态：首次进入、有历史、输入中建议、拼音命中。</div>
+        <ul>
+          <li>进入自动聚焦 + 弹键盘，无历史只有一句说明</li>
+          <li>历史 10 条，可单删 / 清空（二次确认）</li>
+          <li>建议最多 5 条，点击直达详情页</li>
+          <li>拼音命中时高亮仍落原文</li>
+        </ul>
+        <div class="foot">文档：<code>pages/Search/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/SearchResult/preview.html">
+        <div class="top"><span class="name">搜索结果</span><span class="tag">页面</span></div>
+        <div class="path">pages/SearchResult/preview.html</div>
+        <div class="desc">结果页四态：全部混排、切类型 + 排序弹层、无结果、查询失败。</div>
+        <ul>
+          <li>不分组，按相关度混排，chip 只列有结果的类型</li>
+          <li>列表卡 96×54，命中词青色高亮只染标题</li>
+          <li>分组节点显示「12 集」「8 首」，文件缺失压暗标记</li>
+          <li>失败只报一句 + 重试，旧结果保留</li>
+        </ul>
+        <div class="foot">文档：<code>pages/SearchResult/index.md</code></div>
       </a>
 
       <a class="item" href="pages/layout/preview.html">
