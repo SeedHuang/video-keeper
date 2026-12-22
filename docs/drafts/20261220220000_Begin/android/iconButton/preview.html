@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 图标按钮</title>
+<style>
+  /* Token 来源：android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F0F0F0; --text-2: rgba(255,255,255,.6); --text-3: rgba(255,255,255,.4);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { color: var(--text); font-family: var(--font); line-height: 1.6; padding: 40px 24px 64px; position: relative; }
+  body::after { content:''; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.015) 3px 4px); }
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+
+  header { margin-bottom: 30px; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.55); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 10px; max-width: 800px; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  .group { margin-bottom: 30px; }
+  .group-head { display: flex; align-items: baseline; gap: 12px; border-bottom: 2px solid var(--line-red); padding-bottom: 8px; margin-bottom: 14px; }
+  .group-head h2 { font-size: 13px; letter-spacing: .16em; text-transform: uppercase; }
+  .group-head h2 b { color: var(--red); font-weight: 700; }
+  .group-head .meta { margin-left: auto; font-size: 11px; color: var(--text-3); letter-spacing: .08em; }
+
+  .row { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .canvas { width: 360px; max-width: 100%; background: var(--container); border: 1px solid var(--line); padding: 12px; }
+  .cap { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); margin-bottom: 8px; }
+  .cap b { color: var(--cyan); font-weight: 600; }
+  .dim { margin-top: 8px; font-size: 10px; color: var(--yellow); letter-spacing: .06em; }
+  .note { margin-top: 8px; font-size: 11px; color: var(--text-3); line-height: 1.5; }
+
+  /* ---------- 图标按钮本体 ---------- */
+  .grid { display: grid; gap: 4px; }
+  .g6 { grid-template-columns: repeat(6, 1fr); }
+  .g5 { grid-template-columns: repeat(5, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+
+  .ib {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 7px 0 4px; min-height: 60px;
+    color: var(--text-2); cursor: pointer;
+    transition: transform 240ms cubic-bezier(.22,1.3,.36,1), color 160ms ease-out;
+  }
+  .ib:active { transform: scale(.94); transition: transform 90ms cubic-bezier(.3,0,.8,.15); }
+  .ib svg { width: 22px; height: 22px; display: block; }
+  .ib .n { font-size: 9.5px; color: var(--text); white-space: nowrap; }
+  .ib .badge {
+    position: absolute; top: 2px; left: calc(50% + 6px);
+    min-width: 15px; height: 13px; padding: 0 3px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 8px; letter-spacing: 0; color: #0E0E17; background: var(--cyan); border-radius: 7px;
+  }
+  .ib.off { opacity: .4; pointer-events: none; }
+  .ib.on { color: var(--cyan); }
+  .ib.on .n { color: #fff; }
+
+  /* 尺寸标注 */
+  .spec { position: relative; display: inline-flex; flex-direction: column; align-items: center; gap: 5px;
+    padding: 26px 34px; border: 1px dashed var(--line-cyan); }
+  .spec svg { width: 22px; height: 22px; }
+  .spec .n { font-size: 9.5px; }
+  .spec .m { position: absolute; font-size: 9px; color: var(--yellow); letter-spacing: .04em; white-space: nowrap; }
+  .spec .m.t { top: -17px; left: 50%; transform: translateX(-50%); }
+  .spec .m.b { bottom: -19px; left: 50%; transform: translateX(-50%); }
+  .spec .m.l { left: -40px; top: 50%; transform: translateY(-50%); }
+
+  .panel { background: var(--container); border: 1px solid var(--line); padding: 14px 16px; clip-path: var(--cyber-clip); }
+  .panel h3 { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: var(--cyan); margin-bottom: 9px; }
+  .panel.red h3 { color: var(--red); }
+  .panel ul { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--text-2); }
+  .panel li::before { content: '//'; color: var(--red); margin-right: 7px; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; color: var(--cyan); background: var(--cyan-soft); padding: 1px 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Android · Icon Button</div>
+    <h1>Icon <em>Button</em></h1>
+    <div class="sub">
+      依据 <b>android/iconButton/index.md</b>：图标 + 一行文案的复合组件，用作入口型列表项（首页六类快捷入口）。
+      无边框无底色，反馈走普通按钮的缩放；列数由列表决定，默认 6 列。
+    </div>
+  </header>
+
+  <!-- 01 基础形态 -->
+  <section class="group">
+    <div class="group-head"><h2><b>01</b> 基础形态</h2><span class="meta">6 列 · 列间距 4 · 角标在图标右上</span></div>
+    <div class="row">
+      <div class="canvas">
+        <div class="cap">首页快捷入口 <b>6 列</b></div>
+        <div class="grid g6">
+          <span class="ib"><span class="badge">24</span><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.84 2.18L16.91 2.96L19.65 6.5L21.62 6.1L20.84 2.18M13.97 3.54L12 3.93L14.75 7.46L16.71 7.07L13.97 3.54M9.07 4.5L7.1 4.91L9.85 8.44L11.81 8.05L9.07 4.5M4.16 5.5L3.18 5.69A2 2 0 0 0 1.61 8.04L2 10L6.9 9.03L4.16 5.5M2 10V20C2 21.11 2.9 22 4 22H20C21.11 22 22 21.11 22 20V10H2Z"/></svg><span class="n">电影</span></span>
+          <span class="ib"><span class="badge">6</span><svg viewBox="0 0 24 24"><path fill="currentColor" d="M8.16,3L6.75,4.41L9.34,7H4C2.89,7 2,7.89 2,9V19C2,20.11 2.89,21 4,21H20C21.11,21 22,20.11 22,19V9C22,7.89 21.11,7 20,7H14.66L17.25,4.41L15.84,3L12,6.84L8.16,3M4,9H17V19H4V9M19.5,9A1,1 0 0,1 20.5,10A1,1 0 0,1 19.5,11A1,1 0 0,1 18.5,10A1,1 0 0,1 19.5,9M19.5,12A1,1 0 0,1 20.5,13A1,1 0 0,1 19.5,14A1,1 0 0,1 18.5,13A1,1 0 0,1 19.5,12Z"/></svg><span class="n">电视剧</span></span>
+          <span class="ib"><span class="badge">18</span><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A2.5,2.5 0 0,0 9.5,6.5A2.5,2.5 0 0,0 12,9A2.5,2.5 0 0,0 14.5,6.5A2.5,2.5 0 0,0 12,4M4.4,9.53C3.97,10.84 4.69,12.25 6,12.68C7.32,13.1 8.73,12.39 9.15,11.07C9.58,9.76 8.86,8.35 7.55,7.92C6.24,7.5 4.82,8.21 4.4,9.53M19.61,9.5C19.18,8.21 17.77,7.5 16.46,7.92C15.14,8.34 14.42,9.75 14.85,11.07C15.28,12.38 16.69,13.1 18,12.67C19.31,12.25 20.03,10.83 19.61,9.5M7.31,18.46C8.42,19.28 10,19.03 10.8,17.91C11.61,16.79 11.36,15.23 10.24,14.42C9.13,13.61 7.56,13.86 6.75,14.97C5.94,16.09 6.19,17.65 7.31,18.46M16.7,18.46C17.82,17.65 18.07,16.09 17.26,14.97C16.45,13.85 14.88,13.6 13.77,14.42C12.65,15.23 12.4,16.79 13.21,17.91C14,19.03 15.59,19.27 16.7,18.46M12,10.5A1.5,1.5 0 0,0 10.5,12A1.5,1.5 0 0,0 12,13.5A1.5,1.5 0 0,0 13.5,12A1.5,1.5 0 0,0 12,10.5Z"/></svg><span class="n">短视频</span></span>
+          <span class="ib"><span class="badge">42</span><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,3V15.5A3.5,3.5 0 0,1 17.5,19A3.5,3.5 0 0,1 14,15.5A3.5,3.5 0 0,1 17.5,12C18.04,12 18.55,12.12 19,12.34V6.47L9,8.6V17.5A3.5,3.5 0 0,1 5.5,21A3.5,3.5 0 0,1 2,17.5A3.5,3.5 0 0,1 5.5,14C6.04,14 6.55,14.12 7,14.34V6L21,3Z"/></svg><span class="n">音乐</span></span>
+          <span class="ib"><span class="badge">9</span><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,11A1,1 0 0,0 11,12A1,1 0 0,0 12,13A1,1 0 0,0 13,12A1,1 0 0,0 12,11M12,16.5C9.5,16.5 7.5,14.5 7.5,12C7.5,9.5 9.5,7.5 12,7.5C14.5,7.5 16.5,9.5 16.5,12C16.5,14.5 14.5,16.5 12,16.5M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z"/></svg><span class="n">专辑</span></span>
+          <span class="ib off"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 2L14 6.5V17.5L19 13V2M6.5 5C4.55 5 2.45 5.4 1 6.5V21.16C1 21.41 1.25 21.66 1.5 21.66C1.6 21.66 1.65 21.59 1.75 21.59C3.1 20.94 5.05 20.5 6.5 20.5C8.45 20.5 10.55 20.9 12 22C13.35 21.15 15.8 20.5 17.5 20.5C19.15 20.5 20.85 20.81 22.25 21.56C22.35 21.61 22.4 21.59 22.5 21.59C22.75 21.59 23 21.34 23 21.09V6.5C22.4 6.05 21.75 5.75 21 5.5V19C19.9 18.65 18.7 18.5 17.5 18.5C15.8 18.5 13.35 19.15 12 20V6.5C10.55 5.4 8.45 5 6.5 5Z"/></svg><span class="n">有声书</span></span>
+        </div>
+        <div class="dim">6 列 · 列间距 4dp · 有声书置灰无角标</div>
+      </div>
+
+      <div class="panel" style="flex:1;min-width:300px">
+        <h3>结构</h3>
+        <ul>
+          <li>图标 22dp，居中；文案在图标下方，单行</li>
+          <li>图标与文案间距 5dp；单行高 ~60dp</li>
+          <li>角标贴图标右上，数量 ≥ 1 才出现，<code>&gt; 99</code> 显示 <code>99+</code></li>
+          <li>置灰：整项 40% 透明 + 无角标 + 不响应点击</li>
+          <li>热区 ≥ 44dp，覆盖图标与文案整体</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 列数配置 -->
+  <section class="group">
+    <div class="group-head"><h2><b>02</b> 列数配置</h2><span class="meta">组件不写死列数 · 宽度由列表栅格决定</span></div>
+    <div class="row">
+      <div class="canvas">
+        <div class="cap">6 列 <b>默认</b></div>
+        <div class="grid g6">
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.84 2.18L16.91 2.96L19.65 6.5L21.62 6.1L20.84 2.18M13.97 3.54L12 3.93L14.75 7.46L16.71 7.07L13.97 3.54M9.07 4.5L7.1 4.91L9.85 8.44L11.81 8.05L9.07 4.5M4.16 5.5L3.18 5.69A2 2 0 0 0 1.61 8.04L2 10L6.9 9.03L4.16 5.5M2 10V20C2 21.11 2.9 22 4 22H20C21.11 22 22 21.11 22 20V10H2Z"/></svg><span class="n">电影</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M8.16,3L6.75,4.41L9.34,7H4C2.89,7 2,7.89 2,9V19C2,20.11 2.89,21 4,21H20C21.11,21 22,20.11 22,19V9C22,7.89 21.11,7 20,7H14.66L17.25,4.41L15.84,3L12,6.84L8.16,3M4,9H17V19H4V9M19.5,9A1,1 0 0,1 20.5,10A1,1 0 0,1 19.5,11A1,1 0 0,1 18.5,10A1,1 0 0,1 19.5,9M19.5,12A1,1 0 0,1 20.5,13A1,1 0 0,1 19.5,14A1,1 0 0,1 18.5,13A1,1 0 0,1 19.5,12Z"/></svg><span class="n">电视剧</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A2.5,2.5 0 0,0 9.5,6.5A2.5,2.5 0 0,0 12,9A2.5,2.5 0 0,0 14.5,6.5A2.5,2.5 0 0,0 12,4M4.4,9.53C3.97,10.84 4.69,12.25 6,12.68C7.32,13.1 8.73,12.39 9.15,11.07C9.58,9.76 8.86,8.35 7.55,7.92C6.24,7.5 4.82,8.21 4.4,9.53M19.61,9.5C19.18,8.21 17.77,7.5 16.46,7.92C15.14,8.34 14.42,9.75 14.85,11.07C15.28,12.38 16.69,13.1 18,12.67C19.31,12.25 20.03,10.83 19.61,9.5M7.31,18.46C8.42,19.28 10,19.03 10.8,17.91C11.61,16.79 11.36,15.23 10.24,14.42C9.13,13.61 7.56,13.86 6.75,14.97C5.94,16.09 6.19,17.65 7.31,18.46M16.7,18.46C17.82,17.65 18.07,16.09 17.26,14.97C16.45,13.85 14.88,13.6 13.77,14.42C12.65,15.23 12.4,16.79 13.21,17.91C14,19.03 15.59,19.27 16.7,18.46M12,10.5A1.5,1.5 0 0,0 10.5,12A1.5,1.5 0 0,0 12,13.5A1.5,1.5 0 0,0 13.5,12A1.5,1.5 0 0,0 12,10.5Z"/></svg><span class="n">短视频</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,3V15.5A3.5,3.5 0 0,1 17.5,19A3.5,3.5 0 0,1 14,15.5A3.5,3.5 0 0,1 17.5,12C18.04,12 18.55,12.12 19,12.34V6.47L9,8.6V17.5A3.5,3.5 0 0,1 5.5,21A3.5,3.5 0 0,1 2,17.5A3.5,3.5 0 0,1 5.5,14C6.04,14 6.55,14.12 7,14.34V6L21,3Z"/></svg><span class="n">音乐</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,11A1,1 0 0,0 11,12A1,1 0 0,0 12,13A1,1 0 0,0 13,12A1,1 0 0,0 12,11M12,16.5C9.5,16.5 7.5,14.5 7.5,12C7.5,9.5 9.5,7.5 12,7.5C14.5,7.5 16.5,9.5 16.5,12C16.5,14.5 14.5,16.5 12,16.5M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z"/></svg><span class="n">专辑</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 2L14 6.5V17.5L19 13V2M6.5 5C4.55 5 2.45 5.4 1 6.5V21.16C1 21.41 1.25 21.66 1.5 21.66C1.6 21.66 1.65 21.59 1.75 21.59C3.1 20.94 5.05 20.5 6.5 20.5C8.45 20.5 10.55 20.9 12 22C13.35 21.15 15.8 20.5 17.5 20.5C19.15 20.5 20.85 20.81 22.25 21.56C22.35 21.61 22.4 21.59 22.5 21.59C22.75 21.59 23 21.34 23 21.09V6.5C22.4 6.05 21.75 5.75 21 5.5V19C19.9 18.65 18.7 18.5 17.5 18.5C15.8 18.5 13.35 19.15 12 20V6.5C10.55 5.4 8.45 5 6.5 5Z"/></svg><span class="n">有声书</span></span>
+        </div>
+      </div>
+      <div class="canvas">
+        <div class="cap">4 列</div>
+        <div class="grid g4">
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.84 2.18L16.91 2.96L19.65 6.5L21.62 6.1L20.84 2.18M13.97 3.54L12 3.93L14.75 7.46L16.71 7.07L13.97 3.54M9.07 4.5L7.1 4.91L9.85 8.44L11.81 8.05L9.07 4.5M4.16 5.5L3.18 5.69A2 2 0 0 0 1.61 8.04L2 10L6.9 9.03L4.16 5.5M2 10V20C2 21.11 2.9 22 4 22H20C21.11 22 22 21.11 22 20V10H2Z"/></svg><span class="n">电影</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M8.16,3L6.75,4.41L9.34,7H4C2.89,7 2,7.89 2,9V19C2,20.11 2.89,21 4,21H20C21.11,21 22,20.11 22,19V9C22,7.89 21.11,7 20,7H14.66L17.25,4.41L15.84,3L12,6.84L8.16,3M4,9H17V19H4V9M19.5,9A1,1 0 0,1 20.5,10A1,1 0 0,1 19.5,11A1,1 0 0,1 18.5,10A1,1 0 0,1 19.5,9M19.5,12A1,1 0 0,1 20.5,13A1,1 0 0,1 19.5,14A1,1 0 0,1 18.5,13A1,1 0 0,1 19.5,12Z"/></svg><span class="n">电视剧</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A2.5,2.5 0 0,0 9.5,6.5A2.5,2.5 0 0,0 12,9A2.5,2.5 0 0,0 14.5,6.5A2.5,2.5 0 0,0 12,4M4.4,9.53C3.97,10.84 4.69,12.25 6,12.68C7.32,13.1 8.73,12.39 9.15,11.07C9.58,9.76 8.86,8.35 7.55,7.92C6.24,7.5 4.82,8.21 4.4,9.53M19.61,9.5C19.18,8.21 17.77,7.5 16.46,7.92C15.14,8.34 14.42,9.75 14.85,11.07C15.28,12.38 16.69,13.1 18,12.67C19.31,12.25 20.03,10.83 19.61,9.5M7.31,18.46C8.42,19.28 10,19.03 10.8,17.91C11.61,16.79 11.36,15.23 10.24,14.42C9.13,13.61 7.56,13.86 6.75,14.97C5.94,16.09 6.19,17.65 7.31,18.46M16.7,18.46C17.82,17.65 18.07,16.09 17.26,14.97C16.45,13.85 14.88,13.6 13.77,14.42C12.65,15.23 12.4,16.79 13.21,17.91C14,19.03 15.59,19.27 16.7,18.46M12,10.5A1.5,1.5 0 0,0 10.5,12A1.5,1.5 0 0,0 12,13.5A1.5,1.5 0 0,0 13.5,12A1.5,1.5 0 0,0 12,10.5Z"/></svg><span class="n">短视频</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M21,3V15.5A3.5,3.5 0 0,1 17.5,19A3.5,3.5 0 0,1 14,15.5A3.5,3.5 0 0,1 17.5,12C18.04,12 18.55,12.12 19,12.34V6.47L9,8.6V17.5A3.5,3.5 0 0,1 5.5,21A3.5,3.5 0 0,1 2,17.5A3.5,3.5 0 0,1 5.5,14C6.04,14 6.55,14.12 7,14.34V6L21,3Z"/></svg><span class="n">音乐</span></span>
+        </div>
+        <div class="dim">4 列时列宽变大，图标与文案仍居中</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 状态 -->
+  <section class="group">
+    <div class="group-head"><h2><b>03</b> 状态</h2><span class="meta">默认 / 按下 / 置灰 / 选中（预留）</span></div>
+    <div class="row">
+      <div class="canvas">
+        <div class="grid g4">
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2Z"/></svg><span class="n">默认</span></span>
+          <span class="ib" style="transform:scale(.94)"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2Z"/></svg><span class="n">按下 0.94</span></span>
+          <span class="ib off"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2Z"/></svg><span class="n">置灰 40%</span></span>
+          <span class="ib on"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2Z"/></svg><span class="n">选中（预留）</span></span>
+        </div>
+        <div class="note">真实按下的两态可以点上面 01 节的入口体验：按下 90ms 缩到 0.94，松开 240ms 回弹。</div>
+      </div>
+
+      <div class="panel red" style="flex:1;min-width:300px">
+        <h3>状态规则</h3>
+        <ul>
+          <li>默认：图标与文案 60% 白</li>
+          <li>按下：<code>scale(0.94)</code>，90ms 按下、240ms 回弹（普通按钮规则）</li>
+          <li>置灰：整项 40% 透明、无角标、不响应点击</li>
+          <li>选中：图标转青 + 文案转白；当前版本未使用</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 尺寸标注 -->
+  <section class="group">
+    <div class="group-head"><h2><b>04</b> 尺寸与文案约束</h2><span class="meta">图标 22 · 间距 5 · 行高 ~60 · 热区 44</span></div>
+    <div class="row">
+      <div class="canvas">
+        <div class="cap">单件尺寸</div>
+        <div style="padding:18px 40px">
+          <div class="spec">
+            <span class="m t">图标 22dp</span>
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2Z"/></svg>
+            <span class="n">音乐</span>
+            <span class="m b">图标与文案 5dp · 行高 ~60dp</span>
+          </div>
+        </div>
+        <div class="dim" style="margin-top:16px">热区 ≥ 44dp，覆盖图标与文案整体</div>
+      </div>
+
+      <div class="canvas">
+        <div class="cap">文案约束 <b>≤ 4 字</b></div>
+        <div class="grid g4">
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2Z"/></svg><span class="n">电影</span></span>
+          <span class="ib"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2Z"/></svg><span class="n">有声书</span></span>
+          <span class="ib" style="border:1px dashed var(--line-red)"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2Z"/></svg><span class="n" style="overflow:hidden;text-overflow:ellipsis;max-width:100%">超长文案示例</span></span>
+        </div>
+        <div class="note">超过 4 个汉字会挤压或被省略：换短文案，或改用紧凑行 / 列表卡。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 准入 -->
+  <section class="group">
+    <div class="group-head"><h2><b>05</b> 进 List 的准入</h2><span class="meta">与 list/index.md 一致</span></div>
+    <div class="panel">
+      <h3>六条准入要求</h3>
+      <ul>
+        <li>稳定 id：用于 key、去重与滚动定位</li>
+        <li>接收生命周期信号：<code>onAppear</code> / <code>onDisappear</code>，建议带 <code>onScrollIdle</code> / <code>onLowMemory</code></li>
+        <li>不假设列数与位置，宽度由列表栅格决定</li>
+        <li>能按时上报高度：本组件固定 ~60dp，可直接给常量</li>
+        <li>按压反馈自管：缩放两态</li>
+        <li>复用安全：不保存「我是第几项」</li>
+      </ul>
+    </div>
+  </section>
+</div>
+</body>
+</html>

@@ -128,6 +128,64 @@ export type AnyCard = AnyVideoCard | AnyAudioCard;
 export type CardLifecycleSignal = "appear" | "disappear" | "scrollIdle" | "lowMemory";
 ```
 
+## 图标按钮
+
+图标 + 一行文案的复合组件，用作入口型列表项（首页六类快捷入口）。说明见 [android/iconButton/index.md](../../android/iconButton/index.md)。
+
+```ts
+/**
+ * 图标按钮
+ *
+ * 无边框、无底色；按压走缩放两态，列数由列表决定。
+ */
+export interface IconButton {
+  /** 稳定 id，列表用作 key */
+  id: string;
+  /** 图标资源名，如 `ic_movie`、`ic_type_video` */
+  icon: string;
+  /** 文案，单行，建议 ≤ 4 个汉字 */
+  label: string;
+  /** 角标数量：≥ 1 才显示，`> 99` 显示 `99+`；为 0 或缺省时整项置灰且无角标 */
+  count?: number;
+  /** 是否禁用（与 count 为 0 表现一致） */
+  disabled?: boolean;
+}
+```
+
+## 列表栅格
+
+列数由列表配置，不由节点写死。上下平铺一行一项；左右平铺按容器宽度排、排满换行。
+
+```ts
+/**
+ * 列表平铺方式
+ *
+ * - `vertical`：上下平铺，一行一项，纵向排列
+ * - `wrap`：左右平铺，一行多项，按容器宽度排、超出自动换行（无横向滚动）
+ */
+export type ListLayout = "vertical" | "wrap";
+
+/**
+ * 列表栅格配置
+ *
+ * 列数可配置：1 / 2 / 3 / 6 列按需选；`auto` 表示按容器宽度与项宽自动算列。
+ */
+export interface ListGridConfig {
+  /** 平铺方式 */
+  layout: ListLayout;
+  /** 列数：固定值或 `auto` */
+  columns: number | "auto";
+  /** 列间距（dp），常用 10；图标网格可 4 */
+  columnGap: number;
+  /** 行间距（dp），通常与列间距一致 */
+  rowGap: number;
+}
+```
+
+## 列表项准入要求
+
+节点要进列表，必须满足 [android/list/index.md](../../android/list/index.md) 的六条：稳定 id、接收生命周期信号、不假设位置与列数、可上报高度、按压反馈自管、复用安全。
+
 ## 紧凑行
 
 紧凑行不是卡片：无封面、无卡片底，靠 1dp 分隔线组织，用于「选一项」的场景（剧集、音轨、字幕、设置、分组入口）。
