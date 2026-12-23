@@ -1,6 +1,7 @@
 # P3 资源库与本地播放（PRD）
 
-> **状态**：草案（待裁 Q-1 至 Q-6）
+> **状态**：已定稿
+> **定稿**：2026-12-23（用户确认 Q-1 至 Q-6 全部按推荐项裁定）
 > **创建**：2026-12-23 20:57:31
 > **来源**：`docs/prds/roadmap.md` 第三节 P3 行（「选目录→扫描→索引→列表→详情→播放」）；设计源 `docs/prds/20261220220000_Begin` 的 `servcies/pc/config/index.md`、`servcies/pc/library/index.md`、`ui/pc/pages/{overview,library}/index.md`、`types/pc/{index,pages}.md`、`types/file.md`、`core/pc/index.md`、`data-source.md`、`architecture.md`、`storage-migration.md`
 > **适用范围**：仓库 `d:\Seed\video-keeper`，`apps/pc`（配置服务、资源库、Range 端点、概览页、资源管理页）、`tools/bin`（ffprobe / ffmpeg 拉取脚本与 .gitignore）、`packages/protocol`（错误码如需扩列）；不含同步、抓取、Android、安装包
@@ -9,15 +10,15 @@
 
 ---
 
-## 0 结论摘要（待裁）
+## 0 结论摘要（已裁）
 
-| 编号 | 议题 | 选项 | 推荐 | 影响面 / 备注 |
+| 编号 | 议题 | 选项 | 裁定（2026-12-23 用户确认） | 影响面 / 备注 |
 |---|---|---|---|---|
 | Q-1 | PC 的「本地播放」落在哪 | A：只做 HTTP Range 端点（`GET /api/media/file`），播放入口用系统默认播放器（`shell.openPath`），不在渲染层内嵌 `<video>`<br>B：详情抽屉内嵌 `<video>` + Range 拖进度 | **A** | 上游四处口径不一致（§1.6 冲突一）。A 与 `core/pc` 的「不引入播放器核心」一致，改动面只有端点与一个按钮；roadmap 出口「Range 206 可拖进度」本就是端点能力。选 A 需回写 `architecture.md:337` 的措辞 |
 | Q-2 | `ffprobe` / `ffmpeg` 从哪来 | A：按 `architecture.md` 落地 `tools/bin/fetch-ffprobe.ps1`（固定版本 + SHA-256），解析顺序 `KEEPER_FFPROBE` 环境变量 > `tools/bin/win-x64/` > `PATH`<br>B：只读 `PATH`，让用户自己装 | **A** | 现在 `tools/bin` 不存在、`.gitignore` 也没有这一条（§1.5），选 B 等于把「探测全失败」甩给用户 |
 | Q-3 | 四个库的迁移怎么组织 | A：每库一份独立迁移链（`db/migrations/{user,sync,library,crawler}.ts`），各自 `TARGET_VERSION` 与 `<domain>_meta` 表<br>B：沿用现状，一份链打到四个库 | **A** | 现状 `migrate.ts:25-52` 是「一个 `TARGET_VERSION` 循环跑所有 `DB_FILES`」（§1.5），P3 一旦加 `library_file`，`user.db` 里也会长出资源表。设计稿 `storage-migration.md:23-26` 要求每库各自 `schemaVersion` |
 | Q-4 | 「万级文件可扫完」怎么判 | A：临时目录造 10,000 个 0 字节 + 20 个真实小样本，断言库行数 = 10,020；耗时只记日志不断言<br>B：设硬时间阈值（如 ≤ 3 分钟） | **A** | 时间阈值随机器浮动，进 CI 就是偶发红。A 可机判、可复跑，速度退化的信号靠日志趋势看 |
-| Q-5 | 删除是否在 P3 建删除事件表 | A：不建。P3 只做「删磁盘文件 + 删索引 + 重生成分片」，删除事件由 P4 拿 manifest 差异推导<br>B：P3 建 `library_delete_event` 表给 P4 消费 | **A** | `library/index.md:87` 写的是「先删绑定与索引，再通知同步服务发删除事件」，但 P3 里同步服务还不存在；建表等于先造一个没人消费的表。选 A 需回写该行 |
+| Q-5 | 删除是否在 P3 建删除事件表 | A：不建。P3 只做「删磁盘文件 + 删索引 + 重生成分片」，删除事件由 P4 拿 manifest 差异推导<br>B：P3 建 `library_delete_event` 表给 P4 消费 | **A** | `library/index.md:87` 原写「先删绑定与索引，再通知同步服务发删除事件」，但 P3 里同步服务还不存在；建表等于先造一个没人消费的表。已按 A 回写该行 |
 | Q-6 | 预览图（缩略图）做到什么程度 | A：按需生成（打开详情抽屉时抽一帧），缓存进 `%USERPROFILE%\.video-keeper\cache\thumbs\`，不进 `resource`、不进同步、不做批量预热<br>B：扫描时批量预生成 | **A** | 批量预热会让万级扫描多出万次 ffmpeg 调用，与 Q-4 的扫完口径互相拖累；A 的成本只在用户真正点开时付一次 |
 
 一句话结论：P3 交付「配置服务 + 资源库（扫描/探测/索引/绑定/分片）+ Range 端点 + 概览页 + 资源管理页」，播放器外置，同步与抓取后置。
@@ -95,11 +96,11 @@
 | `ui/pc/pages/library/index.md:5` 与 `:118` | 「不是播放器…不预览」「没有播放键」 |
 | `core/pc/index.md:9-10` | 「不引入播放器核心」「不在 Electron 页面里内嵌 `<video>` 当播放器」 |
 
-四条里只有 `architecture.md:337` 暗示内嵌播放；另外三条都指向「不外置播放器」。落 Q-1，选 A 后回写 `architecture.md:337`。
+四条里只有 `architecture.md:337` 暗示内嵌播放；另外三条都指向「播放器外置」。落 Q-1，已按 A 回写 `architecture.md:337`（现为「Range 端点（播放器外置）」）。
 
 **冲突二：四个库的迁移边界**
 
-`storage-migration.md:23-26` 要求每库各自 `schemaVersion`（`auth_meta` / `sync_meta` / `library_meta` / `crawl_meta`），而 `migrate.ts:25-52` 是单链打四库。P3 加资源表必然把表灌进 `user.db`。落 Q-3。
+`storage-migration.md:23-26` 要求每库各自 `schemaVersion`（`auth_meta` / `sync_meta` / `library_meta` / `crawl_meta`），而 `migrate.ts:25-52` 是单链打四库。P3 加资源表必然把表灌进 `user.db`。落 Q-3，裁定为每库独立迁移链，代码改造在 B0。
 
 **冲突三：`ffprobe` 落点只写在架构里，仓里没有**
 
@@ -246,13 +247,18 @@ P3 一次交付「配置服务 → 扫描探测 → 索引分片 → Range 端�
 | — | 数据根 `%USERPROFILE%\.video-keeper\`，四库分文件 |
 | — | 渲染层无框架，页面是 `src/renderer/pages/<page>/{index.html,<page>.js}` |
 | — | 每页实现后与设计稿 `preview.html` 逐区对照，以设计稿为准并回写预览 |
-| Q-1..Q-6 | 本 PRD 待裁，签字后回填本节 |
+| Q-1 | PC 播放走 HTTP Range 端点 + 系统默认播放器，不在渲染层内嵌 `<video>`；`architecture.md:337` 已回写为「Range 端点（播放器外置）」 |
+| Q-2 | `ffprobe` / `ffmpeg` 由 `tools/bin/fetch-ffprobe.ps1` 下载并校验 SHA-256；解析顺序 `KEEPER_FFPROBE` > `tools/bin/win-x64/` > `PATH` |
+| Q-3 | 四个库各自一份迁移链，各自 `TARGET_VERSION` 与 `<domain>_meta`；`migrate.ts` 在 B0 改造 |
+| Q-4 | 万级判据 = 造 10,000 个 0 字节 + 20 个真实样本，断言库行数 10,020；耗时只记日志不断言 |
+| Q-5 | P3 不建删除事件表；删除只做「删文件 → 删索引 → 重生成分片」，事件由 P4 按 manifest 差异推导；`servcies/pc/library/index.md:87`、`:126` 已回写 |
+| Q-6 | 缩略图按需生成一帧，缓存进 `%USERPROFILE%\.video-keeper\cache\thumbs\`，不做批量预热 |
 
 **遗留待确认**
 
-1. Q-1 选 A 后需回写 `architecture.md:337`，把「资源详情的本地播放」改成「Range 端点（播放器外置）」。
-2. Q-5 选 A 后需回写 `servcies/pc/library/index.md:87` 与 `:126`，明确删除事件的发出时机移到 P4。
-3. Q-3 选 A 后需回写 `apps/pc/src/main/db/migrate.ts`，把单链改成分库链；`storage-migration.md:23-26` 已是对的口径，不用改。
+1. ~~Q-1 回写 `architecture.md:337`~~ 已回写（2026-12-23）：用途列改为「Range 端点（播放器外置）」。
+2. ~~Q-5 回写 `servcies/pc/library/index.md:87` 与 `:126`~~ 已回写（2026-12-23）：删除顺序改为「删磁盘文件 → 删绑定与索引 → 重生成分片」，删除事件标注由 P4 按 manifest 差异推导。
+3. Q-3 的代码侧无文档要改：`storage-migration.md:23-26` 已是对的，改造落在 B0 的 `apps/pc/src/main/db/migrate.ts`。
 4. P2 遗留的人工项（首次运行四步点验、扫码后进主界面、错 5 次看锁定文案）不阻塞 P3 编码，但 P3 的 V-16 要在同一轮真机点验里一起做。
 
 ## 附录 A 预先设计的 demo 代码与模板（参考）

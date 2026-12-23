@@ -334,7 +334,7 @@ Electron、React、Media3 等都走包管理器，不需要手动下载安装包
 | 托盘图标「文件优先 → 内嵌 base64 兜底」 | `desktop/src/tray-icon.ts` | [安装与分发](distribution.md) 的图标 |
 | 轮询自调度（在途 1s / 空闲 5s）、连续 3 次失败才改 tooltip、任务栏 `setProgressBar` | `desktop/src/main.ts` 的 `trayTick` | [PC 外壳](ui/pc/shell/index.md) 托盘 |
 | 本地 API token 守卫 + `<img>/<video>/EventSource` 白名单豁免 | `server/src/index.ts` 的 `onRequest` 钩子 | [PC 同步](servcies/pc/sync/index.md) 鉴权 |
-| Range 206（否则拖进度条永远回 200 全量） | `server/src/http/file-range.ts` | 资源详情的本地播放 |
+| Range 206（否则拖进度条永远回 200 全量） | `server/src/http/file-range.ts` | Range 端点（播放器外置） |
 | 幂等补列（`PRAGMA table_info` + `ALTER TABLE`），只有破坏性重建才备份 | `server/src/db/schema.ts` | [数据与迁移](storage-migration.md) |
 | dev 编排器：挑空闲端口 → 写端口文件 → 拉起 Electron，`taskkill /T /F` 收尾 | `scripts/dev.js` | 第九节 |
 
