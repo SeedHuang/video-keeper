@@ -41,10 +41,10 @@ Electron 端的页面地图：外壳怎么分、有哪几页、每页对应哪�
 | 同步与设备 | `sync` | 在听、谁被绑定、拒收了什么 | `PcSyncPageData` | [规格](pages/sync/index.md) | [预览](pages/sync/preview.html) |
 | 设置 | `settings` | 目录、端口、同步基线、密钥、账号 | `PcSettingsPageData` | [规格](pages/settings/index.md) | [预览](pages/settings/preview.html) |
 | 首次运行 | —（壳外） | 选目录 → 建账号 → 配对 → 完成 | `OnboardingPageData` | [规格](pages/onboarding/index.md) | [预览](pages/onboarding/preview.html) |
-| 登录 | —（壳外） | 密码或手机扫码授权本机 | `PcLoginPageData` | 同上 | 同上 |
+| 登录 | —（壳外） | 密码或手机扫码授权本机 | `PcLoginPageData` | [规格](pages/login/index.md) | [预览](pages/login/preview.html) |
 | 壳层 / 托盘 | —（系统） | 收起、托盘菜单、退出、系统通知 | `TrayStateVM` | [规格](shell/index.md) | [预览](shell/preview.html) |
 
-- 首次运行与登录不显示侧栏，是独立的一层；完成或登录成功后才进主壳。
+- 首次运行与登录都不显示侧栏，是独立的一层；完成或登录成功后才进主壳。
 - 页面之间没有父子关系，跳转一律带上下文参数（如筛选或选中的 IP），不靠全局状态。
 
 ## 三、跨页跳转

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 登录（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { font-family: var(--font); color: var(--text); background: #06060c; overflow: hidden; }
+  .desktop {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(900px 600px at 20% 15%, rgba(94,246,255,.08), transparent 60%),
+      radial-gradient(800px 500px at 80% 80%, rgba(247,80,73,.07), transparent 60%),
+      linear-gradient(160deg, #090911, #0d0d18 45%, #08080f);
+  }
+  .desktop::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+  .demo {
+    position: fixed; top: 14px; left: 14px; z-index: 200; display: flex; gap: 8px; align-items: center;
+    background: rgba(14,14,23,.86); border: 1px solid var(--line); padding: 8px 10px;
+    clip-path: var(--clip-sm); font-size: 11px; color: var(--text-3);
+  }
+  .ctl { font: inherit; font-size: 11px; color: var(--text-2); cursor: pointer; background: transparent; border: 1px solid var(--line); padding: 4px 9px; clip-path: var(--clip-sm); }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+  .ctl.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  .app {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 960px; height: 620px; background: var(--bg); border: 1px solid var(--line);
+    clip-path: var(--cyber-clip); box-shadow: 0 40px 100px rgba(0,0,0,.75);
+    display: flex; flex-direction: column; overflow: hidden; z-index: 20;
+  }
+  .titlebar { height: 34px; flex: 0 0 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; background: #0b0b13; border-bottom: 1px solid var(--line); }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .winbtns { margin-left: auto; display: flex; }
+  .winbtns button { width: 38px; height: 34px; border: 0; background: transparent; color: var(--text-3); font: inherit; font-size: 12px; cursor: pointer; }
+  .winbtns button:hover { background: rgba(255,255,255,.06); color: var(--text); }
+  .winbtns button.close:hover { background: var(--red); color: #0b0b12; }
+
+  .stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 26px; }
+  .card { width: 740px; background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); padding: 26px 30px 22px; }
+  .brand { font-size: 11px; letter-spacing: .28em; color: var(--text-3); text-transform: uppercase; text-align: center; }
+  .brand b { color: var(--cyan); }
+  .card h2 { font-size: 19px; font-weight: 600; text-align: center; margin-top: 12px; }
+  .card .lead { font-size: 11.5px; color: var(--text-3); text-align: center; margin-top: 5px; }
+
+  .notice { display: none; margin-top: 14px; border: 1px solid var(--line-cyan); background: var(--cyan-soft); padding: 8px 12px; font-size: 11.5px; color: var(--text-2); }
+  .notice.show { display: block; }
+  .error { display: none; margin-top: 12px; border: 1px solid var(--line-red); background: rgba(247,80,73,.08); padding: 8px 12px; font-size: 11.5px; color: var(--text-2); }
+  .error.show { display: block; }
+  .error b { color: var(--red); }
+  .locked { display: none; margin-top: 12px; border: 1px solid rgba(240,181,55,.4); background: rgba(240,181,55,.08); padding: 9px 12px; font-size: 11.5px; color: var(--text-2); }
+  .locked.show { display: block; }
+  .locked b { color: var(--yellow); font-family: var(--mono); }
+
+  .grid { display: flex; gap: 28px; margin-top: 20px; align-items: flex-start; }
+  .col { flex: 1; min-width: 0; }
+  .divider { width: 1px; align-self: stretch; background: var(--line); }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 10.5px; letter-spacing: .06em; color: var(--text-3); text-transform: uppercase; margin-bottom: 5px; }
+  .inp { display: flex; align-items: center; background: #0d0d15; border: 1px solid var(--line); padding: 8px 10px; clip-path: var(--clip-sm); }
+  .inp input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 12.5px; }
+  .inp input::placeholder { color: var(--text-3); }
+  .btn { font: inherit; font-size: 12px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 8px 14px; clip-path: var(--clip-sm); }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.ghost { color: var(--text-3); }
+  .btn.wide { width: 100%; }
+  .hintline { font-size: 10.5px; color: var(--text-3); line-height: 1.7; margin-top: 10px; }
+  .hintline b { color: var(--cyan); font-weight: 500; }
+
+  .qr { width: 128px; height: 128px; background: #fff; padding: 6px; display: grid; grid-template-columns: repeat(21, 1fr); grid-template-rows: repeat(21, 1fr); gap: 1px; margin: 0 auto; }
+  .qr i.b { background: #0b0b12; }
+  .qr-col { text-align: center; }
+  .qr-col .cc { font-family: var(--mono); font-size: 20px; color: var(--cyan); letter-spacing: .18em; margin-top: 10px; }
+  .qr-col .t { font-size: 10.5px; color: var(--text-3); margin-top: 4px; line-height: 1.6; }
+
+  .toast { position: absolute; right: 18px; bottom: 18px; background: rgba(26,26,38,.94); border-left: 2px solid var(--green); padding: 10px 16px; font-size: 12px; clip-path: var(--clip-sm); opacity: 0; transform: translateY(8px); transition: opacity 160ms, transform 160ms; pointer-events: none; z-index: 60; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="desktop"></div>
+
+<div class="demo">
+  <b>演示</b>
+  <button class="ctl on" id="btn-normal">正常</button>
+  <button class="ctl" id="btn-error">密码错误</button>
+  <button class="ctl" id="btn-locked">锁定</button>
+  <button class="ctl" id="btn-notice">被顶下线</button>
+  <button class="ctl" id="btn-reset">复位</button>
+</div>
+
+<div class="app">
+  <div class="titlebar">
+    <div class="dots"><i></i><i></i><i></i></div>
+    <div class="appname">VIDEO KEEPER · SIGN IN</div>
+    <div class="winbtns">
+      <button title="最小化">—</button>
+      <button title="最大化">▢</button>
+      <button class="close" title="关闭（收起到托盘）">✕</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="card">
+      <div class="brand">VIDEO <b>KEEPER</b></div>
+      <h2>登录</h2>
+      <p class="lead">密码登录，或用已登录的手机扫码授权这台电脑。</p>
+
+      <div class="notice" id="notice">账号已在另一台电脑退出登录，请重新登录；登录后回到之前的页面。</div>
+      <div class="error" id="error"><b>用户名或密码不正确。</b>请重试；连续失败会短暂锁定。</div>
+      <div class="locked" id="locked">尝试过多，请在 <b>04:38</b> 后重试。锁定期间扫码登录同样不可用。</div>
+
+      <div class="grid">
+        <div class="col">
+          <div class="field">
+            <label>用户名</label>
+            <div class="inp"><input id="username" value="admin"></div>
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <div class="inp"><input id="password" type="password" placeholder="输入密码"></div>
+          </div>
+          <button class="btn primary wide" id="login-btn">登录</button>
+          <div class="hintline">忘记密码只能在已登录且通过密码验证的电脑上重置；这里没有邮箱或短信找回。</div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="col qr-col">
+          <div class="qr" id="qr"></div>
+          <div class="cc">核对码 81</div>
+          <div class="t">手机扫码 → 确认核对码一致<br>「授权 PC 登录」默认关闭，关着时二维码不生效</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">登录成功，正在进入概览</div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+
+  (function buildQR() {
+    const qr = $('#qr');
+    const N = 21;
+    let seed = 81;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const cell = document.createElement('i');
+        let on = rnd() > 0.52;
+        const corner = (cx, cy) => x >= cx && x < cx + 7 && y >= cy && y < cy + 7;
+        if (corner(0, 0) || corner(N - 7, 0) || corner(0, N - 7)) {
+          const outer = corner(0, 0) ? (x < 1 || x > 5 || y < 1 || y > 5)
+            : corner(N - 7, 0) ? (x < N - 6 || x > N - 2 || y < 1 || y > 5)
+            : (x < 1 || x > 5 || y < N - 6 || y > N - 2);
+          const inner = corner(0, 0) ? (x >= 2 && x <= 4 && y >= 2 && y <= 4)
+            : corner(N - 7, 0) ? (x >= N - 5 && x <= N - 3 && y >= 2 && y <= 4)
+            : (x >= 2 && x <= 4 && y >= N - 5 && y <= N - 3);
+          on = outer || inner;
+        }
+        if (on) cell.className = 'b';
+        qr.appendChild(cell);
+      }
+    }
+  })();
+
+  function clearStates() {
+    ['notice', 'error', 'locked'].forEach(id => $('#' + id).classList.remove('show'));
+  }
+  function setControl(id) {
+    ['btn-normal', 'btn-error', 'btn-locked', 'btn-notice'].forEach(k => $('#' + k).classList.toggle('on', k === id));
+  }
+  $('#btn-normal').addEventListener('click', () => { clearStates(); setControl('btn-normal'); });
+  $('#btn-error').addEventListener('click', () => { clearStates(); $('#error').classList.add('show'); setControl('btn-error'); });
+  $('#btn-locked').addEventListener('click', () => { clearStates(); $('#locked').classList.add('show'); setControl('btn-locked'); });
+  $('#btn-notice').addEventListener('click', () => { clearStates(); $('#notice').classList.add('show'); setControl('btn-notice'); });
+  $('#btn-reset').addEventListener('click', () => {
+    clearStates(); setControl('btn-normal');
+    $('#username').value = 'admin'; $('#password').value = '';
+    $('#toast').classList.remove('show');
+  });
+
+  $('#login-btn').addEventListener('click', () => {
+    if ($('#locked').classList.contains('show')) return;
+    const t = $('#toast');
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), 2400);
+  });
+  $('#password').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#login-btn').click(); });
+</script>
+</body>
+</html>
