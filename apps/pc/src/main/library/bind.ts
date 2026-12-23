@@ -1,0 +1,159 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { computeIpId, normalizeTitle, parseMediaName, type IpKind } from './identity.ts'
+
+interface FileRow {
+  id: string
+  path: string
+  kind: string
+  state: string
+}
+
+export interface BindResult {
+  primary: number
+  subtitle: number
+  lyric: number
+  orphan: number
+  rejected: number
+}
+
+const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/'))
+const baseOf = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+const extOf = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '')
+
+function ipKind(kind: string, season: number | null): IpKind {
+  if (kind === 'audio') return 'music'
+  return season ? 'episode' : 'movie'
+}
+
+/**
+ * 物料与 IP 绑定（`library/index.md:78-90`）：
+ * 视频/音频绑自身 IP；字幕按同目录同标题挂到视频；歌词挂到同目录音频；
+ * 找不到可绑对象的标 `orphan`，同语言重名保留 `srt`、其余标 `rejected`。
+ */
+export function bindAll(db: DatabaseSync, now: number): BindResult {
+  const rows = db
+    .prepare("SELECT id, path, kind, state FROM library_file WHERE state <> 'missing'")
+    .all() as unknown as FileRow[]
+
+  const upsertIp = db.prepare(
+    `INSERT INTO library_ip (id, kind, content_type, title, year, shard, updated_at)
+     VALUES (?, ?, NULL, ?, ?, '', ?)
+     ON CONFLICT(id) DO UPDATE SET title = excluded.title, year = excluded.year, updated_at = excluded.updated_at`,
+  )
+  const bind = db.prepare(
+    `INSERT INTO library_binding (material_id, ip_id, role, ord) VALUES (?, ?, ?, ?)
+     ON CONFLICT(material_id) DO UPDATE SET ip_id = excluded.ip_id, role = excluded.role, ord = excluded.ord`,
+  )
+  const setState = db.prepare('UPDATE library_file SET state = ?, updated_at = ? WHERE id = ?')
+  const setLang = db.prepare('UPDATE library_file SET lang = ? WHERE id = ?')
+  const dropBind = db.prepare('DELETE FROM library_binding WHERE material_id = ?')
+
+  const result: BindResult = { primary: 0, subtitle: 0, lyric: 0, orphan: 0, rejected: 0 }
+
+  db.exec('BEGIN')
+  try {
+    // 1) 先立主物料的 IP，字幕与歌词要按「同目录 + 同标题」找它
+    const primaryByKey = new Map<string, string>()
+    const videoByDir = new Map<string, { title: string; ip: string }[]>()
+    for (const row of rows) {
+      if (row.kind !== 'video' && row.kind !== 'audio') continue
+      const parsed = parseMediaName(baseOf(row.path))
+      const dir = dirOf(row.path)
+      const titleNorm = normalizeTitle(parsed.title)
+
+      // 外挂音轨：同目录存在标题为其前缀的视频时，绑到该视频 IP、角色为 track
+      if (row.kind === 'audio') {
+        const host = (videoByDir.get(dir) ?? []).find((v) => titleNorm.startsWith(v.title))
+        if (host) {
+          bind.run(row.id, host.ip, 'track', 0)
+          setLang.run(parsed.lang ?? 'und', row.id)
+          if (row.state !== 'usable') setState.run('usable', now, row.id)
+          result.primary += 1
+          continue
+        }
+      }
+
+      const id = computeIpId({
+        kind: ipKind(row.kind, parsed.season),
+        title: parsed.title,
+        year: parsed.year,
+        season: parsed.season,
+        episode: parsed.episode,
+      })
+      upsertIp.run(id, ipKind(row.kind, parsed.season), parsed.title, parsed.year, now)
+      bind.run(row.id, id, 'primary', 0)
+      primaryByKey.set(`${dir}|${titleNorm}`, id)
+      if (row.kind === 'video') {
+        const list = videoByDir.get(dir) ?? []
+        list.push({ title: titleNorm, ip: id })
+        videoByDir.set(dir, list)
+      }
+      if (row.state !== 'usable') setState.run('usable', now, row.id)
+      result.primary += 1
+    }
+
+    // 2) 字幕：同语言只留一条，`.srt` 优先，其余 `rejected` 但文件不动
+    const subtitleGroups = new Map<string, FileRow[]>()
+    for (const row of rows) {
+      if (row.kind !== 'subtitle') continue
+      const parsed = parseMediaName(baseOf(row.path))
+      const key = `${dirOf(row.path)}|${normalizeTitle(parsed.title)}|${parsed.lang ?? 'und'}`
+      setLang.run(parsed.lang ?? 'und', row.id)
+      const list = subtitleGroups.get(key) ?? []
+      list.push(row)
+      subtitleGroups.set(key, list)
+    }
+
+    for (const [key, list] of subtitleGroups) {
+      const [dir, titleNorm] = key.split('|')
+      const parentIp = primaryByKey.get(`${dir}|${titleNorm}`)
+      if (!parentIp) {
+        for (const row of list) {
+          dropBind.run(row.id)
+          setState.run('orphan', now, row.id)
+          result.orphan += 1
+        }
+        continue
+      }
+      const chosen = [...list].sort((a, b) => rank(extOf(baseOf(a.path))) - rank(extOf(baseOf(b.path))))[0]
+      for (const row of list) {
+        if (row.id === chosen.id) {
+          bind.run(row.id, parentIp, 'subtitle', 0)
+          setState.run('usable', now, row.id)
+          result.subtitle += 1
+        } else {
+          dropBind.run(row.id)
+          setState.run('rejected', now, row.id)
+          result.rejected += 1
+        }
+      }
+    }
+
+    // 3) 歌词：挂同目录音频
+    for (const row of rows) {
+      if (row.kind !== 'lyric') continue
+      const parsed = parseMediaName(baseOf(row.path))
+      const key = `${dirOf(row.path)}|${normalizeTitle(parsed.title)}`
+      const audioIp = primaryByKey.get(key)
+      if (audioIp) {
+        bind.run(row.id, audioIp, 'lyric', 0)
+        setState.run('usable', now, row.id)
+        result.lyric += 1
+      } else {
+        dropBind.run(row.id)
+        setState.run('orphan', now, row.id)
+        result.orphan += 1
+      }
+    }
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+
+  return result
+}
+
+function rank(ext: string): number {
+  return ext === 'srt' ? 0 : 1
+}
