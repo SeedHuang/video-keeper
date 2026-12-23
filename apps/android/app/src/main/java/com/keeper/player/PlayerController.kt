@@ -47,6 +47,9 @@ interface PlayerEngine {
     fun pause()
     fun seekTo(positionMs: Long)
     fun setSpeed(speed: Float)
+
+    /** 切音轨只改 `TrackSelectionParameters`：不重设 MediaItem、不重建播放器 */
+    fun selectAudioTrack(trackId: String)
     fun release()
     fun addListener(listener: Listener)
 }
@@ -70,6 +73,10 @@ class PlayerController(
     var speed: Float = NORMAL_SPEED
         private set
     var currentMediaUri: String? = null
+        private set
+    var selectedAudioTrackId: String? = null
+        private set
+    var selectedSubtitleId: String? = null
         private set
 
     /** 构造过几个播放器实例：视频与音频共用时永远是 1（TC-B3-01 的判据） */
@@ -135,6 +142,17 @@ class PlayerController(
     fun pause() = engine?.pause()
 
     fun resume() = engine?.play()
+
+    /** 音轨切换：不重设 MediaItem、不重建播放器，只换轨 */
+    fun selectAudioTrack(trackId: String) {
+        selectedAudioTrackId = trackId
+        engine?.selectAudioTrack(trackId)
+    }
+
+    /** 字幕选择只改叠加层文本来源，与播放内核无关 */
+    fun selectSubtitle(subtitleId: String?) {
+        selectedSubtitleId = subtitleId
+    }
 
     /** 倍速只有离散档位由上层给，这里只夹到 [0.5, 2.0] 并透传内核 */
     fun setSpeed(speed: Float): Float {
@@ -213,6 +231,12 @@ internal class Media3Engine(context: Context) : PlayerEngine {
 
     override fun setSpeed(speed: Float) {
         player.setPlaybackSpeed(speed)
+    }
+
+    override fun selectAudioTrack(trackId: String) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(trackId)
+            .build()
     }
 
     override fun release() = player.release()

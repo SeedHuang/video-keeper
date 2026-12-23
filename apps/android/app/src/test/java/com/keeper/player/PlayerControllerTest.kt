@@ -57,6 +57,12 @@ class PlayerControllerTest {
             speedApplied = speed
         }
 
+        override fun selectAudioTrack(trackId: String) {
+            audioTrack = trackId
+        }
+
+        var audioTrack: String? = null
+
         override fun release() {
             releaseCalls++
         }
