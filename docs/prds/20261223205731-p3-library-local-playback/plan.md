@@ -176,13 +176,15 @@
 
 **Files**：`apps/pc/src/main/library/storage.ts`（建）、`apps/pc/src/main/server/routes/library.ts`（改）、`apps/pc/test/storage.test.ts`（建）
 
-- [ ] `getStorageSummary()`：已用 / 磁盘总量 / 可释放（只算已入库物料）
-- [ ] `deleteFiles(paths)`：删文件 → 删绑定与索引 → 重生成分片；失败进 `failures`
-- [ ] `removeFromIndex(paths)`：只删索引不动磁盘
-- [ ] 不建删除事件表（断言库里没有 `%delete_event%` 表）
-- [ ] 写 `storage.test.ts`：汇总口径、真删三段、失败列表、移除索引、无事件表（测试名含 `TC-B2-06`..`TC-B2-10`）
+- [x] `getStorageSummary()`：已用 / 磁盘总量 / 可释放（只算已入库物料）
+- [x] `deleteFiles(paths)`：删文件 → 删绑定与索引 → 重生成分片；失败进 `failures`
+- [x] `removeFromIndex(paths)`：只删索引不动磁盘
+- [x] 不建删除事件表（断言库里没有 `%delete_event%` 表）
+- [x] 写 `storage.test.ts`：汇总口径、真删三段、失败列表、移除索引、无事件表（测试名含 `TC-B2-06`..`TC-B2-10`）
 
 **验收**：`TC-B2-06`..`TC-B2-10` 全绿；删一个样本后磁盘无、索引无、分片少一条。
+
+> 落地偏差：①磁盘总量用 `statfsSync` 取，取不到就置 `null`，不让汇总整块失败；②「删完重生成分片」通过 `onChanged` 回调注入，服务装配留 Task 12；③`ENOENT` 视为「磁盘上已经没有了」，只清索引、不算失败（否则回收站清空过的库会一直报错）。
 
 ## Task 11: Range 端点与媒体路由（B2）
 
