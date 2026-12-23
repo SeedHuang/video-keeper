@@ -296,7 +296,7 @@ enum class PendingChoice { DELETE, KEEP, PUSH_BACK, REUPLOAD, KEEP_NO_UPLOAD }
 |---|---|
 | 迁移链 | `apps/pc/src/main/db/migrations/sync.ts`：`target: 2`，`steps[1]` 沿用 `BASE_META`（只建 `meta`），`steps[2]` 建三张业务表 |
 | 版本表 | 沿用 P1 的 `meta`（`key TEXT PRIMARY KEY, value TEXT NOT NULL`）；设计稿里的 `sync_meta` 是**逻辑名**，不另建物理表 |
-| `meta` 键 | `hashAlgo`（值 `sha256`）、`schemaVersion`、`lastCleanupAt`、`lastDeletionCleanupAt` |
+| `meta` 键 | `hashAlgo`（值 `sha256`）、`schemaVersion`、`lastCleanupAt`、`lastDeletionCleanupAt`、`origin:<相对路径>`（手机上传过的路径才写） |
 
 ```sql
 -- steps[2]：三张业务表（照 servcies/pc/sync/index.md:271-306 逐列，不建外键）
@@ -316,7 +316,8 @@ CREATE TABLE IF NOT EXISTS sync_hashcache (
 ```
 
 - 三表互不关联，`path` 是唯一自然键；`sync_deletion.id` 取 `crypto.randomUUID()`。
-- `origin_device_id` 就落在 `sync_deletion` 与 `sync_rejected` 两表（DDL 已含该列，可空）；PC 自己放进 `resource` 的文件为 `NULL`，手机上传的写上传方 `deviceId`。不需要额外的 `meta` 键。
+- `origin_device_id` 落在 `sync_deletion` 与 `sync_rejected` 两表（DDL 已含该列，可空）；PC 自己放进 `resource` 的文件为 `NULL`，手机上传的写上传方 `deviceId`。
+- 来源还要「按路径」记住才能在删文件时填进表：用 `meta` 的 `origin:<相对路径>` 键（只记手机上传过的路径，PC 自建的不写），`reconcile` 标 `missing` 时读它。
 - TC-B2-09 步骤 1 里查 `sync_hashcache` 的那条断言，实现期按「拒收/删除两表各取 `origin_device_id`」改写；这是 testcase 的表述偏差，不改列集。
 - `hashAlgo` 的写入时机：B0 的迁移后首次启动写一次；读取方是 `sync/hash.ts`，值不为 `sha256` 时按 `E_INTERNAL` 拒绝服务（不做多算法兼容）。
 

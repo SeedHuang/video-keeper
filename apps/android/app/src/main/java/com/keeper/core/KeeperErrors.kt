@@ -17,7 +17,8 @@ enum class KeeperErrors(val code: Int, val message: String) {
     E_NOT_LOGGED_IN(1013, "尚未登录"),
     E_PATH_NOT_FOUND(1014, "路径不存在"),
     E_PATH_NOT_ALLOWED(1015, "这个位置不能作为资源目录"),
-    E_SYNC_BUSY(2001, "同步忙"),
-    E_SYNC_REJECTED(2002, "文件被拒收"),
+    E_REJECTED(2001, "文件被拒收"),
+    E_OFFSET(2002, "断点位置不符"),
+    E_HASH_MISMATCH(2003, "文件校验失败"),
     E_INTERNAL(9000, "内部错误")
 }
