@@ -1,0 +1,17 @@
+{
+  "name": "video-keeper",
+  "private": true,
+  "packageManager": "pnpm@12.6.0",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "check": "node tools/dev/src/check.mjs",
+    "gen": "node tools/gen/src/index.ts",
+    "clean": "node tools/dev/src/clean.mjs",
+    "dev": "pnpm --filter @keeper/pc dev",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "24.10.1"
+  }
+}

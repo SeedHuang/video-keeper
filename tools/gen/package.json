@@ -1,0 +1,13 @@
+{
+  "name": "@keeper/gen",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@keeper/tsconfig": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  }
+}
