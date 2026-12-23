@@ -150,7 +150,7 @@
 - 当前段用青底深字，与类型 chips 同一套视觉；tab 高 26dp、左右内边距 10dp、间距 6dp。
 - 默认选中「正在播放的那一集所在的段」；没有播放记录时选第 1 段。
 - 切段后列表回到该段第 1 条；页面滚动位置不动（不跳回介绍区）。
-- 一段 50 条**一次性加载**，段内不再懒加载；不足 50 集的季不出现分段 tab。
+- 一段 50 条**一次性加载**，段内不再懒加载；分段 tab 仅当条数 ≥ 51 时出现（恰好 50 条只有 1 段，不显示）。
 - 分段 tab 在滚过介绍区后吸顶在标题栏下沿，吸顶后高度不变。
 - 音频专辑与有声书通常不足 50 条，沿用普通懒加载；若单专辑超过 50 条，同样启用分段（同一套组件，不另写）。
 - 这条规则对所有带列表的页面一致：album、视频详情的选集（含全屏抽屉）、音频详情的曲目 / 章节弹层——**不足 50 条一律不显示分段栏**。
@@ -226,5 +226,5 @@
 | [videoHome/index.md](../videoHome/index.md) | 剧集列表与轮播，进入本页的入口之一 |
 | [soundHome/index.md](../soundHome/index.md) | 音乐专辑 / 有声书列表与轮播，进入本页的入口之一 |
 | [SearchResult/index.md](../searchResult/index.md) | 搜索结果里的分组节点，带 `albumId` 进入本页 |
-| [icons/index.md](../../components/icons/index.md) | `ic_back`、`ic_type_video` / `ic_type_audio`、`ic_chevron` |
+| [icons/index.md](../../components/icons/index.md) | `ic_back`、`ic_type_video` / `ic_type_audio`、`ic_chevron_right` |
 | [designtoken/index.md](../../designtoken/index.md) | 颜色、尺寸、动效令牌 |

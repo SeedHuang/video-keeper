@@ -24,7 +24,7 @@ Android 页面与组件共用的**读取模型**：播放分类、播放记录�
  *
  * 与 [IP 层](../ip.md) 的 contentType 一致：只有终端 IP 有值，分组节点没有。
  */
-type PlayableCategory = "movie" | "episode" | "shortVideo" | "music" | "audiobook";
+type PlayableCategory = videoContentType | soundContentType;
 
 /**
  * 展示分类

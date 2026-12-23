@@ -28,7 +28,7 @@
 - **首次登录必须走 PC 扫码许可 + 账号密码**：手机没有注册入口，也不能无 PC 完成首次登录。
 - 生物识别只解锁已保存的会话，不能用于首次登录、不能替代 PC 扫码。
 - 生物识别失败 3 次回退密码；设备锁定 / 未录入时直接给密码。
-- 密码连续错误 5 次锁 1 分钟、10 次锁 5 分钟；**锁定期禁用生物识别**，否则等于绕过锁定。
+- 密码连续错误达到 `maxLoginAttempts`（默认 5）后锁 `lockoutMinutes`（默认 5 分钟）；账号级锁定以 PC 返回的 `E_LOCKED` 为准；**锁定期禁用生物识别**，否则等于绕过锁定。
 
 ## 三、扫码（两个方向）
 
@@ -56,7 +56,7 @@ flowchart TD
     E -->|是| F["POST /auth/grant 换许可：15 分钟、绑 deviceId"]
     F --> G["输入用户名 + 密码"]
     G --> H{"校验通过"}
-    H -->|否| H1["alert 原因；连续 5 次锁 1 分钟、10 次锁 5 分钟"]
+    H -->|否| H1["alert 原因；达到 maxLoginAttempts 锁 lockoutMinutes（默认 5 次 / 5 分钟）"]
     H -->|是| I["POST /auth/login 落会话，30 天滑动"]
 ```
 
@@ -207,9 +207,9 @@ CREATE TABLE bound_device (
 );
 CREATE INDEX idx_device_state ON bound_device(state, suspended);
 
--- 失败限流：密码与扫码各自计数
+-- 失败限流：本机按方式各自计数；账号级锁定以 PC 的 E_LOCKED 为准
 CREATE TABLE auth_attempt (
-  scope        TEXT PRIMARY KEY,            -- password | qr
+  scope        TEXT PRIMARY KEY,            -- password | qr（本机限流维度）
   failed_count INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER                      -- UTC 毫秒，未锁定为空
 );

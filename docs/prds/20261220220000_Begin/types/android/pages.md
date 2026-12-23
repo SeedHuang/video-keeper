@@ -70,8 +70,8 @@ interface ResultGroupVM {
  */
 interface DetailSectionVM {
   id: string;
-  /** episodes / tracks / chapters 用紧凑行；related / credits 用卡片或紧凑行 */
-  kind: "episodes" | "tracks" | "chapters" | "credits" | "info" | "related";
+  /** credits / info / related 三类；集 / 曲 / 章走下方的 items: ListBlock */
+  kind: "credits" | "info" | "related";
   title?: string;
   /** 区标题右侧的计数或操作 */
   countLabel?: string;
@@ -154,7 +154,7 @@ interface AlbumPageData {
  */
 interface DetailPageData {
   hero: MediaHeroVM;
-  /** Tab：视频为「选集 / 本集信息」，音频为「信息 / 歌词」 */
+  /** Tab：视频为「选集 / 本集信息」；音频不分区，用封面 ↔ 歌词点击切换 */
   tabs?: TabVM[];
   activeTab?: string;
   /** 选集 / 播放列表 / 章节：紧凑行 */
@@ -215,7 +215,7 @@ interface SearchPageData {
 interface SearchResultPageData {
   /** 查询词；快捷入口进入时为空串 */
   query: string;
-  /** 范围；快捷入口进入时必填 */
+  /** 范围；可选，缺省为全部 */
   scope: MediaScope;
   /** 排序：搜索页进入默认 relevance，快捷入口进入默认 recent */
   sort: SortKey;
@@ -247,8 +247,8 @@ type LoginMethod = "password" | "biometric" | "qr";
 interface LoginPageData {
   /** 当前形态：方式选择 / 密码 / 扫码 / 首次登录账号密码 / 解锁 / 锁定 */
   mode: "choose" | "password" | "scan" | "grant" | "biometric" | "locked";
-  /** 进入原因：被顶下线 / 需要绑定 / 手动进入 */
-  reason?: "sessionReplaced" | "needBind" | "manual";
+  /** 进入原因：需要绑定 / 手动进入 */
+  reason?: "needBind" | "manual";
   /** 进入来源，决定成功后返回哪里 */
   from: "config" | "sync" | "launch";
   /** 本机可用的登录方式：无本地会话时不出现 biometric */
@@ -263,7 +263,7 @@ interface LoginPageData {
   grantRemainingMs?: number;
   /** 表单错误 */
   error?: ErrorVM;
-  /** 被顶下线的提示条文案 */
+  /** 会话失效的提示条文案 */
   notice?: string;
 }
 ```
@@ -274,9 +274,11 @@ interface LoginPageData {
 /**
  * 配置管理页
  *
- * 分组顺序：同步 / 播放 / 缓存 / 安全 / 已绑定电脑 / 排除清单 / 覆盖与重置。
+ * 分组顺序：配置来源 / 同步策略 / 校验与清理 / 安全 / 白名单 / 排除清单 / 本机覆盖与重置 / 已绑定电脑。
  */
 interface ConfigPageData {
+  /** 配置来源摘要（只读）；白名单 8 行用 groups 里的只读 SettingItemVM 承载 */
+  source?: { deviceName: string; dataVersion: number; lastFetchedAt?: number; lastFetchOk?: boolean; hash8?: string };
   /** 设置分组，每组内是 SettingItemVM */
   groups: SectionVM<SettingItemVM>[];
   /** 已绑定电脑；未登录时为空并显示登录条 */
@@ -309,7 +311,7 @@ interface SyncCenterPageData {
   };
   /** 任务卡；无任务记录时缺省 */
   task?: SyncCard;
-  /** 本次任务计数（与任务卡同源；conflict / keptLocal 来自 mergeSummary，不混入四项） */
+  /** 与任务卡同源（conflict / keptLocal 来自 mergeSummary）；渲染以任务卡字段为准，此处是聚合快照 */
   counts?: { added: number; updated: number; skipped: number; failed: number; conflict: number; keptLocal: number };
   /** 上次同步时间，UTC 毫秒 */
   lastSyncedAt?: number;
@@ -324,7 +326,7 @@ interface SyncCenterPageData {
     summary: StorageSummaryVM;
     rows: ListBlock<StorageRowVM>;
   };
-  /** 未登录 / 被顶下线时的替代内容 */
+  /** 未登录 / 会话失效时的替代内容 */
   gate?: EmptyVM;
 }
 ```

@@ -82,7 +82,7 @@ PC 端的**配置源头**：维护 `PCSettings`、管住 resource 根目录与�
 | 接口 | 返回 / 作用 | 调用方 |
 |---|---|---|
 | `getSettings()` | `PCSettings` | 设置页、同步服务 |
-| `updateSettings(patch)` | 校验后写入并广播 | 设置页、同步服务（回写端口） |
+| `updateSettings(patch)` | 校验失败不写入、保留旧值并记告警（见第六节）；写入失败返回 `E_READONLY` / `E_SPACE`；成功才广播 | 设置页、同步服务（回写端口） |
 | `getResourceRoot()` | 已校验的根目录；未设置抛 `E_NO_RESOURCE` | 资源库、抓取服务、同步服务 |
 | `getWhitelist()` | 固定白名单目录 | 资源库、同步服务 |
 | `regenerateConfig()` | 重建 `config.json`，`configVersion+1` | 设置页、排查工具 |

@@ -50,7 +50,7 @@ flowchart LR
 
 - **文件系统是唯一权威**：`resource` 上的文件才是真相；`library_*` 是可随时重建的索引，`ipinfo` 分片是**权威元数据、不可重建**，重建索引不得覆盖它。任何服务不得只改库不改盘。
 - **写走接口，读可跨表**：跨服务写只走对方接口；`sync` 读 `ipinfo` 与白名单，`library` 读配置，都是只读。
-- **只有一个写方**：`resource/media` 由用户与 `library` 写，`resource/ipinfo` 只由 `library` 写，`resource/config` 只由 `config` 写，删除事件与拒收清单只由 `sync` 写。
+- **只有一个写方**：`resource/media` 由用户与 `library` 写，`resource/ipinfo` 只由 `library` 写，`resource/config/config.json` 只由 `config` 写、`resource/config/exclude.json` 只由 `sync` 写，删除事件与拒收清单只由 `sync` 写。
 - **抓取不直接入库**：`crawler` 只产出 `pending` 结果，确认后由 `library` 合并；它不写 `ipinfo`、不写媒体文件（字幕除外，落 `media/subtitles` 后同样经 `library` 建物料）。
 - **配置不反向依赖**：服务启动时读一次配置，变更走广播；配置服务不去指挥同步任务。
 - **用户只给结论**：`sync` 只拿 `Grant / Denial`，不读账号表；账号表不进 `resource`、不参与同步。

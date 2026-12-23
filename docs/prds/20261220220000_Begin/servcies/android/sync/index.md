@@ -71,6 +71,7 @@ stateDiagram-v2
 | 0 预检 | — | 调用户服务 `verifySession` + 空间 / 目录 / 任务锁 |
 | 0.5 删除事件 | PC → 手机 | 拉 `/sync/deletions` → 写入「待确认」清单，**不自动删**；未确认前这些路径上下行都跳过；必须在算差异之前 |
 | 1 下行 | PC → 手机 | `config/` → `ipinfo/` → `media/` |
+| 1.5 本地巡检 | — | 对本地已 `synced` 的物料做 `stat`，缺失置 `missing`，查询侧过滤、不删记录 |
 | 2 上行 | 手机 → PC | 拉拒绝清单 → 手机新增媒体 → `exclude.json` → 播放进度 |
 | 3 收尾 | — | 摘要、清断点、刷新任务账本、前移删除事件游标、best-effort 上报完成事件 |
 
@@ -144,7 +145,7 @@ flowchart TD
 ### 5.3 分叉
 
 - 两台电脑各自产出更高版本时，手机两份都留，标 `forked`，发 `onConflict`。
-- 配置管理页让用户选一份为基线（`resolveConflict`）；落选份转 `.conflict-设备-日期` 回传。
+- v1 只在诊断抽屉列出 `forked` 记录，不提供选基线入口；`resolveConflict` 与 `.conflict-*` 回传留到多 PC 场景再开放。
 - 基线只是「上次选定的版本」，可被更高版本正常取代，不是角色。
 
 ### 5.4 结果

@@ -2,7 +2,7 @@
 
 Electron 端的页面地图：外壳怎么分、有哪几页、每页对应哪份契约与预览。页面规格在 `ui/pc/pages/*`，读取模型在 [types/pc/pages.md](../../types/pc/pages.md)，本文件只做索引与跨页规则。
 
-> 可交互入口：[预览索引 index.html](index.html)，六张页面缩略图，点开即用。
+> 可交互入口：[预览索引 index.html](index.html)，九张页面缩略图，点开即用。
 
 ## 一、外壳
 

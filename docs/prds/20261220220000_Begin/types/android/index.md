@@ -99,10 +99,7 @@ classDiagram
         +SyncPhase phase
         +number pendingCount
     }
-    class ListChromeVM {
-        +ListPhase phase
-        +ListFooterVM footer
-    }
+
     class ListFooterVM {
         +ListFooterState state
         +string text
@@ -172,13 +169,7 @@ classDiagram
     FeedbackRequest *-- AlertVM
     FeedbackRequest *-- ConfirmVM
 
-    ListChromeVM *-- ListFooterVM
-    ListChromeVM *-- ListSelectionVM
-    ListChromeVM --> ListPhase
-    ListChromeVM --> ListGridConfig
-    ListChromeVM --> CardLifecycleSignal
-    ListChromeVM --> EmptyVM
-    ListChromeVM --> ErrorVM
+
 
     CompactRow --> ListGridConfig : grid
     IconButton --> ListGridConfig : grid

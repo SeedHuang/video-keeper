@@ -79,10 +79,10 @@ flowchart TD
     U1 --> U2{"offset 匹配"}
     U2 -->|否| U3["返回 E_OFFSET 与实际长度"]
     U2 -->|是| U4["追加写入，返回已落盘长度"]
-    C -->|"POST /sync/commit"| K1["fsync 后原子改名"]
-    K1 --> K2{"整文件 hash 一致"}
-    K2 -->|否| K3["返回 E_HASH_MISMATCH，保留旧文件"]
-    K2 -->|是| K4["置 synced，回收 .part"]
+    C -->|"POST /sync/commit"| K2{"对 .part 整文件 hash 一致"}
+    K2 -->|是| K1["fsync 后原子改名"]
+    K2 -->|否| K3["返回 E_HASH_MISMATCH，删 .part，正式文件未动"]
+    K1 --> K4["置 synced，回收 .part"]
     C -->|"GET /sync/deletions"| X1["返回 since 之后的删除事件"]
     C -->|"GET /sync/rejected"| R1["返回本机拒绝接收的路径清单"]
     C -->|"DELETE /sync/rejected"| R2["解除该路径的拒绝，允许再次上传"]
@@ -99,12 +99,12 @@ sequenceDiagram
     PC->>PC: 写入 .part 并校验 offset
     PC-->>PH: 返回已落盘字节数
     PH->>PC: POST /sync/commit 带整文件 hash
-    PC->>PC: fsync 后原子改名
-    PC->>PC: 复核整文件 hash
-    alt hash 一致
+    PC->>PC: 复核 .part 整文件 hash
+    alt hash 不一致
+        PC-->>PH: E_HASH_MISMATCH，删 .part，正式文件未动
+    else hash 一致
+        PC->>PC: fsync 后原子改名
         PC-->>PH: 200，置 synced
-    else hash 不一致
-        PC-->>PH: E_HASH_MISMATCH，保留旧文件
     end
 ```
 
@@ -145,7 +145,7 @@ sequenceDiagram
 | B 长连接注册 | 手机只当客户端，前台连 WS/SSE 到 PC，PC 反向推 | 手机不开端口；IP 变化无影响；能秒级到达 | 心跳、重连、Doze 断链、耗电；后台仍靠定时兜底 |
 | C 纯定时 | 只靠手机定时任务 | 最简单、最稳 | 变更要等一个周期 |
 
-- **第一版取 A + C**：定时同步是正确性来源，offer 只是「PC 想早点推」的加速；手机前台且同网段时能接到，接不到就等下一轮。
+- **第一版默认 C**：定时同步是正确性来源；A 作为可选加速，默认关闭，由用户在同步页手动开启，接不到就等下一轮。
 - B 只在确实需要秒级到达时再加，且只升级通知，不动数据面。
 - 手机是否长期监听端口是可逆选择：关掉监听不影响同步，只影响 offer 的到达率。
 
@@ -223,8 +223,8 @@ flowchart LR
 |---|---|
 | 下载 | 按 `Range` 读块；越界返回 416；并发限制 2 条连接 |
 | 上传 | 按 `offset` 写入 `.part`，返回实际落盘长度；`offset` 与现有长度不符返回 `E_OFFSET`；命中拒绝清单返回 409 + `E_REJECTED`，不落盘 |
-| 落盘 | `commit` 时 `fsync`，再原子改名 |
-| 校验 | 复核整文件 hash；不一致返回 `E_HASH_MISMATCH`，保留旧文件 |
+| 落盘 | hash 校验通过后 `fsync`，再原子改名 |
+| 校验 | 对 `.part` 复核整文件 hash；不一致返回 `E_HASH_MISMATCH`，正式文件一字未动 |
 
 - 上传中的 `.part` 7 天未完成清理。
 - `commit` 前不覆盖正式文件；冲突副本命名统一为 `原名.conflict-<设备>-<日期>`，与手机侧 `.conflict-设备-日期` 同一套规则。
@@ -239,7 +239,7 @@ flowchart LR
 | 拒绝清单 | 删的是手机上传的文件（`originDeviceId` 非 `null`）→ 同路径写一条拒绝记录，之后上传一律 409 + `E_REJECTED`，直到被解除 |
 | 解除 | 两个入口：手机在待确认里选「重新上传」→ `DELETE /sync/rejected?path=`；或用户在 Electron 端「资源管理」手动解除 |
 | 不写 | PC 不写手机的排除清单（`config/exclude.json` 只落手机推来的条目，PC 不自行新增）；也不替手机决定是否删 |
-| 保留 | 删除事件保留 30 天，供离线手机补拉；拒绝清单永久保留，随解除失效 |
+| 保留 | 删除事件保留 30 天，供离线手机补拉；拒绝清单未解除时永久拦截，`resolved_at` 非空后保留 30 天清理 |
 
 - 删除事件与「手机主动删本机」是两件事：后者只写 `source=phone` 排除，PC 文件保留。
 - 手机必须在算差异**之前**拉本接口（Android 侧阶段 0.5）：先在 0.5 处理删除事件再比对，否则 PC 已删的文件会被当成「手机缺失」重新拉回。
@@ -316,7 +316,7 @@ CREATE TABLE sync_meta (
 |---|---|
 | 磁盘不足 | 拒绝上传/生成，返回 `E_SPACE`，不写半成品 |
 | 分片生成失败 | 保留旧分片，返回失败；下次再试 |
-| 上传 offset 不符 | 返回 `E_OFFSET` + 实际长度，手机取较小值续传 |
+| 上传 offset 不符 | 返回 `E_OFFSET` + 实际长度，手机以 PC 返回的实际长度为准续传（见 2.2） |
 | 上传命中拒绝清单 | 409 + `E_REJECTED`，不落盘；手机转成待确认，等用户选重传或保留 |
 | 整文件 hash 不符 | 返回 `E_HASH_MISMATCH`，保留旧文件，手机重传一次 |
 | 请求未带 token 或 token 伪造 | 401 + `E_TOKEN_EXPIRED`，不返回清单与文件内容 |

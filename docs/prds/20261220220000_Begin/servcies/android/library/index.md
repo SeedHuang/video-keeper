@@ -16,7 +16,7 @@
 | 存储管理：按作品 / 按文件、占用汇总 | 不删文件、不写排除清单 |
 
 - **单写多读**：IP、物料、标签只由同步导入器写；页面、搜索、存储管理都只读。
-- **可播口径唯一**：物料存在且 `sync_state = 'synced'`；页面与服务不得各自解释。
+- **可播口径唯一**：物料记录存在、文件存在且 `sync_state = 'synced'`；页面与服务不得各自解释。
 - 内存不缓存全量列表：分页与计数都走 SQL，避免首页把整库读进内存。
 
 ## 二、对外接口
@@ -35,7 +35,7 @@
 | `listStorage(view, filter, page)` | `PageResult<StorageRowVM>` | 同步中心 · 存储管理 |
 | `getStorageSummary()` | `StorageSummaryVM` | 同步中心 |
 | `getMaterials(ipId)` | 物料列表（视频 / 音轨 / 字幕 / 歌词） | 播放器、详情页、同步服务 |
-| `importFragment(fragment)` | 导入结果 | **同步服务**（唯一写入口） |
+| `importFragment(fragment)` | `Accepted(fragmentVersion)` 或 `Rejected(reason, code)`；`Rejected` 时不写基线 | **同步服务**（唯一写入口） |
 
 - 所有接口都返回[页面契约](../../../types/android/pages.md)里的结构，不另造 DTO。
 - `browse` 的 `scope` 用 `MediaCategory`：`tvseries` 按**季**出条、`music` 按曲、`album` 按专辑。
@@ -262,7 +262,7 @@ erDiagram
 | 场景 | 处理 |
 |---|---|
 | 分片格式不合法 | 整片拒绝，保留旧库，返回失败给同步服务；不写入半片数据 |
-| 物料文件缺失 | `material.sync_state` 由同步服务置 `missing`；查询侧过滤，不删记录 |
+| 物料文件缺失 | 同步服务的阶段 1.5（本地巡检）对本地已 `synced` 物料做 `stat` 巡检，缺失则置 `missing`；查询侧过滤，不删记录 |
 | FTS 与主表不一致 | 启动时校验行数，不一致则重建该类型片段 |
 | 分页 offset 越界 | 返回空页与 `hasMore=false`，不报错 |
 | 无效 scope | 按 `all` 处理，不报错 |

@@ -29,7 +29,7 @@ PC（Electron）端的类型落点。分三层，越往下越具体：
  * 不是独立物料（外挂音轨才单独成 material）。
  */
 interface LibraryMaterialVM {
-  /** mat_ 前缀的物料 id */
+  /** 物料 id，沿用 file.md 的 FileBase.id（UUID） */
   id: string;
   /** 物料类型 */
   kind: "video" | "audio" | "subtitle" | "lyric";
@@ -74,7 +74,7 @@ interface AudioTrackVM {
 /**
  * IP 详情
  *
- * 资源库详情页头图区复用 [Android 页面契约](../android/pages.md) 的 `MediaHeroVM`；
+ * 资源库详情页头图区复用 [跨端视图基元](../ui.md) 的 `MediaHeroVM`；
  * 这里只补「文件视角」独有的字段，不重复标题、封面、徽标。
  */
 interface LibraryIpDetailVM {
@@ -558,4 +558,4 @@ types/
 | [../../servcies/pc/index.md](../../servcies/pc/index.md) | 五个服务与依赖方向 |
 | [../../servcies/pc/library/index.md](../../servcies/pc/library/index.md) | 资源库服务的表与接口 |
 | [../../servcies/pc/crawler/index.md](../../servcies/pc/crawler/index.md) | 抓取任务、字幕任务的表与接口 |
-| [../android/pages.md](../android/pages.md) | Android 页面契约（PC 详情复用其中的 `MediaHeroVM`） |
+| [../ui.md](../ui.md) | 跨端视图基元（PC 详情复用其中的 `MediaHeroVM`） |

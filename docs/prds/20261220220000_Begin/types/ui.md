@@ -174,7 +174,7 @@ type SettingControl =
 /**
  * 设置项
  *
- * 可改项、固定项、每设备项共用一行结构；`key` 只在可改项上有值。
+ * 可改项、固定项、每设备项共用一行结构；`overridden` 只在可改项上可能为真。
  */
 interface SettingItemVM {
   /** 稳定 id，同时是配置键 */
@@ -370,7 +370,7 @@ type FeedbackRequest =
 |---|---|
 | 先判归属 | 新结构先问「两端是否同语义」；同语义进本文件，否则进平台文件 |
 | 不重复声明 | 平台文件只列「用到哪些基元」，不再抄一遍字段 |
-| 不含业务字段 | 本文件不出现 `ipId`、`sync_state`、`dataVersion` 这类归属明确的值 |
+| 不含业务字段 | 本文件不出现 `ipId`、`sync_state`、`dataVersion` 这类归属明确的值（例外：`MediaHeroVM.ipId` 是路由参数） |
 | 升级路径 | 平台结构被第二端复用时，上移到本文件，原处改为引用 |
 | 命名 | 基元不带平台前缀；平台专属才带 `Android` / `Pc` 语义 |
 | 不用平台词 | 不写 dp、snackbar、sheet 这类实现词；只描述语义与顺序 |

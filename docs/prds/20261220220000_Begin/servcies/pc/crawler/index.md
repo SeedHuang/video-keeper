@@ -200,7 +200,7 @@ CREATE TABLE subtitle_result (
   title           TEXT,
   score           REAL,
   state           TEXT NOT NULL,           -- candidate | downloaded | bound | rejected
-  local_path      TEXT,                    -- 相对 resource/subtitles
+  local_path      TEXT,                    -- 相对 resource/media/subtitles
   source_url      TEXT,
   created_at      INTEGER NOT NULL
 );
@@ -322,7 +322,7 @@ flowchart LR
     G -->|否| Y["no_match，不自动重试"]
     G -->|是| H["/v1/sub/detail"]
     H --> I["下载 → 解出 srt / ass"]
-    I --> J["落 resource/subtitles"]
+    I --> J["落 resource/media/subtitles"]
     J --> K["写 material + material_binding"]
 ```
 
@@ -341,7 +341,7 @@ flowchart LR
 |---|---|
 | 打分 | 片名 + 年份命中 40、文件名（release 组 / 分辨率）命中 30、hash 精确 50 |
 | 阈值 | ≥ 60 自动绑定；40–59 进待确认；< 40 丢弃 |
-| 落盘 | `resource/subtitles/<ipId>/<lang>.<ext>`，压缩包只取与视频同名的字幕 |
+| 落盘 | `resource/media/subtitles/<ipId>/<lang>.<ext>`，压缩包只取与视频同名的字幕 |
 | 多语言 | 每个语言留一份，不合并成双语文件 |
 | 写库 | `material`（字幕、`lang` 有值、`duration_ms` 空）+ `material_binding`（`role=subtitle`） |
 | 覆盖 | 已有同语种字幕不覆盖，除非用户在待确认里选替换 |
@@ -367,7 +367,7 @@ flowchart LR
 - **状态展示**：任务列表、进度、失败原因、待确认结果由主进程推送；托盘图标显示运行中/暂停。
 - **退出**：`before-quit` 拦截一次，异步弹窗；用 `isQuitting` 防止重复触发。
 - **设置**：「关闭窗口时」= 收起到托盘 / 直接退出；默认收起。
-- **更新**：sidecar 与 Electron 分开打包与升级；协议版本不兼容时拒绝启动并提示更新。
+- **更新**：sidecar 与 Electron 同版本号、随安装包一起替换；协议版本不兼容时拒绝启动并提示更新。
 
 ## 八、结果合并
 

@@ -172,7 +172,7 @@ export type ListLayout = "vertical" | "wrap";
 /**
  * 列表栅格配置
  *
- * 列数可配置：1 / 2 / 3 / 6 列按需选；`auto` 表示按容器宽度与项宽自动算列。
+ * 列数可配置：1 / 2 / 3 / 4 / 6 列按需选；`auto` 表示按容器宽度与项宽自动算列。
  */
 export interface ListGridConfig {
   /** 平铺方式 */
@@ -314,8 +314,8 @@ export interface SyncCard {
   pauseReason?: SyncPauseReason;
   /** 失败文件数（failed 时显示） */
   failedFiles?: number;
-  /** 结束时间，ISO 字符串（已完成/失败时用于「X 分钟前完成」） */
-  finishedAt?: string;
+  /** 结束时间，UTC 毫秒（已完成/失败时用于「X 分钟前完成」） */
+  finishedAt?: number;
   /** 本次新增文件数（已完成时显示） */
   addedFiles?: number;
   /** 本次更新文件数（已完成时显示） */
@@ -338,7 +338,7 @@ export interface SyncCard {
 ## 约束
 
 - **卡片不落表**：`CardBase` 的字段全部由 IP 与物料派生，不新增存储字段。
-- **标签来源是物料**：HDR / 杜比 / 分辨率取自视频物料；杜比 / 码率取自音频物料；同一 IP 有多个物料时取当前主物料。
+- **标签来源是物料**：HDR / 杜比 / 分辨率取自视频物料；杜比 / 码率取自音频物料；同一 IP 有多个物料时取 `material_binding.role = primary` 的那条。
 - **标题与时长不由卡片改写**：截断、省略、格式化（如 `01:32:10`）都在渲染层做，卡片只给原始值。
 - **进度层是插槽**：`progress` 缺省即普通卡片；播放记录传入后成为记录卡。
 - **同步卡独立**：不与 `AnyCard` 混用，避免误加封面或标签。

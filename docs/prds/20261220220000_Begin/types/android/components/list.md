@@ -8,14 +8,9 @@
 
 ```typescript
 /**
- * 列表首屏形态
- *
- * - `skeleton`：首次加载，按卡片实际尺寸画灰块，不显示 spinner
- * - `ready`：有数据
- * - `empty`：请求成功但没有数据，展示 EmptyVM
- * - `error`：首屏失败，保留空列表 + 重试
+ * 首屏形态不设独立类型：骨架占位由列表实现绘制（不先渲染空态），
+ * `empty` / `error` 复用 `EmptyVM` / `ErrorVM`。
  */
-type ListPhase = "skeleton" | "ready" | "empty" | "error";
 
 /**
  * 列表底部状态
@@ -49,26 +44,14 @@ interface ListSelectionVM {
 }
 
 /**
- * 列表容器状态
- *
- * 与 `ListBlock<T>`（数据）组合使用，不替代它：
- * `ListBlock` 管查询与分页结果，本类型管骨架、空态、底部与选中。
+ * 底部与选中用 `ListFooterVM` / `ListSelectionVM`，由列表组件直接持有，不进页面契约。
  */
-interface ListChromeVM {
-  phase: ListPhase;
-  footer: ListFooterVM;
-  selection?: ListSelectionVM;
-  /** `phase = empty` 时展示 */
-  empty?: EmptyVM;
-  /** `phase = error` 时展示 */
-  error?: ErrorVM;
-}
 ```
 
 ## 使用约定
 
-- **首屏不闪空态**：第一页返回前保持 `skeleton`，不先渲染「没有内容」。
-- **加载更多不阻塞**：`footer.state = loading` 时已有内容照常滚动，不盖整页 loading。
+- **首屏不闪空态**：第一页返回前显示骨架占位，不先渲染「没有内容」。
+- **加载更多不阻塞**：`ListFooterVM.state = loading` 时已有内容照常滚动，不盖整页 loading。
 - **到底与空态不同**：`end` 是「有数据且到底」，`empty` 是「一条都没有」，两者文案不同。
 - **去重按稳定 id**：追加下一页时按节点 id 去重，保持服务端顺序，不在客户端重排。
 - **选中不写进节点**：节点只接收 `selected` 布尔值，选中集合由列表持有。

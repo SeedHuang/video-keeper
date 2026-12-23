@@ -78,7 +78,7 @@ interface PcOverviewPageData {
   };
   /** 最近入库：按更新时间倒序，最多 10 条 */
   recent: ListBlock<StorageRowVM>;
-  /** 后台任务摘要；无任务时缺省 */
+  /** 后台任务摘要；缺省等价于全部为 0（含 pendingResults） */
   tasks?: {
     running?: CrawlJobVM;
     queuedCount: number;
@@ -92,7 +92,7 @@ interface PcOverviewPageData {
   devices: BoundDeviceVM[];
   /** 磁盘占用 */
   storage: StorageSummaryVM;
-  /** 快捷动作：添加文件、开始抓取、同步到手机、打开资源目录 */
+  /** 快捷动作：添加文件、开始抓取、打开资源目录、导出诊断 */
   quickActions: ActionVM[];
   /** 首次使用且目录为空时的引导 */
   empty?: EmptyVM;
@@ -159,7 +159,7 @@ interface PcCrawlerPageData {
   };
   /** 待确认结果 */
   results?: {
-    /** 全部 / 已匹配 / 未匹配 / 已确认 */
+    /** 全部 / 待确认 / 已匹配 / 已确认 / 已忽略 */
     chips: FilterChipVM[];
     list: ListBlock<CrawlResultVM>;
     /** 批量确认 / 批量忽略 */
@@ -203,6 +203,8 @@ interface PcSyncPageData {
   pairing?: PairingVM;
   /** 拒收记录：删过手机上传的文件后生成 */
   rejected: ListBlock<RejectedPathVM>;
+  /** offer 记录，只在排查抽屉展示 */
+  offerLog?: PcOfferLogVM;
   /** 请求失败、校验失败等，最多 5 条 */
   failures?: FailureVM[];
   /** 防火墙未放行时的提示与动作 */
@@ -229,7 +231,7 @@ interface PcSyncPageData {
 /**
  * 设置页
  *
- * 分组顺序：资源目录 / 网络与端口 / 同步策略 / 抓取与字幕 / 账号与安全 / 关于。
+ * 分组顺序：资源目录 / 网络与端口 / 同步策略 / 抓取与字幕 / 通知 / 账号与安全 / 关于。
  */
 interface PcSettingsPageData {
   groups: SectionVM<SettingItemVM>[];
@@ -267,7 +269,7 @@ interface PcSettingsPageData {
 /**
  * 首次运行引导
  *
- * 四步线性，不做跳过：选目录 → 建管理员 → 配手机 → 完成。
+ * 四步线性，不做跳过：选目录 → 建本机账号 → 配手机 → 完成。
  */
 interface OnboardingPageData {
   step: "chooseRoot" | "createAccount" | "pairPhone" | "done";
@@ -293,12 +295,12 @@ interface PcLoginPageData {
   /** 扫码登录二维码 */
   qr?: PairingVM;
   error?: ErrorVM;
-  /** 被顶下线 / 会话过期的提示条 */
+  /** 会话失效的提示条 */
   notice?: string;
 }
 ```
 
-- 首次运行没有「跳过」：没有管理员账号，手机就无法登录；没有 resource 目录，同步没有内容可发。
+- 首次运行没有「跳过」：没有本机账号，手机就无法登录；没有 resource 目录，同步没有内容可发。
 - 登录页只出现 PC 能用的方式：密码、扫码；生物识别是手机能力，不在 PC 出现。
 
 ## 七、复用关系
@@ -323,13 +325,13 @@ interface PcLoginPageData {
 | [components/panel.md](components/panel.md) | 面板、统计卡、工具条、抽屉 |
 | [components/feedback.md](components/feedback.md) | 提示、对话框、长任务进度 |
 | [../ui.md](../ui.md) | 跨端基元：分页、动作、分组、空错态、设置项、存储行、设备行、头图区 |
-| [../android/pages.md](../android/pages.md) | 暂借 `MediaHeroVM` |
+| [../ui.md](../ui.md) | `MediaHeroVM`（跨端视图基元） |
 | [../../servcies/pc/index.md](../../servcies/pc/index.md) | 五个服务与依赖方向 |
 | [../../servcies/pc/library/index.md](../../servcies/pc/library/index.md) | 资源列表、详情、存储汇总的查询来源 |
 | [../../servcies/pc/crawler/index.md](../../servcies/pc/crawler/index.md) | 任务、结果、字幕与配额 |
 | [../../servcies/pc/sync/index.md](../../servcies/pc/sync/index.md) | 监听状态、设备、拒收记录 |
 | [资源管理页规格](../../ui/pc/pages/library/index.md) | 本契约的第一个落地页面，含可交互预览 |
-| [抓取与待确认页规格](../../ui/pc/pages/crawler/index.md) | 任务 / 待确认 / 字幕三个 Tab 的落地页面 |
+| [抓取与待确认页规格](../../ui/pc/pages/crawler/index.md) | 任务 / 待确认 / 字幕 / 配方库四个 Tab 的落地页面 |
 | [同步与设备页规格](../../ui/pc/pages/sync/index.md) | 监听、绑定手机、配对卡、拒收记录 |
 | [设置页规格](../../ui/pc/pages/settings/index.md) | 资源目录、端口、同步基线、字幕 token、账号安全 |
 | [概览页规格](../../ui/pc/pages/overview/index.md) | 统计、最近入库、任务摘要、同步与存储 |
