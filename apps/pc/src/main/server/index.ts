@@ -1,4 +1,5 @@
 import Fastify from 'fastify'
+import type { FastifyInstance } from 'fastify'
 import type { Logger } from '../logging/logger.ts'
 import { registerHealth } from './health.ts'
 
@@ -6,6 +7,7 @@ export interface StartOpts {
   port: number
   retries: number
   logger?: Pick<Logger, 'info' | 'error'>
+  register?: (app: FastifyInstance) => void
 }
 
 export interface RunningServer {
@@ -18,6 +20,7 @@ export async function startServer(opts: StartOpts): Promise<RunningServer> {
   for (;;) {
     const app = Fastify({ logger: false })
     registerHealth(app)
+    opts.register?.(app)
     try {
       await app.listen({ host: '127.0.0.1', port: opts.port })
       const addr = app.server.address()
