@@ -16,3 +16,22 @@ data class PlayableRow(
     @ColumnInfo(name = "path") val path: String,
     @ColumnInfo(name = "sync_state") val syncState: String,
 )
+
+/** 子项行：带 `ord`，聚合页与选集按它升序 */
+data class ChildRow(
+    val id: String,
+    val title: String,
+    val poster: String?,
+    val kind: String,
+    val num: Int?,
+    val ord: Int,
+)
+
+/** 详情页物料行：只取已同步的 */
+data class MaterialRow(
+    val id: String,
+    val kind: String,
+    val path: String,
+    val lang: String?,
+    val name: String,
+)

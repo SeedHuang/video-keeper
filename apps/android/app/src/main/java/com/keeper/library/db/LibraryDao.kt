@@ -83,6 +83,60 @@ interface LibraryDao {
     )
     suspend fun countBrowse(scopeKind: String?, scopeType: String?, collectionType: String?): Int
 
+    /** 聚合页 / 选集：按 `ord` 升序取子项 */
+    @Query(
+        """
+        SELECT n.id AS id, n.zh_name AS title, n.poster AS poster, n.kind AS kind, n.num AS num, e.ord AS ord
+        FROM ip_edge e JOIN ip_node n ON n.id = e.child_id
+        WHERE e.parent_id = :parentId AND e.relation = :relation
+        ORDER BY e.ord ASC
+        """,
+    )
+    suspend fun childRows(parentId: String, relation: String): List<ChildRow>
+
+    /** 详情页只给已同步物料（可播三条的第二层过滤，文件存在性仍由探针判） */
+    @Query(
+        """
+        SELECT m.id AS id, m.kind AS kind, m.path AS path, m.lang AS lang, m.name AS name
+        FROM material_binding b JOIN material m ON m.id = b.material_id
+        WHERE b.ip_id = :ipId AND m.sync_state = 'synced'
+        ORDER BY b.ord ASC
+        """,
+    )
+    suspend fun syncedMaterials(ipId: String): List<MaterialRow>
+
+    /** 集所属的季（无季剧返回 null，由虚拟第 1 季承接） */
+    @Query("SELECT parent_id FROM ip_edge WHERE child_id = :childId AND relation = 'season_episode' LIMIT 1")
+    suspend fun seasonOfEpisode(childId: String): String?
+
+    /** 没有季节点的剧（虚拟第 1 季候选）：剧下至少有一集可播 */
+    @Query(
+        """
+        SELECT n.id AS id, n.zh_name AS title, n.poster AS poster, n.kind AS kind, n.num AS num
+        FROM ip_node n
+        WHERE n.kind = 'tvseries'
+          AND NOT EXISTS (SELECT 1 FROM ip_edge e WHERE e.parent_id = n.id AND e.relation = 'series_season')
+          AND EXISTS (
+            SELECT 1 FROM ip_edge e2
+            JOIN material_binding b ON b.ip_id = e2.child_id
+            JOIN material m ON m.id = b.material_id
+            WHERE e2.parent_id = n.id AND e2.relation = 'season_episode' AND m.sync_state = 'synced'
+          )
+        ORDER BY n.created_at DESC
+        """,
+    )
+    suspend fun virtualSeasonCandidates(): List<BrowseRow>
+
+    /** 演员 / 角色行：`cast_pair` 回表 `ip_node` */
+    @Query(
+        """
+        SELECT n.id AS id, n.zh_name AS title, n.poster AS poster, n.kind AS kind, n.num AS num
+        FROM cast_pair c JOIN ip_node n ON n.id = c.actor_id
+        WHERE c.ip_id = :ipId
+        """,
+    )
+    suspend fun creditsRows(ipId: String): List<BrowseRow>
+
     @Query("SELECT value FROM library_meta WHERE key = :key")
     suspend fun getMeta(key: String): String?
 

@@ -30,3 +30,28 @@ sealed interface PlayableDecision {
     data object FileMissing : PlayableDecision
     data object NoMaterial : PlayableDecision
 }
+
+data class TabVM(val key: String, val label: String)
+
+data class SectionVM(val kind: String, val title: String, val rows: List<CardVM>)
+
+data class MaterialVM(val id: String, val kind: String, val path: String, val lang: String?, val name: String)
+
+/** 详情页：剧集两条 Tab（选集默认 / 本集信息），电影与短视频 tabs 为空 */
+data class DetailPageData(
+    val id: String,
+    val hero: CardVM,
+    val tabs: List<TabVM>,
+    val activeTab: String?,
+    val list: List<CardVM>,
+    val sections: List<SectionVM>,
+    val materials: List<MaterialVM>,
+)
+
+/** 聚合页：`empty = true` 表示无子项整页提示；无效 id 一律返回 null，不返回半成品 */
+data class AlbumPageData(
+    val id: String,
+    val hero: CardVM,
+    val items: List<CardVM>,
+    val empty: Boolean,
+)

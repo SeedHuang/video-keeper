@@ -1,6 +1,7 @@
 package com.keeper.library
 
 import com.keeper.library.db.BrowseRow
+import com.keeper.library.db.ChildRow
 import com.keeper.library.db.KeeperLibraryDatabase
 
 /**
@@ -52,17 +53,83 @@ class LibraryService(
         val filter = scopeFilter(scope)
         val limit = if (page.limit <= 0) PageQuery.DEFAULT_PAGE_LIMIT else page.limit
         val offset = if (page.offset < 0) 0 else page.offset
-        val total = dao.countBrowse(filter.kind, filter.type, filter.collection)
+        val virtualSeasons = if (normalizeScope(scope) == "tvseries" && offset == 0) {
+            dao.virtualSeasonCandidates().map { it.toVirtualSeasonCard() }
+        } else {
+            emptyList()
+        }
+        val total = dao.countBrowse(filter.kind, filter.type, filter.collection) +
+            if (normalizeScope(scope) == "tvseries" && offset == 0) virtualSeasons.size else 0
         if (offset >= total) return PageResult(emptyList(), total, false)
-        val items = query(filter, if (sort == "name") "name" else "recent", limit, offset).map { it.toCard() }
+        val real = query(filter, if (sort == "name") "name" else "recent", limit - virtualSeasons.size, offset)
+        val items = real.map { it.toCard() } + virtualSeasons
         return PageResult(items, total, offset + items.size < total)
     }
+
+    suspend fun getDetail(ipId: String): DetailPageData? {
+        val node = dao.getIp(ipId) ?: return null
+        val isEpisode = node.contentType == "episode"
+        val tabs = if (isEpisode) {
+            listOf(TabVM("episodes", "选集"), TabVM("info", "本集信息"))
+        } else {
+            emptyList()
+        }
+        val episodes = if (isEpisode) {
+            val seasonId = dao.seasonOfEpisode(ipId)
+            val rows = if (seasonId != null) {
+                dao.childRows(seasonId, "season_episode")
+            } else {
+                dao.childRows(ipId, "season_episode")
+            }
+            rows.map { it.toCard() }
+        } else {
+            emptyList()
+        }
+        val credits = dao.creditsRows(ipId).map { it.toCard() }
+        return DetailPageData(
+            id = node.id,
+            hero = CardVM(node.id, node.zhName, node.poster, node.kind),
+            tabs = tabs,
+            activeTab = if (isEpisode) "episodes" else null,
+            list = episodes,
+            sections = listOf(SectionVM("credits", "演职人员", credits)),
+            materials = playableMaterials(ipId),
+        )
+    }
+
+    suspend fun getAlbumGroup(nodeId: String): AlbumPageData? {
+        if (nodeId.isBlank()) return null
+        val node = dao.getIp(nodeId) ?: return null
+        val children = dao.childRows(nodeId, "season_episode").ifEmpty { dao.childRows(nodeId, "album_item") }
+        val items = children.map { it.toCard() }
+        return AlbumPageData(
+            id = node.id,
+            hero = CardVM(node.id, node.zhName, node.poster, node.kind),
+            items = items,
+            empty = items.isEmpty(),
+        )
+    }
+
+    suspend fun getMaterials(ipId: String): List<MaterialVM> = playableMaterials(ipId)
+
+    private suspend fun playableMaterials(ipId: String): List<MaterialVM> =
+        dao.syncedMaterials(ipId)
+            .filter { files(it.path) }
+            .map { MaterialVM(id = it.id, kind = it.kind, path = it.path, lang = it.lang, name = it.name) }
 
     private suspend fun query(filter: ScopeFilter, sort: String, limit: Int, offset: Int): List<BrowseRow> =
         dao.browseRows(filter.kind, filter.type, filter.collection, sort, limit, offset)
 
     private fun BrowseRow.toCard(): CardVM {
         val title = if (kind == "season" && num != null) "$title 第 $num 季" else title
+        return CardVM(id = id, title = title, poster = poster, kind = kind)
+    }
+
+    private fun BrowseRow.toVirtualSeasonCard(): CardVM =
+        CardVM(id = "virtual-season:$id", title = "$title 第 1 季", poster = poster, kind = kind)
+
+    private fun ChildRow.toCard(): CardVM {
+        val title = if (kind == "episode" && num != null && num > 0) "第 $num 集" else title
         return CardVM(id = id, title = title, poster = poster, kind = kind)
     }
 
