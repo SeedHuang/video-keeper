@@ -7,6 +7,9 @@
   "devDependencies": {
     "@keeper/tsconfig": "workspace:*"
   },
+  "dependencies": {
+    "fastify": "5.6.1"
+  },
   "scripts": {
     "dev": "electron .",
     "typecheck": "tsc -p tsconfig.json",

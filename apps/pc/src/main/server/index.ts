@@ -1,0 +1,37 @@
+import Fastify from 'fastify'
+import type { Logger } from '../logging/logger.ts'
+import { registerHealth } from './health.ts'
+
+export interface StartOpts {
+  port: number
+  retries: number
+  logger?: Pick<Logger, 'info' | 'error'>
+}
+
+export interface RunningServer {
+  port: number
+  close(): Promise<void>
+}
+
+export async function startServer(opts: StartOpts): Promise<RunningServer> {
+  let attempt = 0
+  for (;;) {
+    const app = Fastify({ logger: false })
+    registerHealth(app)
+    try {
+      await app.listen({ host: '127.0.0.1', port: opts.port })
+      const addr = app.server.address()
+      const port = typeof addr === 'object' && addr !== null ? addr.port : opts.port
+      return { port, close: () => app.close() }
+    } catch (err) {
+      attempt += 1
+      const code = (err as NodeJS.ErrnoException).code
+      opts.logger?.error('启动失败', { attempt, code })
+      await app.close().catch(() => {})
+      if (code !== 'EADDRINUSE') throw err
+      if (attempt > opts.retries) {
+        throw new Error(`端口 ${opts.port} EADDRINUSE，重试 ${opts.retries} 次后失败`)
+      }
+    }
+  }
+}
