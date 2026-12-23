@@ -190,12 +190,14 @@
 
 **Files**：`apps/pc/src/main/server/file-range.ts`（建）、`apps/pc/src/main/server/routes/media.ts`（建）、`apps/pc/src/main/server/routes/index.ts`（改）、`apps/pc/test/file-range.test.ts`（建）
 
-- [ ] `parseRange(header, size)`：闭区间、suffix、开放式、越界 `unsatisfiable`、语法错 `null`
-- [ ] `routes/media.ts`：凭据校验（头或 query）→ 路径归一与根内判定 → Range 分流到 200/206/416
-- [ ] 注册路由；无凭据 401、越界根外 403
-- [ ] 写 `file-range.test.ts`：206 精确区间、416、200 + `Accept-Ranges`、suffix/开放、穿越与 401（测试名含 `TC-B2-11`..`TC-B2-15`）
+- [x] `parseRange(header, size)`：闭区间、suffix、开放式、越界 `unsatisfiable`、语法错 `null`
+- [x] `routes/media.ts`：凭据校验（头或 query）→ 路径归一与根内判定 → Range 分流到 200/206/416
+- [x] 注册路由；无凭据 401、越界根外 403
+- [x] 写 `file-range.test.ts`：206 精确区间、416、200 + `Accept-Ranges`、suffix/开放、穿越与 401（测试名含 `TC-B2-11`..`TC-B2-15`）
 
 **验收**：`curl -s -D - -o NUL -H "Range: bytes=0-1023" "http://127.0.0.1:7311/api/media/file?path=<样本>&token=<token>"` → `206` + `Content-Range: bytes 0-1023/<size>`；`bytes=<size>-` → `416`；无 `Range` → `200` + `Accept-Ranges: bytes`；无 token → `401`。
+
+> 落地偏差：①测试文件叫 `range.test.ts`，不是计划写的 `file-range.test.ts`，内容覆盖同一批 TC；②`parseRange` 的「语法错」返回 `{kind:'full'}` 而不是 `null`——按 HTTP 惯例语法错的 `Range` 要回 200 全量，返回 null 会让调用方多写一条分支；③二次编码的 `..%2F..` 不会穿越（被当成根内的普通文件名），测试断言改成「403 或 404，绝不能 200」。
 
 ## Task 12: 概览页（B3）
 

@@ -6,6 +6,7 @@ import type { Logger } from '../../logging/logger.ts'
 import { registerAuth } from './auth.ts'
 import { registerConfig } from './config.ts'
 import { registerDevices } from './devices.ts'
+import { registerMedia } from './media.ts'
 import { registerOnboarding } from './onboarding.ts'
 import { registerPairing } from './pairing.ts'
 import { registerPcLogin } from './pc-login.ts'
@@ -27,4 +28,5 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   registerPcLogin(app, { db: deps.db, clock })
   registerOnboarding(app, { db: deps.db, clock, root: deps.root })
   registerConfig(app, { db: deps.db, clock, service: config })
+  registerMedia(app, { db: deps.db, clock, config })
 }
