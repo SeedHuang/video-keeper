@@ -200,7 +200,7 @@ flowchart LR
 | 上传命中拒绝清单 | 409 + `E_REJECTED`，不落盘；手机转成待确认，等用户选重传或保留 |
 | 整文件 hash 不符 | 返回 `E_HASH_MISMATCH`，保留旧文件，手机重传一次 |
 | 请求未带 token 或 token 伪造 | 401 + `E_TOKEN_EXPIRED`，不返回清单与文件内容 |
-| 准入预检不通过 | 原样透传用户服务错误码：`E_NOT_LOGGED_IN` / `E_NOT_BOUND` / `E_ACCOUNT_MISMATCH` / `E_NOT_SAME_NETWORK` / `E_VERSION_MISMATCH`；本服务不另造码、不进入 offer 判断 |
+| 准入预检不通过 | 原样透传用户服务错误码：`E_NOT_BOUND` / `E_ACCOUNT_MISMATCH` / `E_NOT_SAME_NETWORK` / `E_VERSION_MISMATCH`；`E_NOT_LOGGED_IN` 属手机本机状态，PC 侧不产生；本服务不另造码、不进入 offer 判断 |
 | 手机会话失效 | 返回 `E_TOKEN_EXPIRED`；手机重新登录 |
 | 手机拒收 offer | 按 `E_BUSY` / `E_DEFERRED` 退避重试（1/2/5/15 分钟），5 次后停，不反复打扰 |
 | 端口被占用 | 换端口并在 mDNS/广播里更新，旧端口拒绝连接 |

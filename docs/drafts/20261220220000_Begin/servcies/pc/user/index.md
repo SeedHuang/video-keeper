@@ -27,6 +27,24 @@ PC 端是**账号主**：注册、密码、会话、二维码、设备授权都�
 | 找回 | 只能在一台已登录且已通过密码验证的 PC 上重置；无邮箱 / 短信找回 |
 | 删号 | confirm 危险；删账号与绑定，手机侧本地文件不动 |
 
+### 2.1 注册与首次登录流程
+
+手机没有注册入口，首个账号只能在 PC 建；建完由手机扫码 + 密码完成首次登录：
+
+```mermaid
+flowchart TD
+    A["启动"] --> B{"本地已有账号"}
+    B -->|无| C["注册：用户名 + 密码 + 确认（唯一 admin）"]
+    C --> C1["scrypt / PBKDF2 + 随机盐入库"]
+    C1 --> D["生成「添加手机」二维码：2 分钟、一次性、2 位核对码"]
+    D --> E["手机扫码 → POST /auth/grant 换许可：15 分钟、绑 deviceId"]
+    E --> F["手机 POST /auth/login：用户名 + 密码 + 许可"]
+    F --> G{"密码 / 许可校验"}
+    G -->|否| G1["E_BAD_CREDENTIAL / E_LOCKED / E_GRANT_EXPIRED / E_GRANT_USED"]
+    G -->|是| H["签发手机会话 token，30 天滑动"]
+    B -->|有| I["登录页：密码登录 / 扫码登录"]
+```
+
 ## 三、会话
 
 | 项 | 约定 |
@@ -44,18 +62,21 @@ PC 端是**账号主**：注册、密码、会话、二维码、设备授权都�
 |---|---|---|---|
 | 添加手机 | 让手机获得首次登录许可 | `accountId` 前缀 + `nonce` + 2 位核对码 | 2 分钟、一次性 |
 | 扫码登录 | 让已登录手机授权本 PC 登录 | 账号名 + `nonce` + PC 名称 + 2 位核对码 | 2 分钟、一次性 |
+| 配对码 | 手机不扫码时手动绑定 | 6 位数字，PC 屏幕展示 | 5 分钟、一次性，连续输错 5 次作废 |
 
 - 二维码只证明「这台 PC 允许尝试」，**不携带密码、不携带 token**。
 - 核对码同时显示在 PC 屏幕，手机确认页需一致，防二维码被拍照转发。
 - 一个二维码只能被消费一次；过期不自动刷新，需用户点「重新生成」。
+- 「添加手机」二维码一张两用：手机未登录时走首次登录，已登录时走新增绑定，PC 不区分。
+- 扫码登录受手机侧开关约束：配置里「授权 PC 登录」默认关闭，关着时手机不会回调，PC 只能等二维码过期。
 
 ## 五、设备授权（绑定）
 
 | 项 | 约定 |
 |---|---|
-| 绑定前置 | 手机已登录同一账号、配对码有效、手机未被其它账号占用 |
+| 绑定前置 | 手机已登录同一账号、配对码有效（5 分钟）或「添加手机」二维码未用、手机未被其它账号占用 |
 | 绑定上限 | 一台手机最多 5 台电脑 |
-| 绑定记录 | 电脑存手机 `deviceId` + 名称 + 最后在线；手机存电脑清单 |
+| 绑定记录 | 电脑存手机 `deviceId` + 名称 + 公钥 + 最后在线；手机存电脑清单 |
 | 解绑 | 双端生效；手机侧保留本地文件与记录 |
 | 暂停 | 逐台暂停同步，绑定保留 |
 | 失联 | 手机长期离线只标「失联」，不自动解绑 |
@@ -70,6 +91,21 @@ PC 端是**账号主**：注册、密码、会话、二维码、设备授权都�
 4. 手机确认的 2 位核对码一致；
 5. 签发 PC 会话（与密码登录同权限，高危操作仍需密码）。
 
+### 6.1 扫码登录校验流程
+
+```mermaid
+flowchart TD
+    A["手机确认授权 → POST /pc-login/authorize"] --> B{"nonce 未用过且在 2 分钟内"}
+    B -->|否| X1["拒绝 E_QR_EXPIRED / E_GRANT_USED"]
+    B -->|是| C{"二维码 accountId 与当前账号一致"}
+    C -->|否| X2["拒绝 E_ACCOUNT_MISMATCH，记一次失败"]
+    C -->|是| D{"手机会话有效且已绑定本机"}
+    D -->|否| X3["拒绝 E_TOKEN_EXPIRED / E_NOT_BOUND"]
+    D -->|是| E{"2 位核对码一致"}
+    E -->|否| X4["拒绝，记一次失败，防拍照转发"]
+    E -->|是| F["签发 PC 会话，与密码登录同权限"]
+```
+
 ## 七、对外契约（给手机端）
 
 | 接口 | 方向 | 说明 |
@@ -79,10 +115,13 @@ PC 端是**账号主**：注册、密码、会话、二维码、设备授权都�
 | `POST /auth/refresh` | 手机 → PC | 续期；失效返回 `E_TOKEN_EXPIRED` |
 | `POST /devices/bind` | 手机 → PC | 配对码 + `deviceId` + 公钥 → 绑定 |
 | `POST /devices/unbind` | 双向 | 解绑 |
-| `GET /devices` | PC 本地 | 已绑定手机清单 |
+| `GET /devices` | PC UI | 已绑定手机清单 |
 | `POST /pc-login/authorize` | 手机 → PC | 手机确认授权 PC 登录 |
 
-错误码：`E_BAD_CREDENTIAL`、`E_LOCKED`、`E_GRANT_EXPIRED`、`E_GRANT_USED`、`E_QR_EXPIRED`、`E_ACCOUNT_MISMATCH`、`E_DEVICE_LIMIT`、`E_TOKEN_EXPIRED`。
+错误码：`E_BAD_CREDENTIAL`、`E_LOCKED`、`E_GRANT_EXPIRED`、`E_GRANT_USED`、`E_QR_EXPIRED`、`E_ACCOUNT_MISMATCH`、`E_DEVICE_LIMIT`、`E_TOKEN_EXPIRED`、`E_SESSION_REPLACED`、`E_NOT_BOUND`、`E_NOT_SAME_NETWORK`、`E_VERSION_MISMATCH`。
+
+- `E_SESSION_REPLACED`：同账号第二台手机登录时，由 PC 下发或在下一次请求返回，旧手机只断同步、不删数据。
+- 准入类 `E_NOT_BOUND` / `E_NOT_SAME_NETWORK` / `E_VERSION_MISMATCH` 供 PC 同步服务的 offer 预检使用；`E_NOT_LOGGED_IN`（本机未登录）只由手机侧 `verifySession` 产生，PC 侧不返回；`E_ACCOUNT_MISMATCH` 两端都可能返回。
 
 ## 八、数据与安全
 

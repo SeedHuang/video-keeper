@@ -41,6 +41,39 @@
 - 手机锁屏时不能自动确认：必须解锁并完成一次生物识别或密码。
 - 一个二维码只能授权一次；账号不符直接拒绝并提示「此电脑属于其它账号」。
 
+### 3.1 登录与授权流程
+
+首次登录（新手机没有会话）：
+
+```mermaid
+flowchart TD
+    A["新手机首次进入"] --> B{"本机有会话"}
+    B -->|有| C["生物识别或密码解锁本地会话"]
+    C --> C1["进入已登录"]
+    B -->|无| D["扫 PC「添加手机」二维码"]
+    D --> E{"二维码 2 分钟内且未用过"}
+    E -->|否| E1["alert 二维码过期 / 许可已失效，PC 重新生成"]
+    E -->|是| F["POST /auth/grant 换许可：15 分钟、绑 deviceId"]
+    F --> G["输入用户名 + 密码"]
+    G --> H{"校验通过"}
+    H -->|否| H1["alert 原因；连续 5 次锁 1 分钟、10 次锁 5 分钟"]
+    H -->|是| I["POST /auth/login 落会话，30 天滑动"]
+```
+
+授权 PC 扫码登录：
+
+```mermaid
+flowchart TD
+    A["已登录，扫 PC 登录二维码"] --> B{"配置里授权开关已开"}
+    B -->|否| B1["拒绝并提示已在配置管理关闭"]
+    B -->|是| C["核对账号一致 + 2 位核对码"]
+    C -->|不符| C1["拒绝，提示此电脑属于其它账号"]
+    C -->|一致| D["本机验证：解锁 + 生物识别或密码"]
+    D --> E{"验证通过"}
+    E -->|否| E1["取消，不回调 PC"]
+    E -->|是| F["POST /pc-login/authorize → PC 校验并签发 PC 会话"]
+```
+
 ## 四、会话与凭据
 
 | 项 | 约定 |
@@ -51,12 +84,14 @@
 | 被顶下线 | 收到 `E_SESSION_REPLACED`：清会话、提示「账号已在另一台手机登录」，保留本地媒体与记录，绑定保留但不可同步 |
 | 登出 | 清本地会话；绑定保留但不可同步，需重新登录 |
 
+- 绑定时生成密钥对：私钥只在本机（EncryptedSharedPreferences），公钥随 `POST /devices/bind` 上报，之后的请求带签名。
+
 ## 五、设备绑定
 
 | 项 | 约定 |
 |---|---|
 | 添加入口 | 配置管理 → 已绑定电脑 → 添加电脑（需已登录） |
-| 绑定方式 | 输入 PC 配对码，或扫 PC 二维码 |
+| 绑定方式 | 输入 PC 配对码（6 位、5 分钟、一次性），或扫 PC「添加手机」二维码（已登录时直接绑定） |
 | 上限 | 5 台；达到上限提示先解绑 |
 | 列表 | 名称、最后在线、状态（在线 / 失联 / 暂停），不设主从 |
 | 暂停 / 恢复 | 逐台暂停同步，绑定保留 |
@@ -80,6 +115,27 @@
 - 结果写进本次任务上下文；断网恢复只重校验第 4 项。
 - 拒绝必须说明缺哪一项，不能只给「同步失败」。
 
+### 6.1 准入判定流程
+
+```mermaid
+flowchart TD
+    A["同步任务开始"] --> B{"1 本机有有效会话"}
+    B -->|否| X1["Denial E_NOT_LOGGED_IN"]
+    B -->|是| C{"2 该电脑已绑定且未暂停"}
+    C -->|否| X2["Denial E_NOT_BOUND"]
+    C -->|是| D{"3 双方 accountId 一致"}
+    D -->|否| X3["Denial E_ACCOUNT_MISMATCH"]
+    D -->|是| E{"4 同一 Wi-Fi 可见"}
+    E -->|否| X4["Denial E_NOT_SAME_NETWORK"]
+    E -->|是| F{"5 token 有效"}
+    F -->|"过期，续期一次"| F1{"续期成功"}
+    F1 -->|否| X5["Denial E_TOKEN_EXPIRED"]
+    F -->|是| G{"6 版本兼容"}
+    F1 -->|是| G
+    G -->|否| X6["Denial E_VERSION_MISMATCH"]
+    G -->|是| H["Grant：放行，结论写进任务上下文"]
+```
+
 ## 七、对外契约
 
 | 接口 | 调用方 | 说明 |
@@ -89,12 +145,26 @@
 | `requestLoginGrant(qr)` / `completeFirstLogin(u, p, grant)` | UI | 首次登录两步 |
 | `authorizePcLogin(qr, proof)` | UI | 授权 PC 扫码登录 |
 | `setBiometricEnabled(on)` | UI | 开启前需密码 |
-| `listDevices()` / `unbind(id)` / `suspend(id)` | UI | 绑定清单操作 |
+| `listDevices()` / `addDevice(code, pubKey)` / `unbind(id)` / `suspend(id)` | UI | 绑定清单操作 |
 | `verifySession(deviceId)` | **同步服务** | 六道校验，返回结论，不返回账号明细 |
 | `logout()` / `resetIdentity()` | UI | 清会话 / 清账号与绑定（confirm 危险） |
 
 - 同步服务只拿结论，不读账号表、不碰 token 明文。
 - 事件：`onAuthChanged`、`onBindChanged`、`onSessionRevoked`。
+
+### 7.1 调 PC 的端点
+
+| 端点 | 用途 | 对应接口 |
+|---|---|---|
+| `POST /auth/grant` | 扫「添加手机」码换一次性许可（15 分钟、绑 `deviceId`） | `requestLoginGrant(qr)` |
+| `POST /auth/login` | 用户名 + 密码 + 许可 → 会话 token | `completeFirstLogin(u, p, grant)` |
+| `POST /auth/refresh` | 30 天滑动续期；失效返回 `E_TOKEN_EXPIRED` | 会话保活 |
+| `POST /devices/bind` | 配对码或二维码 + `deviceId` + 公钥 → 绑定 | `addDevice(code, pubKey)` |
+| `POST /devices/unbind` | 解绑（双端生效） | `unbind(id)` |
+| `POST /pc-login/authorize` | 手机确认后授权 PC 登录 | `authorizePcLogin(qr, proof)` |
+
+- 错误码沿用 PC 端第七节：`E_BAD_CREDENTIAL`、`E_LOCKED`、`E_GRANT_EXPIRED`、`E_GRANT_USED`、`E_QR_EXPIRED`、`E_ACCOUNT_MISMATCH`、`E_DEVICE_LIMIT`、`E_TOKEN_EXPIRED`、`E_SESSION_REPLACED`；准入类另见 PC 端 `E_NOT_BOUND` / `E_NOT_SAME_NETWORK` / `E_VERSION_MISMATCH`，手机侧还产生 `E_NOT_LOGGED_IN`。
+- `E_SESSION_REPLACED` 由 PC 主动下发或在下一次请求返回，手机收到即清会话、保留本地文件与绑定。
 
 ## 八、安全
 
@@ -118,6 +188,7 @@
 | 账号不符（扫码登录 PC） | 拒绝并提示；PC 停在登录页给同样原因 |
 | 忘记密码且无 PC 会话 | 只能重置身份（confirm 危险），本地媒体保留 |
 | 账号在另一台手机登录 | 本机被顶下线：**alert**「账号已在另一台手机登录」+ 重新登录；本地文件与记录不动 |
+| 账号在 PC 被删 | 下次 `refresh` 失败：清会话、提示「账号已被删除」，本地媒体与记录保留，绑定清空 |
 
 ## 十、与其它文档
 
