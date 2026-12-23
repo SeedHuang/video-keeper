@@ -27,6 +27,8 @@ interface Walked {
   size: number
 }
 
+export type { Walked }
+
 function walk(absDir: string, relDir: string, out: Walked[], counts: Record<IgnoreReason, number>): void {
   let entries
   try {
@@ -55,16 +57,14 @@ function walk(absDir: string, relDir: string, out: Walked[], counts: Record<Igno
   }
 }
 
-/**
- * 全量扫描：候选先落 `pending` 入库，探测另走队列，扫描不等探测
- * （`library/index.md:20`、`:56`）。
- */
-export function scanAll(db: DatabaseSync, resourceRoot: string | null, opts: ScanOpts = {}): ScanResult {
-  if (!resourceRoot) throw new ConfigError('E_NO_RESOURCE', '请先选择资源目录', 'not_set')
+export interface WalkResult {
+  files: Walked[]
+  ignored: Record<IgnoreReason, number>
+}
 
-  const now = opts.now ?? Date.now()
-  const startedAt = Date.now()
-  const found: Walked[] = []
+/** 遍历三个媒体子目录；扫描与对账共用同一份遍历与忽略口径 */
+export function listMediaFiles(resourceRoot: string): WalkResult {
+  const files: Walked[] = []
   const ignored: Record<IgnoreReason, number> = {
     part: 0,
     conflict: 0,
@@ -74,8 +74,21 @@ export function scanAll(db: DatabaseSync, resourceRoot: string | null, opts: Sca
     not_directory: 0,
   }
   for (const dir of SCAN_DIRS) {
-    walk(join(resourceRoot, ...dir.split('/')), dir, found, ignored)
+    walk(join(resourceRoot, ...dir.split('/')), dir, files, ignored)
   }
+  return { files, ignored }
+}
+
+/**
+ * 全量扫描：候选先落 `pending` 入库，探测另走队列，扫描不等探测
+ * （`library/index.md:20`、`:56`）。
+ */
+export function scanAll(db: DatabaseSync, resourceRoot: string | null, opts: ScanOpts = {}): ScanResult {
+  if (!resourceRoot) throw new ConfigError('E_NO_RESOURCE', '请先选择资源目录', 'not_set')
+
+  const now = opts.now ?? Date.now()
+  const startedAt = Date.now()
+  const { files: found, ignored } = listMediaFiles(resourceRoot)
   if (ignored.temp_prefix > 0) {
     opts.logger?.warn('按临时目录忽略', { count: ignored.temp_prefix, prefix: 'tmp-' })
   }

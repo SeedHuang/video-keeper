@@ -19,6 +19,7 @@ export function insertPendingFile(
        probe_state = CASE
          WHEN library_file.size_bytes <> excluded.size_bytes OR library_file.mtime <> excluded.mtime
          THEN 'pending' ELSE library_file.probe_state END,
+       state      = CASE WHEN library_file.state = 'missing' THEN 'usable' ELSE library_file.state END,
        updated_at = excluded.updated_at`,
   ).run(matId(row.relPath), row.relPath, row.kind, row.format, row.size, row.mtime, row.now, row.now)
 }

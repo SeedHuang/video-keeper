@@ -111,12 +111,14 @@
 
 **Files**：`apps/pc/src/main/library/{watch,reconcile}.ts`（建）、`apps/pc/src/main/media/probe-queue.ts`（建）、`apps/pc/test/watcher.test.ts`（建）
 
-- [ ] `watch.ts`：`fs.watch` 三子目录 + 30 秒合并缓冲，同路径事件合并；watcher 报错只记日志
-- [ ] `reconcile.ts`：每小时一次（`Clock` 注入），补新增、标 `missing`、不删行
-- [ ] `probe-queue.ts`：并发 2；≥ 4 GB 走独立队列；`enqueueProbe` / `retryProbe`
-- [ ] 写 `watcher.test.ts`：合并窗口、对账补漏、`missing` 不删行、并发上限与大文件队列（测试名含 `TC-B1-07`..`TC-B1-10`）
+- [x] `watch.ts`：`fs.watch` 三子目录 + 30 秒合并缓冲，同路径事件合并；watcher 报错只记日志
+- [x] `reconcile.ts`：每小时一次（`Clock` 注入），补新增、标 `missing`、不删行
+- [x] `probe-queue.ts`：并发 2；≥ 4 GB 走独立队列；`enqueueProbe` / `retryProbe`
+- [x] 写 `watcher.test.ts`：合并窗口、对账补漏、`missing` 不删行、并发上限与大文件队列（测试名含 `TC-B1-07`..`TC-B1-10`）
 
 **验收**：`TC-B1-07`..`TC-B1-10` 全绿；对账日志出现 `added=` 与 `missing=` 两个计数。
+
+> 落地偏差：①Node 24 的 strip-only 模式不支持 TS 参数属性（`constructor(private x)`），`MergeBuffer` 与 `ProbeQueue` 改成显式字段赋值；②`retryProbe` 属 Task 6 的探测层，本 Task 只落队列骨架与并发/大文件策略；③`watch.ts` 定时器默认 5 秒 tick、窗口 30 秒，测试用 `MergeBuffer` 直接验窗口语义、用注入 `watchImpl` 验故障降级，未真起 `fs.watch`；④TC-B1-07 的「最终 `probe_state = ok`」要等 Task 6 接探测，本 Task 验「事件不丢且只处理一次」；⑤TC-B1-08 的「时钟推进 1 小时」改为直接调 `reconcile()`，定时器接线留服务装配。
 
 ## Task 6: 探测归一与缓存键（B1）
 
