@@ -1,0 +1,214 @@
+# 同步服务 · PC 端
+
+PC 端是**资源与元数据的源**：负责监听、扫描、生成分片、响应下行、接收上行、发出删除事件。任务由手机执行，PC 可发「提议」但不替手机发起传输。
+
+两端独立设计：本文只写 PC 侧；手机侧的阶段执行、断点、基线、merge 决策见 [Android 端](../../android/sync/index.md)。账号与准入在 [PC 端用户服务](../../pc/user/index.md)。
+
+## 一、职责与边界
+
+| 负责 | 不做 |
+|---|---|
+| 局域网监听、握手、校验会话（调用户服务） | 不执行任务、不算差异、不写手机基线 |
+| **主动推送下行提议**（文件变动 / 定时 / 手动），受手机策略与任务锁约束 | 不替手机决定接不接受 |
+| 扫描 `resource`、生成 `ipinfo` 分片与 `meta.json` | 不做断点续传的一方（只配合 Range） |
+| 响应 manifest / 文件下载（Range） | 不维护手机端的基线 |
+| 接收手机上行（媒体、排除清单、进度） | 不删手机上的文件 |
+| 源文件删除时发出删除事件 | 不做 UI、不弹窗 |
+| 生成版本戳、清理临时文件 | 不判断「哪台手机该收什么」 |
+
+## 二、协议端点
+
+| 端点 | 方向 | 说明 |
+|---|---|---|
+| `POST /sync/offer` | PC → 手机 | 主动推一次下行提议：本机 `deviceId`、原因、变更摘要、`since`；手机回接受 / 延后 / 忙 |
+| `GET /sync/manifest` | 手机拉 | 白名单清单：路径、大小、mtime、hash（按需）、分片版本 |
+| `GET /sync/file?path=&range=` | 手机拉 | 按 Range 返回块，支持续传 |
+| `PUT /sync/file?path=&offset=` | 手机推 | 接收上行块，返回已落盘长度 |
+| `POST /sync/commit` | 手机 → PC | 提交文件回执（整文件 hash），PC 复核后置 synced |
+| `GET /sync/deletions?since=` | 手机拉 | 自 `since` 游标以来的源文件删除事件（含 `originDeviceId`） |
+| `POST /sync/progress` | 手机推 | 进度批（按 `updatedAt` 合并） |
+| `POST /sync/exclude` | 手机推 | 排除清单条目合并；PC → 手机方向不走此端点，随 `config/exclude.json` 下行 |
+| `GET /sync/rejected` | 手机拉 | 本机拒绝接收的路径清单：`path`、`rejectedAt`、`sizeBytes` |
+| `DELETE /sync/rejected?path=` | 手机推 | 用户确认「重新上传」后解除该路径的拒绝，允许再次上传 |
+
+- PC 不主动连手机做传输；但可以主动发「提议」，传输仍由手机发起。
+- `manifest` 里 `includeHash=false` 时只给大小与 mtime，手机按需再要 hash。
+- **统一鉴权**：除 offer 先做「会话有效 + 已绑定」预检外，其余端点都要求带会话 token；缺失、过期、伪造一律 401 + `E_TOKEN_EXPIRED`，不返回任何清单或文件内容。
+- **上行顺序由手机串行**：拉 `GET /sync/rejected` → 新增媒体（`PUT /sync/file` + `POST /sync/commit`）→ `POST /sync/exclude` → `POST /sync/progress`；PC 不主动向手机索取这些数据。
+- **下行无回执**：PC 不记录「手机是否已同步」，`commit` 只表示「这个文件在 PC 侧可信」；任务是否完成以手机侧基线为准。
+
+### 2.1 主动推送（offer）
+
+PC 可以主动推，但推的是**提议**，不是任务本身：
+
+| 项 | 约定 |
+|---|---|
+| 触发 | 白名单目录文件变动（30 秒合并窗口）/ 定时 / 用户在 PC 点「立即同步到手机」 |
+| 前提 | 手机在线、同 Wi-Fi、会话有效、设备已绑定 |
+| 报文 | `POST /sync/offer`：`deviceId`、原因、变更摘要、`since` |
+| 手机决定 | 按 `sync.auto`、`sync.chargeOnly`、任务锁判断：接受 / `E_DEFERRED` / `E_BUSY` |
+| 被拒 | 指数退避重试 1 / 2 / 5 / 15 分钟，最多 5 次，不无限重试 |
+| 执行 | 接受后仍由手机发起下行、算差异、写断点与基线；PC 只提供 manifest 与文件 |
+| 范围 | 只推下行；上行（手机新增媒体、进度）只能手机发起 |
+
+- 主动推不等于替手机做决定：自动同步关掉、未充电、任务进行中时手机都会拒绝，PC 只是提醒。
+- 定时提议与手机的 `sync.intervalMin` 不互相替代：以手机定时为准，PC 定时只用于「电脑端想尽早推」的补充；重复触发会被任务锁与退避吃掉。
+- 安全：offer 必须带会话 token，手机走 `verifySession` 校验，不能只凭同 Wi-Fi。
+
+### 2.2 流程总览
+
+请求分流（PC 只响应，不主动传输文件）：
+
+```mermaid
+flowchart TD
+    A["服务启动"] --> B["加载白名单与配置，打开监听端口"]
+    B --> C{"收到请求"}
+    C -->|"POST /sync/offer"| O1{"会话有效且设备已绑定"}
+    O1 -->|否| O2["拒绝：E_NOT_BOUND / E_TOKEN_EXPIRED"]
+    O1 -->|是| O3{"手机可接任务"}
+    O3 -->|"忙 / 未充电 / 自动同步关"| O4["返回 E_BUSY / E_DEFERRED，PC 退避 1/2/5/15 分钟"]
+    O3 -->|可接| O5["接受，等手机发起下行"]
+    C -->|"GET /sync/manifest"| M1["扫描白名单，按需算 hash 并缓存"]
+    M1 --> M2["返回路径 / 大小 / mtime / 分片版本"]
+    C -->|"GET /sync/file（Range）"| D1["读指定块"]
+    D1 --> D2["返回 206 与块数据；越界返回 416"]
+    C -->|"PUT /sync/file"| U1["写入 .part，校验 offset"]
+    U1 --> U2{"offset 匹配"}
+    U2 -->|否| U3["返回 E_OFFSET 与实际长度"]
+    U2 -->|是| U4["追加写入，返回已落盘长度"]
+    C -->|"POST /sync/commit"| K1["fsync 后原子改名"]
+    K1 --> K2{"整文件 hash 一致"}
+    K2 -->|否| K3["返回 E_HASH_MISMATCH，保留旧文件"]
+    K2 -->|是| K4["置 synced，回收 .part"]
+    C -->|"GET /sync/deletions"| X1["返回 since 之后的删除事件"]
+    C -->|"GET /sync/rejected"| R1["返回本机拒绝接收的路径清单"]
+    C -->|"DELETE /sync/rejected"| R2["解除该路径的拒绝，允许再次上传"]
+    C -->|"POST /sync/progress 或 exclude"| P1["按 updatedAt 合并入库"]
+```
+
+一次上传的落盘与校验：
+
+```mermaid
+sequenceDiagram
+    participant PH as 手机
+    participant PC as PC服务
+    PH->>PC: PUT /sync/file 带 path 与 offset
+    PC->>PC: 写入 .part 并校验 offset
+    PC-->>PH: 返回已落盘字节数
+    PH->>PC: POST /sync/commit 带整文件 hash
+    PC->>PC: fsync 后原子改名
+    PC->>PC: 复核整文件 hash
+    alt hash 一致
+        PC-->>PH: 200，置 synced
+    else hash 不一致
+        PC-->>PH: E_HASH_MISMATCH，保留旧文件
+    end
+```
+
+- 下行（PC → 手机）永远由手机拉：`manifest` 定差异、`file` 按块取、`commit` 由手机在接收端完成。
+- 上传中断时 `.part` 保留 7 天，手机带 `offset` 续传；`offset` 与现有长度不符时以 PC 返回的实际长度为准。
+
+## 三、扫描与分片生成
+
+| 项 | 约定 |
+|---|---|
+| 扫描范围 | 白名单：`media/{video,audio,subtitles}`、`ipinfo/{images,data}`、`config` |
+| 分片 | `ipinfo/data` 按类型一个文件；超过 8 MB 按 id 首字符分 16 桶 |
+| `meta.json` | 分片清单：文件名、hash、`updatedAt`、条目数、`dataVersion` |
+| 版本戳 | 每次内容变化 `dataVersion+1`；同版本不同内容必须换版本，不允许原地改 |
+| 生产标记 | 分片头带 `producedBy`（本机 `deviceId`）、`updatedAt`、`hash` |
+| 删除条目 | 重新生成分片（版本+1），不写排除清单 |
+
+- 分片生成是**整片写**：不做条目级增量写，避免 JSON 重排导致手机端块级增量失效。
+- 生成后先落临时文件、`fsync`、再原子改名；失败保留旧分片。
+- **时间基准**：写出的 `updatedAt` / `deletedAt` 一律 UTC 毫秒；合并手机回传的排除与进度条目时，若对端时间与本机时钟偏差超过 2 分钟，按接收时间入库，避免时钟不一致让旧条目胜出。
+
+文件变动与删除事件的产生路径：
+
+```mermaid
+flowchart LR
+    W["白名单文件变动"] --> S["30 秒合并窗口扫描"]
+    S --> G{"是 ipinfo/data 分片"}
+    G -->|是| H["重新生成该分片，dataVersion+1"]
+    G -->|否| I["只更新 manifest 的 mtime 与 hash 缓存"]
+    H --> J["临时文件 fsync 后原子改名"]
+    J --> K["更新 meta.json 的分片清单"]
+    R["源文件被删除"] --> E["写删除事件，保留 30 天"]
+    E --> L["等手机拉 /sync/deletions"]
+```
+
+## 四、差异（服务端视角）
+
+- PC 不算「该传什么」，只如实给出 manifest；差异由手机侧计算。
+- 两端都有该路径时，手机可能要求 hash：PC 按需计算并缓存，缓存键 `path + size + mtime`。
+- 同一路径 PC 侧被改：mtime 与 hash 变化，manifest 自然反映。
+
+## 五、传输与校验
+
+| 层 | PC 侧动作 |
+|---|---|
+| 下载 | 按 `Range` 读块；越界返回 416；并发限制 2 条连接 |
+| 上传 | 按 `offset` 写入 `.part`，返回实际落盘长度；`offset` 与现有长度不符返回 `E_OFFSET`；命中拒绝清单返回 409 + `E_REJECTED`，不落盘 |
+| 落盘 | `commit` 时 `fsync`，再原子改名 |
+| 校验 | 复核整文件 hash；不一致返回 `E_HASH_MISMATCH`，保留旧文件 |
+
+- 上传中的 `.part` 7 天未完成清理。
+- `commit` 前不覆盖正式文件；冲突副本命名统一为 `原名.conflict-<设备>-<日期>`，与手机侧 `.conflict-设备-日期` 同一套规则。
+
+## 六、删除事件
+
+| 项 | 约定 |
+|---|---|
+| 触发 | 用户或外部程序删除了 `media/` 白名单文件；`config/`、`ipinfo/` 的删除走整片/版本替换，不发删除事件 |
+| 记录 | 写删除事件：`path`、`deletedAt`、`deviceId`、`originDeviceId`、`sizeBytes` |
+| 下发 | 手机拉 `/sync/deletions` 后只进「待确认」清单，**不自动删**；用户在手机上逐条选删除 / 保留 / 传回电脑 |
+| 拒绝清单 | 删的是手机上传的文件（`originDeviceId` 非 `null`）→ 同路径写一条拒绝记录，之后上传一律 409 + `E_REJECTED`，直到被解除 |
+| 解除 | 两个入口：手机在待确认里选「重新上传」→ `DELETE /sync/rejected?path=`；或用户在 Electron 端「资源管理」手动解除 |
+| 不写 | PC 不写手机的排除清单（`config/exclude.json` 只落手机推来的条目，PC 不自行新增）；也不替手机决定是否删 |
+| 保留 | 删除事件保留 30 天，供离线手机补拉；拒绝清单永久保留，随解除失效 |
+
+- 删除事件与「手机主动删本机」是两件事：后者只写 `source=phone` 排除，PC 文件保留。
+- 手机必须在算差异**之前**拉本接口（Android 侧阶段 0.5）：先在 0.5 处理删除事件再比对，否则 PC 已删的文件会被当成「手机缺失」重新拉回。
+- **事件语义是「本机不再持有」，不是「全网删除」**：`originDeviceId` 记该路径首次进入本机的来源设备（PC 自己放进 `resource` 的为 `null`）。手机不会因此自动删任何文件，等用户在清单里确认。
+- **拒绝清单防回流**：手机每次上行前拉 `GET /sync/rejected`，命中的路径只进待确认，不自动重传；即便没拉到，`PUT` 也会被 `E_REJECTED` 挡住并转待确认。这条记录只在本机，不进 `config/exclude.json`、不随同步传播。
+- **媒体与条目一起删**：删掉的若是 `media/` 白名单文件，同一次变动窗口内把引用它的 `ipinfo` 条目一并删掉并重新生成分片（`dataVersion+1`），避免手机侧留下「有条目、没文件」的孤儿记录。
+
+## 七、版本与分叉（生成侧）
+
+- 只保证「自己产出的分片版本单调递增」，不判断全网谁最新——比较在手机侧做。
+- 两台 PC 各自新增会产生同分片两个更高版本：PC 不合并，等手机选基线。
+- 被手机选为落选方时，PC 收到 `.conflict-*` 副本并保留，不覆盖自己的当前分片。
+- 配置 `config.json` 同理：PC 只写自己的版本，不做跨机合并。
+
+## 八、数据与存储
+
+| 数据 | 位置 |
+|---|---|
+| `resource` 白名单内容 | 磁盘；不写进任何库 |
+| 分片与 `meta.json` | `resource/ipinfo/data` |
+| 上传中的 `.part` | `resource` 内临时目录；7 天未完成清理，不参与扫描与 manifest |
+| 删除事件、拒绝清单、hash 缓存 | PC 本地库；不参与同步 |
+| 会话校验结果 | 内存；不落盘 |
+
+## 九、异常
+
+| 场景 | 处理 |
+|---|---|
+| 磁盘不足 | 拒绝上传/生成，返回 `E_SPACE`，不写半成品 |
+| 分片生成失败 | 保留旧分片，返回失败；下次再试 |
+| 上传 offset 不符 | 返回 `E_OFFSET` + 实际长度，手机取较小值续传 |
+| 上传命中拒绝清单 | 409 + `E_REJECTED`，不落盘；手机转成待确认，等用户选重传或保留 |
+| 整文件 hash 不符 | 返回 `E_HASH_MISMATCH`，保留旧文件，手机重传一次 |
+| 请求未带 token 或 token 伪造 | 401 + `E_TOKEN_EXPIRED`，不返回清单与文件内容 |
+| 准入预检不通过 | 原样透传用户服务错误码：`E_NOT_LOGGED_IN` / `E_NOT_BOUND` / `E_ACCOUNT_MISMATCH` / `E_NOT_SAME_NETWORK` / `E_VERSION_MISMATCH`；本服务不另造码、不进入 offer 判断 |
+| 手机会话失效 | 返回 `E_TOKEN_EXPIRED`；手机重新登录 |
+| 手机拒收 offer | 按 `E_BUSY` / `E_DEFERRED` 退避重试（1/2/5/15 分钟），5 次后停，不反复打扰 |
+| 端口被占用 | 换端口并在 mDNS/广播里更新，旧端口拒绝连接 |
+
+## 十、与其它文档
+
+| 文档 | 关系 |
+|---|---|
+| [Android 端同步服务](../../android/sync/index.md) | 对端：发起任务、算差异、执行 merge、写基线 |
+| [PC 端用户服务](../../pc/user/index.md) | 会话校验；本服务不读账号表 |
+| [同步中心](../../../ui/android/pages/syncCenter/index.md) | 手机侧展示层，PC 不渲染 |

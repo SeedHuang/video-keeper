@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · Android 规范索引</title>
+<style>
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F0F0F0; --text-2: rgba(255,255,255,.6); --text-3: rgba(255,255,255,.4);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); }
+  body { color: var(--text); font-family: var(--font); line-height: 1.6; padding: 44px 24px 72px; position: relative; }
+  body::after { content:''; position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.015) 3px 4px); }
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+
+  header { margin-bottom: 34px; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.55); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin-top: 10px; max-width: 780px; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  .group { margin-bottom: 34px; }
+  .group-head { display: flex; align-items: baseline; gap: 12px; border-bottom: 2px solid var(--line-red); padding-bottom: 8px; margin-bottom: 16px; }
+  .group-head h2 { font-size: 13px; letter-spacing: .16em; text-transform: uppercase; }
+  .group-head h2 b { color: var(--red); font-weight: 700; }
+  .group-head .meta { margin-left: auto; font-size: 11px; color: var(--text-3); letter-spacing: .08em; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+
+  .item {
+    display: block; text-decoration: none; color: inherit;
+    background: var(--elevated); border: 1px solid var(--line);
+    clip-path: var(--cyber-clip); padding: 16px 18px;
+    transition: border-color 160ms ease-out, transform 240ms cubic-bezier(.22,1.3,.36,1);
+  }
+  .item:hover { border-color: var(--line-cyan); transform: translateY(-2px); }
+  .item:active { transform: scale(.99); transition: transform 90ms cubic-bezier(.3,0,.8,.15); }
+
+  .item .top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .item .name { font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+  .item .path { font-family: var(--mono); font-size: 9.5px; color: var(--text-3); letter-spacing: 0; }
+  .item .desc { font-size: 11.5px; color: var(--text-2); margin-bottom: 8px; }
+  .item ul { list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-3); }
+  .item li::before { content: '//'; color: var(--red); margin-right: 6px; }
+
+  .tag {
+    margin-left: auto; flex: 0 0 auto;
+    font-size: 9px; letter-spacing: .12em; text-transform: uppercase;
+    padding: 1px 6px; border: 1px solid var(--line-cyan); color: var(--cyan);
+    background: var(--cyan-soft); clip-path: var(--clip-sm);
+  }
+  .tag.warn { color: var(--yellow); border-color: rgba(240,181,55,.45); background: rgba(240,181,55,.1); }
+  .tag.doc { color: var(--text-2); border-color: var(--line); background: transparent; }
+  .item.disabled { opacity: .55; pointer-events: none; }
+
+  .doclist { display: flex; flex-wrap: wrap; gap: 8px; }
+  .doclink {
+    font-size: 11px; color: var(--text-2); text-decoration: none;
+    border: 1px solid var(--line); padding: 4px 10px; clip-path: var(--clip-sm);
+    font-family: var(--mono);
+  }
+  .doclink:hover { color: var(--cyan); border-color: var(--line-cyan); }
+
+  .foot { margin-top: 10px; font-size: 11px; color: var(--text-3); }
+  code { font-family: var(--mono); font-size: 10.5px; color: var(--cyan); background: var(--cyan-soft); padding: 1px 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Android · Spec Index</div>
+    <h1>Preview <em>Index</em></h1>
+    <div class="sub">
+      所有预览页按「先组件、后页面、再资源」排。每张卡片标明它讲的是什么、里面能看到什么、对应哪份文档。
+      预览基于 <b>designtoken</b> 的 CP2077 主题，孤立的 HTML，直接点开即可。
+    </div>
+  </header>
+
+  <!-- 组件 -->
+  <section class="group">
+    <div class="group-head"><h2><b>01</b> 组件规范</h2><span class="meta">按钮 / 卡片 / 行 / 列表 / 反馈</span></div>
+    <div class="grid">
+      <a class="item" href="components/card/preivew.html">
+        <div class="top"><span class="name">卡片</span><span class="tag">组件</span></div>
+        <div class="path">components/card/preivew.html</div>
+        <div class="desc">大卡 / 中卡 / 列表卡 / 紧凑行 / 同步卡，含叠层、标签框与按住两态。</div>
+        <ul>
+          <li>大卡、中卡：标签与标题叠在封面内，标题单行省略</li>
+          <li>列表卡：96×54 缩略图 + 右侧三行</li>
+          <li>紧凑行：分隔线组织、当前项青条 + 勾选</li>
+          <li>同步卡：进行中 / 已暂停 / 已完成 / 失败四态</li>
+        </ul>
+        <div class="foot">文档：<code>components/card/index.md</code></div>
+      </a>
+
+      <a class="item" href="components/iconButton/preview.html">
+        <div class="top"><span class="name">图标按钮</span><span class="tag">组件</span></div>
+        <div class="path">components/iconButton/preview.html</div>
+        <div class="desc">图标 + 一行文案的入口型组件，首页六类快捷入口就是它。</div>
+        <ul>
+          <li>6 列默认，4 列对照，列数由列表决定</li>
+          <li>角标 ≥1 才出现，置灰项无角标</li>
+          <li>默认 / 按下 / 置灰 / 选中四态</li>
+          <li>尺寸标注与文案 ≤4 字约束</li>
+        </ul>
+        <div class="foot">文档：<code>components/iconButton/index.md</code></div>
+      </a>
+
+      <a class="item" href="components/list/preview.html">
+        <div class="top"><span class="name">列表</span><span class="tag">组件</span></div>
+        <div class="path">components/list/preview.html</div>
+        <div class="desc">列表项是容器，节点是卡片或图标按钮；列表负责栅格、间距、加载与可见性广播。</div>
+        <ul>
+          <li>节点：大卡 / 中卡 / 列表卡 / 紧凑行 / 6 列网格</li>
+          <li>加载：加载中 / 没有更多 / 失败重试</li>
+          <li>平铺：上下平铺、左右平铺（按宽度换行）</li>
+          <li>父子协作：四个信号按钮可点，看卡片反应</li>
+        </ul>
+        <div class="foot">文档：<code>components/list/index.md</code></div>
+      </a>
+
+      <a class="item" href="components/icons/preview.html">
+        <div class="top"><span class="name">图标</span><span class="tag">资源</span></div>
+        <div class="path">components/icons/preview.html</div>
+        <div class="desc">51 个图标的资源表，MDI 7.4.47 实心路径 + 杜比品牌标志。</div>
+        <ul>
+          <li>9 组：媒体类型 / 品牌 / 导航 / 播放器 / 设置 / 手势 / 音频 / 通用 / 反馈</li>
+          <li>尺寸三档：16 / 20 / 24dp</li>
+          <li>颜色四态：默认 / 激活 / 危险 / 禁用</li>
+          <li>HDR 与杜比按字形裁剪 viewBox</li>
+        </ul>
+        <div class="foot">文档：<code>components/icons/index.md</code></div>
+      </a>
+
+      <a class="item" href="components/FeedBack/preview.html">
+        <div class="top"><span class="name">反馈</span><span class="tag">组件</span></div>
+        <div class="path">components/FeedBack/preview.html</div>
+        <div class="desc">提示（顶部消息浮层，四态）+ 确认 Dialog（alert）+ 确认取消 Dialog（confirm），弹窗吸底、蒙层不可点。</div>
+        <ul>
+          <li>提示：成功 / 警告 / 错误 / 消息，2–4s 自动消失</li>
+          <li>alert：单按钮，文案写去处（去同步）</li>
+          <li>confirm：取消左、确认右，危险操作红确认</li>
+          <li>动效：提示下滑 220ms，弹窗上滑 280ms</li>
+        </ul>
+        <div class="foot">文档：<code>components/FeedBack/index.md</code></div>
+      </a>
+    </div>
+  </section>
+
+  <!-- 页面 -->
+  <section class="group">
+    <div class="group-head"><h2><b>02</b> 页面方案</h2><span class="meta">首页 / 音频 / 视频 / 搜索 / 结果 / 专辑 / 同步 / 详情 / 布局</span></div>
+    <div class="grid">
+      <a class="item" href="pages/home/preview.html">
+        <div class="top"><span class="name">首页</span><span class="tag">页面</span></div>
+        <div class="path">pages/home/preview.html</div>
+        <div class="desc">综合首页：同步卡 + 六类快捷入口 + 六组播放记录（视频音频混排）。</div>
+        <ul>
+          <li>同步卡显隐可切换（有任务 / 无任务）</li>
+          <li>快捷入口 6 列，数量 0 置灰无角标</li>
+          <li>播放记录每组最多 2 张大卡，上下平铺</li>
+          <li>回卷：集→剧、曲→专辑、章→有声书</li>
+        </ul>
+        <div class="foot">文档：<code>pages/home/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/soundHome/preview.html">
+        <div class="top"><span class="name">音频首页</span><span class="tag">页面</span></div>
+        <div class="path">pages/soundHome/preview.html</div>
+        <div class="desc">音频库浏览：轮播 top3 专辑 + 四 Tab（音乐 / 专辑 / 有声书 / 排行榜）。</div>
+        <ul>
+          <li>轮播按子项最新添加时间取 3，5s 自动、手动后暂停</li>
+          <li>Tab 带未看新增角标，切入即清零且只清一个</li>
+          <li>三类列表按创建时间降序，页大小 20</li>
+          <li>排行榜为派生视图：歌曲 + 有声书专辑，名次四色</li>
+        </ul>
+        <div class="foot">文档：<code>pages/soundHome/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/videoHome/preview.html">
+        <div class="top"><span class="name">视频首页</span><span class="tag">页面</span></div>
+        <div class="path">pages/videoHome/preview.html</div>
+        <div class="desc">视频库浏览：轮播（电影 + 剧集）top3 + 三 Tab（电影 / 剧集 / 短视频）。</div>
+        <ul>
+          <li>短视频不进轮播，只进列表与角标</li>
+          <li>剧集按部呈现，时长位是可播集数</li>
+          <li>三个 Tab 都带未看新增角标，切入即清零</li>
+          <li>只有短视频时轮播整块不渲染</li>
+        </ul>
+        <div class="foot">文档：<code>pages/videoHome/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/Search/preview.html">
+        <div class="top"><span class="name">搜索</span><span class="tag">页面</span></div>
+        <div class="path">pages/Search/preview.html</div>
+        <div class="desc">搜索页四态：首次进入、有历史、输入中建议、拼音命中。</div>
+        <ul>
+          <li>进入自动聚焦 + 弹键盘，无历史只有一句说明</li>
+          <li>历史 10 条，可单删 / 清空（二次确认）</li>
+          <li>建议最多 5 条，点击直达详情页</li>
+          <li>拼音命中时高亮仍落原文</li>
+        </ul>
+        <div class="foot">文档：<code>pages/Search/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/SearchResult/preview.html">
+        <div class="top"><span class="name">搜索结果</span><span class="tag">页面</span></div>
+        <div class="path">pages/SearchResult/preview.html</div>
+        <div class="desc">结果页四态：全部混排、切类型 + 排序弹层、无结果、查询失败。</div>
+        <ul>
+          <li>不分组，按相关度混排，chip 只列有结果的类型</li>
+          <li>列表卡 96×54，命中词青色高亮只染标题</li>
+          <li>分组节点显示「12 集」「8 首」，文件缺失压暗标记</li>
+          <li>失败只报一句 + 重试，旧结果保留</li>
+        </ul>
+        <div class="foot">文档：<code>pages/SearchResult/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/syncCenter/preview.html">
+        <div class="top"><span class="name">同步中心</span><span class="tag">页面</span></div>
+        <div class="path">pages/syncCenter/preview.html</div>
+        <div class="desc">底部导航第四项：连接态、进度、失败与上次同步；服务常驻，页面只是它的视图。</div>
+        <ul>
+          <li>进度按字节，不按文件个数</li>
+          <li>失败项单条重试，不静默覆盖旧版本</li>
+          <li>同步卡点卡面即切到本 Tab</li>
+        </ul>
+      </a>
+      <a class="item" href="pages/album/preview.html">
+        <div class="top"><span class="name">专辑</span><span class="tag">页面</span></div>
+        <div class="path">pages/album/preview.html</div>
+        <div class="desc">剧集 / 音乐专辑 / 有声书共用：介绍区 + 播放列表，四种形态。</div>
+        <ul>
+          <li>按子项 contentType 分支，不拆三个页面</li>
+          <li>演员默认一行，溢出给「显示全部」，可「收起全部」</li>
+          <li>播放列表用紧凑行，当前项左青条</li>
+          <li>只有剧集有季 chips</li>
+        </ul>
+        <div class="foot">文档：<code>pages/album/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/videoDetail/preview.html">
+        <div class="top"><span class="name">视频详情</span><span class="tag">页面</span></div>
+        <div class="path">pages/videoDetail/preview.html</div>
+        <div class="desc">竖屏：播放器置顶 + 视频信息 + IP 信息，手势与全屏。</div>
+        <ul>
+          <li>双击左右退进 10s、中间暂停，长按 2x</li>
+          <li>左半屏亮度、右半屏音量、横向拖进度</li>
+          <li>全屏转横屏，只留播放器</li>
+          <li>演员行与 album 同一套组件</li>
+        </ul>
+        <div class="foot">文档：<code>pages/videoDetail/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/soundDetail/preview.html">
+        <div class="top"><span class="name">音频详情</span><span class="tag">页面</span></div>
+        <div class="path">pages/soundDetail/preview.html</div>
+        <div class="desc">居中唱片 / 歌词 + 歌名歌手 + 进度 + 主控 + 底部操作，四种形态。</div>
+        <ul>
+          <li>整页不滚动，封面 20s 转一圈</li>
+          <li>点封面切歌词，上滑全屏歌词</li>
+          <li>有声书：封面不转、倍速、定时、上一章</li>
+          <li>切音质弹同 IP 的物料列表</li>
+        </ul>
+        <div class="foot">文档：<code>pages/soundDetail/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/layout/preview.html">
+        <div class="top"><span class="name">布局</span><span class="tag">页面</span></div>
+        <div class="path">pages/layout/preview.html</div>
+        <div class="desc">三部手机并排：主页结构、二级页面结构、可交互动效演示。</div>
+        <ul>
+          <li>主页 = 标题栏 + 内容区 + 底部导航（首页 / 视频 / 音频 / 同步 / 设置）</li>
+          <li>二级页面 = 标题栏 + 内容区，无底部导航</li>
+          <li>第三个手机可点：共享轴 X 进二级页、返回反向退出</li>
+          <li>底部 Tab 切换为 fade through（90ms 出 / 210ms 进）</li>
+        </ul>
+        <div class="foot">文档：<code>pages/layout/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/configManagment/preview.html">
+        <div class="top"><span class="name">配置管理</span><span class="tag">页面</span></div>
+        <div class="path">pages/configManagment/preview.html</div>
+        <div class="desc">设置下的二级页：电脑下发的 config.json 只读，本机只改同步策略；异常与恢复默认接 FeedBack。</div>
+        <ul>
+          <li>来源：设备名、版本、拉取时间、hash、立即拉取</li>
+          <li>策略：方向 / 自动同步 / 间隔 / 仅 Wi-Fi / 仅充电</li>
+          <li>白名单只读、排除清单跳同步中心</li>
+          <li>解析失败 alert、恢复默认 confirm 危险</li>
+        </ul>
+        <div class="foot">文档：<code>pages/configManagment/index.md</code></div>
+      </a>
+    </div>
+  </section>
+
+  <!-- 文档 -->
+  <section class="group">
+    <div class="group-head"><h2><b>03</b> 文档入口</h2><span class="meta">规范正文与类型定义</span></div>
+    <div class="doclist">
+      <a class="doclink" href="../../index.md">../../index.md · 设计理念</a>
+      <a class="doclink" href="designtoken/index.md">designtoken/index.md · 令牌</a>
+      <a class="doclink" href="components/card/index.md">components/card/index.md · 卡片</a>
+      <a class="doclink" href="components/list/index.md">components/list/index.md · 列表</a>
+      <a class="doclink" href="components/iconButton/index.md">components/iconButton/index.md · 图标按钮</a>
+      <a class="doclink" href="components/icons/index.md">components/icons/index.md · 图标</a>
+      <a class="doclink" href="components/FeedBack/index.md">components/FeedBack/index.md · 反馈</a>
+      <a class="doclink" href="pages/configManagment/index.md">pages/configManagment/index.md · 配置管理</a>
+      <a class="doclink" href="../../servcies/android/user/index.md">../../servcies/android/user/index.md · 用户管理服务</a>
+      <a class="doclink" href="../../servcies/android/sync/index.md">../../servcies/android/sync/index.md · 同步服务</a>
+      <a class="doclink" href="pages/home/index.md">pages/home/index.md · 首页</a>
+      <a class="doclink" href="pages/soundHome/index.md">pages/soundHome/index.md · 音频首页</a>
+      <a class="doclink" href="pages/videoHome/index.md">pages/videoHome/index.md · 视频首页</a>
+      <a class="doclink" href="pages/Search/index.md">pages/Search/index.md · 搜索</a>
+      <a class="doclink" href="pages/SearchResult/index.md">pages/SearchResult/index.md · 搜索结果</a>
+      <a class="doclink" href="pages/layout/index.md">pages/layout/index.md · 布局</a>
+      <a class="doclink" href="pages/album/index.md">pages/album/index.md · 专辑</a>
+      <a class="doclink" href="pages/videoDetail/index.md">pages/videoDetail/index.md · 视频详情</a>
+      <a class="doclink" href="pages/soundDetail/index.md">pages/soundDetail/index.md · 音频详情</a>
+      <a class="doclink" href="../../types/components/card.md">../../types/components/card.md · 卡片类型</a>
+      <a class="doclink" href="architecture.md">architecture.md · 架构</a>
+    </div>
+    <div class="foot">.md 链接在浏览器里是纯文本，用编辑器或支持 Markdown 的查看器打开。</div>
+  </section>
+</div>
+</body>
+</html>
