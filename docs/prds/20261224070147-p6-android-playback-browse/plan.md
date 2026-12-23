@@ -332,6 +332,8 @@
 |---|---|---|---|---|
 | Task 1（B0） | 完成 | `app/build.gradle.kts`（`media3Version = "1.5.0"` 三构件、`robolectric:4.14.1`、`testOptions.unitTests.isIncludeAndroidResources`、KSP `room.schemaLocation`）；`.../library/db/` 12 个实体 + `LibraryDao` / `ImportDao` / `SearchDao` + `KeeperLibraryDatabase`；`app/src/test/java/com/keeper/library/db/LibrarySchemaTest.kt` | `.\gradlew.bat -I … test` → `BUILD SUCCESSFUL`；`testDebugUnitTest` 报告 `tc_b0_01`..`tc_b0_09` 全部命中，`failures=0` | 媒体库 11 表 + `ip_fts`；`app/schemas/com.keeper.library.db.KeeperLibraryDatabase/1.json` 已生成 |
 | Task 2（B0） | 完成 | `.../playback/{PlaybackDatabase,PlaybackRecordEntity,PlaybackMetaEntity,PlaybackDao}.kt`；`app/src/test/java/com/keeper/playback/PlaybackSchemaTest.kt` | 同一命令 `BUILD SUCCESSFUL`；`tc_b0_04` / `tc_b0_06` / `tc_b0_07` 命中，`failures=0` | `app/schemas/com.keeper.playback.PlaybackDatabase/1.json` 已生成 |
-| Task 3–14 | 未开始 | — | — | B1 起待开工 |
+| Task 3（B1） | 完成 | `.../library/ImportService.kt`；`ImportDao` 扩 9 个方法；`app/src/test/java/com/keeper/library/ImportServiceTest.kt` | `testDebugUnitTest --tests '*ImportServiceTest*'` → `BUILD SUCCESSFUL`；`tc_b1_01`..`tc_b1_04` 与 `tc_b0_11` 命中 | 版本键 `fragmentVersion:{type}`；坏片单事务回滚；空片只前移版本 |
+| Task 4（B1） | 完成 | `.../library/{LibraryVm,LibraryService}.kt`；`LibraryDao` 增 `browseRows` / `countBrowse` / `playableRows`；`app/src/test/java/com/keeper/library/LibraryBrowseTest.kt` | `testDebugUnitTest --tests '*LibraryBrowseTest*'` → `BUILD SUCCESSFUL`；`tc_b1_05`..`tc_b1_08` 与 `tc_b3_17` 命中 | `CAROUSEL_LIMIT = 3`（Q-7 裁 A）；`sync_state` 只认 `synced` 字面量 |
+| Task 5–14 | 未开始 | — | — | B1 余下 Task 5/6 与 B2 起待开工 |
 
 实测两处与原文偏差，已同步：①`@Database` 注解是编译期保留，运行期反射取不到 `exportSchema`，`TC-B0-06` 改按源码文本 + schema JSON 判；②FTS4 默认 simple 分词丢弃 CJK，中文检索改走主表 `zh_name LIKE`（见 spec §3.2 实测修正）。

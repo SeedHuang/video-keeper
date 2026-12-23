@@ -19,7 +19,7 @@
 | Room 跑真 SQLite | 单测用 `Room.inMemoryDatabaseBuilder(context, KeeperLibraryDatabase::class.java)`（Robolectric `ApplicationProvider.getApplicationContext()`），不开 `allowMainThreadQueries` 以外的桩；FTS 用例必须打在真虚拟表上，不许用内存 Map 模拟 | PRD V-2 明写「单测（Robolectric）」`index.md:186`；PRD §7 遗留 3 要求 B0 引入 Robolectric `index.md:241` |
 | 可播口径（三条一起判） | 可播 = 物料记录存在 **且** 文件存在 **且** `material.sync_state = 'synced'`，缺一不算；搜索/首页/结果页/记录页同一口径，不得各写一套 | PRD `index.md:34`「物料记录存在、文件存在且 `sync_state = 'synced'`；页面与服务不得各自解释」；PRD §1.5 冲突二把搜索页按三条执行 `index.md:85` |
 | 不测项（Q 裁定，出现即越界用例） | 不测系统 `MediaPlayer`/`VideoView`（Q-1）；不测存储管理列表与 `getStorageSummary`（Q-2）；不测 ASS 特效渲染（Q-3）；不测 FTS5（Q-5）；不测画中画与投屏（Q-6）；不测长按快进与双击点赞（Q-8）；不测 PC 侧、抓取、字幕补齐（P5）、设置与诊断（P7） | Q-1 `index.md:17`、Q-2 `index.md:18`、Q-3 `index.md:19`、Q-5 `index.md:21`、Q-6 `index.md:22`、Q-8 `index.md:24`；Q-2 另注「存储管理不在 P6」 |
-| 数量口径 | 轮播上限 **5 张**（Q-7 已裁），设计稿写 3 的按问题项 1 处理；每 Tab 每页 **20 条**（Q-7） | PRD `index.md:23`「轮播 5 张、每 Tab 20 条分页」；`videoHome/index.md:38`「取**最近上传的 3 个对象**」（冲突见 §6.3 第 1 条） |
+| 数量口径 | 轮播上限 **3 张**（Q-7 已裁 A，与设计稿同值）；每 Tab 每页 **20 条**（Q-7） | PRD `index.md:23`「轮播 **3 张**（按设计 `videoHome/index.md:38`）…每 Tab 20 条分页」；`videoHome/index.md:38`「取**最近上传的 3 个对象**」 |
 | 播放器口径 | 只用 **Media3 ExoPlayer**；出现 `androidx.media3` 以外的播放实现（系统 `MediaPlayer`、`VideoView`、自研解码）判失败；视频与音频共用同一套控制层 | Q-1 `index.md:17`；F-P6-11 `index.md:172`「播放器（Media3、视频/音频同一套控制）」 |
 | 时间类判据 | 一律「注入时钟 + 单测」：5 秒写入节拍、30 秒同步卡残留、300ms 搜索防抖、20s 封面旋转都不真等；真等只出现在人工项并写明等待时长 | 见 TC-B2-04、TC-B4-01 判据；与 P4 范式一致 |
 | 判据来源标注 | 每条标「直引」或「派生」：直引 = PRD 明文可机判（V 判据、F 描述原话、已裁的 Q-1..Q-8）；派生 = PRD 未写细节，由本席按 PRD 意图补的可机判形态，需开发确认 | 同 P3/P4 范式 |
@@ -65,7 +65,7 @@
 | R-12 | `browse` 分页：默认 `limit = 20`、`offset` 越界返回空页且 `hasMore = false`、`total` 为去重总数 | F-P6-05；V-4；§1.1、§0 Q-7；`index.md:188`「`limit=20`、`total` 为去重总数」；`library/index.md:57`「分页 \| `offset/limit`，默认 20；`total` 为当前筛选下的去重总数」；`library/index.md:267`「分页 offset 越界 \| 返回空页与 `hasMore=false`，不报错」 |
 | R-13 | `browse` 的 `scope` 语义：`tvseries` 按季一条、`music` 按曲、`album` 按专辑；非法 `scope` 按 `all` 不报错 | F-P6-05；V-4；§1.1；`index.md:188`「季节点一条；`scope` 非法按 `all`」；`library/index.md:41`「`browse` 的 `scope` 用 `MediaCategory`：`tvseries` 按**季**出条、`music` 按曲、`album` 按专辑」；`types/android/ui.md:44`「type MediaScope = "all" \| "video" \| "sound" \| MediaCategory;」 |
 | R-14 | `getQuickEntries` 六类计数：分组节点向下找子项、按可播三条口径算、数量 0 时置灰且不显示 0 角标、顺序固定 | F-P6-05、F-P6-16；V-4、V-16；§1.3；`home/index.md:39`「分组节点向下找内容…空分组按 0 计」；`home/index.md:41`「数量为 0 时置灰：入口不隐藏、不换位…**不显示角标**」 |
-| R-15 | `getCarousel` 上限 **5 张**（Q-7），按「子项最新添加时间」倒序；视频首页轮播是电影 + 季混排、短视频不进；音频首页按专辑内可播子项最新时间 | F-P6-05；V-4、V-16；§0 Q-7；`index.md:23`「轮播 5 张、每 Tab 20 条分页」；`videoHome/index.md:38`「取**最近上传的 3 个对象**」；`soundHome/index.md:37`「按**专辑内可播子项的最新添加时间**倒序」（张数冲突见 §6.3 第 1 条） |
+| R-15 | `getCarousel` 上限 **3 张**（Q-7 裁 A），按「子项最新添加时间」倒序；视频首页轮播是电影 + 季混排、短视频不进；音频首页按专辑内可播子项最新时间 | F-P6-05；V-4、V-16；§0 Q-7；`index.md:23`「轮播 **3 张**」；`videoHome/index.md:38`「取**最近上传的 3 个对象**」；`soundHome/index.md:37`「按**专辑内可播子项的最新添加时间**倒序」 |
 | R-16 | `getDetail` 返回 `DetailPageData`：hero + 选集 `list` + `sections` + 可播物料；电影 / 短视频 `tabs` 缺省 | F-P6-06；V-5；§5.2 V-5；`index.md:189`「`getDetail` 返回可播物料」；`types/android/pages.md:155`「interface DetailPageData {」；`videoDetail/index.md:87`「只有一个 Tab 时（电影、短视频）**整条 Tab 栏不渲染**」 |
 | R-17 | `getAlbumGroup` 按 `ord` 升序；季无子项返回空页不报错；「虚拟第 1 季」在查询层合成、不落 `ip_node` | F-P6-06；V-5；§3.3；`index.md:189`「`getAlbumGroup` 按 `ord` 排序，季无子项时返回空页不报错」；`library/index.md:239`「聚合页子项 \| `ip_edge(parent_id=nodeId, relation='season_episode'/'album_item')` 按 `ord`」；`library/index.md:245`「季的「虚拟第 1 季」在查询层合成，不落 `ip_node`」 |
 | R-18 | 聚合页类型判定**只看子项 `content_type`**（季 / 音乐专辑 / 有声书三形态）；无效 id 整页提示、不渲染半屏空壳 | F-P6-06、F-P6-17；V-5、V-17；§1.3；`album/index.md:29`「判定**只看子项的 `contentType`**」；`album/index.md:172`「`albumId` 无效 \| 整页「找不到这个专辑」+ 返回」 |
@@ -552,10 +552,10 @@
   - 步骤 5 末值 = `0`
   - 任一异常值把整库读进内存（返回 25 条），判失败（`library/index.md:20`「内存不缓存全量列表」）
 
-### TC-B1-08 六类计数 0 值 + 轮播上限 5 张（边界）
+### TC-B1-08 六类计数 0 值 + 轮播上限 3 张（边界）
 
 - 覆盖：R-14、R-15
-- 批次：B1｜类型：边界｜判据来源：直引（§0 Q-7「轮播 5 张」；`home/index.md:41`「数量为 0 时置灰…不显示角标」）
+- 批次：B1｜类型：边界｜判据来源：直引（§0 Q-7「轮播 3 张」；`home/index.md:41`「数量为 0 时置灰…不显示角标」）
 - 前置：样本 7 部可播电影、0 首音乐、1 张专辑（3 首可播）、0 短视频；视频首页轮播候选 7 个（电影 5 + 季 2）。
 - 步骤：
   1. 调 `getQuickEntries()`，取六项 `count` 与 `enabled`
@@ -563,16 +563,16 @@
   3. 把样本减到 1 个轮播候选，重取
   4. 把候选清空，重取
   5. `cd apps\android; .\gradlew.bat -I "$env:USERPROFILE\.keeper-toolchain\mirror-init.gradle" test --tests '*TC-B1-08*'; $LASTEXITCODE`
-- 预期：0 值入口置灰且不显示 0；轮播最多 5 张，1 张不自动播，0 张整块不渲染。
+- 预期：0 值入口置灰且不显示 0；轮播最多 3 张，1 张不自动播，0 张整块不渲染。
 - 判据：
   - 步骤 1 的音乐、短视频两项 `count = 0` 且 `enabled = false`；movie = 7、album = 1（其余按样本）
   - 步骤 1 的六项顺序固定为 电影→电视剧→短视频→音乐→专辑→有声书（`home/index.md:46`）
-  - 步骤 2 `items.size = 5`（Q-7；设计稿写 3，冲突见 §6.3 第 1 条，本条按 PRD 判）
+  - 步骤 2 `items.size = 3`（PRD §0 Q-7 已裁 **A：轮播 3 张**，与设计 `videoHome/index.md:38` 同值）
   - 步骤 2 `autoPlayMs = 5000`（`types/android/pages.md:19`「自动切换间隔（毫秒），0 表示不自动」+ `videoHome/index.md:56`「5s 一次，循环」）
   - 步骤 3 `items.size = 1` 且 `autoPlayMs = 0`（只 1 个不自动、不显示指示器）
   - 步骤 4 `items` 为空且 `autoPlayMs = 0`
   - 步骤 5 末值 = `0`
-  - 若返回 3 张，本条判失败并要求 PRD/设计二选一（§6.3 第 1 条）
+  - 若返回 5 张，本条判失败（Q-7 已裁 3 张，PRD / spec / 设计三处同值）
 
 ### TC-B1-09 `getDetail` 返回可播物料 + 选集 + 信息区；电影 / 短视频 `tabs` 缺省
 
