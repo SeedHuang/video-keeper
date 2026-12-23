@@ -187,7 +187,7 @@ P2 新建 `apps/android` 的 Gradle 工程，只含登录页、扫码授权、�
 
 **遗留待确认**
 
-1. 锁定策略裁定后需回写 `security.md:26`（把两级改成单级），`servcies/pc/user/index.md:130` 保持不动；由 P2 实现批次 B1 一并改，避免两处打架。
+1. ~~锁定策略裁定后需回写 `security.md:26`~~ 已回写（2026-12-23）：`security.md:26` 改为单级「连续 5 次锁 5 分钟」，`servcies/pc/user/index.md:130` 保持不动。
 
 ## 附录 A 预先设计的 demo 代码与模板（参考）
 
