@@ -45,7 +45,7 @@
 
 | 项 | 约定 |
 |---|---|
-| 可播 | `material.sync_state = 'synced'` 且文件存在；两者缺一不算 |
+| 可播 | 物料记录存在、文件存在且 `sync_state = 'synced'`，三者缺一不算（P6 裁定 2026-12-24 明确为三条） |
 | 计数 | 按终端 IP 去重；季 / 专辑等分组节点各算 1 条 |
 | 剧集粒度 | **季**：列表与搜索每季一条，`Season.num` 进标题；无季合成虚拟第 1 季 |
 | 专辑粒度 | 一个 Album 一条；有声书与音乐专辑靠子项 `content_type` 区分 |
@@ -226,7 +226,7 @@ erDiagram
 - **`cast_pair` 三列都指向 `ip_node`**：`ip_id` 是被标注的 IP，`character_id` 是虚构角色，`actor_id` 是真人；两者至少填一个，AI 作品可只有角色。
 - **`material_binding` 是物料到 IP 的单向绑定**：一条物料只绑一个 IP（主键 `material_id`），`role` 区分 `primary`（主物料）/ `track`（音轨）/ `subtitle`（字幕）/ `lyric`（歌词）；同一 IP 可有多条音轨与字幕。
 - **`ip_tag` 与 `tag_dimension`** 都是纯连接表：标签挂 IP、标签归属维度，标签与维度不直接互指。
-- **`ip_fts` 不在图里**：FTS5 虚拟表，一行对应一个 `ip_node`（`ip_id UNINDEXED`），由导入器重建，不是外键表。
+- **`ip_fts` 不在图里**：FTS4 虚拟表（P6 裁定，2026-12-24），一行对应一个 `ip_node`，`zh_name` 入库前按单字空格切分，由导入器重建，不是外键表。
 - **`search_history` / `library_meta` 独立**：前者是本地搜索历史（`word + scope` 主键），后者是分片版本 / schema 版本，都不与内容表建外键。
 
 ## 四、关键查询

@@ -20,8 +20,8 @@
 | Q-4 | 后台播放与媒体通知 | A：做 MediaSession + 前台服务通知<br>B：只前台播放 | 已裁：**A** | 音频场景没后台播放等于不可用；设计 `soundDetail` 的锁屏控制也依赖它 |
 | Q-5 | 搜索索引 | A：FTS5（设计稿写法）<br>B：**Room `@Fts4`**，字段不变 | 已裁：**B** | `minSdk 26` 上 FTS5 不保证可用（系统 SQLite 版本不一），Room 官方只给 FTS3/FTS4 注解；FTS4 同样支持前缀匹配与高亮区间，够用 |
 | Q-6 | 画中画 / 投屏 | A：不做，留 v2<br>B：做画中画 | 已裁：**A** | 两者都要额外适配与真机回归；出口判据不依赖 |
-| Q-7 | 首页轮播与列表上限 | A：轮播 5 张、每 Tab 20 条分页<br>B：轮播 10 张、每 Tab 50 条 | 已裁：**A** | 与 `browse` 默认 `limit=20` 一致；首屏 SQL 分页，不把整库读进内存（`library/index.md:20`） |
-| Q-8 | 手势全集 | A：进度 / 亮度 / 音量 / 倍速 / 全屏五项<br>B：再加长按快进、双击点赞区 | 已裁：**A** | 设计只点名这五项（`videoDetail/index.md:3`）；B 属 v2 增强 |
+| Q-7 | 首页轮播与列表上限 | A：轮播 **3 张**（按设计 `videoHome/index.md:38`「取最近上传的 3 个对象」）、每 Tab 20 条分页<br>B：轮播 5 张、每 Tab 50 条 | 已裁：**A** | 与 `browse` 默认 `limit=20` 一致；首屏 SQL 分页，不把整库读进内存（`library/index.md:20`） |
+| Q-8 | 手势全集 | A：进度 / 亮度 / 音量 / 倍速 四项 + **按钮切横屏全屏**（双指捏合不做）<br>B：再加长按快进、双击点赞区 | 已裁：**A** | 设计明确「双指捏合：不做」（`videoDetail/index.md`），全屏走按钮；B 属 v2 增强 |
 
 一句话结论：P6 交付「Android 媒体库十表 + 播放记录两表 + 分片导入 + 九页浏览与搜索 + Media3 播放（含后台与字幕）」，断网只播 `synced` 且文件存在的物料。
 
@@ -39,7 +39,7 @@
 | 搜索相关性 | 标题开头 > 标题包含 > 拼音命中 > 其他字段 | `library/index.md:55` |
 | 分页 | `offset/limit`，默认 20 | `library/index.md:57` |
 | 导入 | 只重导变化分片，事务内写节点与物料并重建 FTS | `library/index.md:257-258` |
-| 表 | `ip_node` / `ip_edge` / `cast_pair` / `tag*` / `ip_tag` / `material` / `material_binding` / `search_history` / `library_meta` / `ip_fts` | `library/index.md:61-175` |
+| 表 | 业务表 11 张（`ip_node` / `ip_edge` / `cast_pair` / `tag` / `dimension` / `tag_dimension` / `ip_tag` / `material` / `material_binding` / `search_history` / `library_meta`）+ 1 个 FTS 虚拟表 | `library/index.md:61-175` |
 
 ### 1.2 播放记录服务
 
@@ -88,7 +88,7 @@
 
 **目标**
 
-1. Android 媒体库十表与导入器落地：分片版本比对、事务导入、FTS 重建、失败整片回滚。
+1. Android 媒体库（11 张业务表 + 1 个 FTS 虚拟表）与导入器落地：分片版本比对、事务导入、FTS 重建、失败整片回滚。
 2. 九个页面可用：首页、视频首页、音频首页、视频详情、音频详情、季/专辑/有声书聚合页、搜索、搜索结果、记录页。
 3. 播放器：Media3 播视频与音频，支持进度/亮度/音量/倍速/全屏五项手势、音轨与字幕切换、断点恢复。
 4. 后台播放：MediaSession + 前台服务通知，锁屏可控。
@@ -160,7 +160,7 @@
 | # | 功能 | 验收项 | 批次 |
 |---|---|---|---|
 | F-P6-01 | Media3 与 Compose 导航依赖接入 | V-1 | B0 |
-| F-P6-02 | 媒体库十表 + 播放记录两表迁移 | V-1 | B0 |
+| F-P6-02 | 媒体库 11 张业务表 + 播放记录 2 表迁移 | V-1 | B0 |
 | F-P6-03 | FTS 索引（FTS4）与标题/拼音字段 | V-2 | B0 |
 | F-P6-04 | 分片导入器（版本比对、事务、整片回滚） | V-3 | B1 |
 | F-P6-05 | `browse` / `getQuickEntries` / `getCarousel` | V-4 | B1 |
@@ -183,7 +183,7 @@
 | 编号 | 判据 | 机判方式 |
 |---|---|---|
 | V-1 | 依赖与两库表到位 | `apps/android/gradlew.bat test` 绿；Room 生成 schema 含 `ip_node`…`ip_fts` 十表与 `playback_record` / `playback_meta`；`app/build.gradle.kts` 含 `media3-exoplayer` |
-| V-2 | FTS 可查标题与拼音 | 单测（Robolectric）：插入 `ip_node` 后 `MATCH '行'` 与 `MATCH 'xing'` 均命中；`initials` 前缀命中 |
+| V-2 | FTS 可查标题与拼音 | 单测（Robolectric）：`zh_name` 入库前按**单字空格切分**，`MATCH '行'` 命中单字、`MATCH 'xing'` 命中拼音、`initials` 前缀命中；连续两字用 `MATCH '行 者'` 判邻近 |
 | V-3 | 导入幂等与回滚 | 单测：同 `fragmentVersion` 二次导入不写行；坏分片抛错且事务回滚（行数与版本都不变） |
 | V-4 | browse 分页与计数 | 单测：`limit=20`、`total` 为去重总数；季节点一条；`scope` 非法按 `all` |
 | V-5 | 详情与聚合 | 单测：`getDetail` 返回可播物料；`getAlbumGroup` 按 `ord` 排序，季无子项时返回空页不报错 |
@@ -193,7 +193,7 @@
 | V-9 | 恢复点与回卷 | 单测：`getResume` 无记录返回 0；季/专辑回卷取组内最近一条 |
 | V-10 | dirty 与远端合并 | 单测：写入置 `dirty=1`；`ackPending` 清 0 并写 `uploaded_at`；`applyRemote` 晚者胜、同时间取本地 |
 | V-11 | 断网播已同步文件 | 人工：飞行模式下打开已同步视频与音频均可播；未同步条目点击给提示 |
-| V-12 | 手势与倍速 | 人工：横滑进度、竖滑亮度/音量、双指缩放全屏、倍速 0.5×–2× 生效且退出恢复 1× |
+| V-12 | 手势与倍速 | 人工：横滑进度、竖滑亮度/音量、倍速 0.5×–2× 生效且退出恢复 1×、点全屏按钮切横屏；**双指捏合不响应**（设计明确不做） |
 | V-13 | 音轨与字幕切换 | 人工：多音轨文件可切；SRT/VTT 正常显示；ASS 以纯文本降级显示且不崩 |
 | V-14 | 后台播放与锁屏控制 | 人工：播放中按 Home 仍出声；锁屏通知可暂停/继续/下一首 |
 | V-15 | 缺失与未同步的差异化提示 | 单测 + 人工：`sync_state != synced` 与文件缺失两种文案不同，点击都不崩 |
@@ -231,8 +231,8 @@
 | Q-4 | 做 MediaSession + 前台服务通知 |
 | Q-5 | 搜索索引用 Room `@Fts4`（字段不变） |
 | Q-6 | 不做画中画与投屏，留 v2 |
-| Q-7 | 轮播 5 张、每 Tab 20 条分页 |
-| Q-8 | 五项手势：进度 / 亮度 / 音量 / 倍速 / 全屏 |
+| Q-7 | 轮播 3 张（设计口径）、每 Tab 20 条分页 |
+| Q-8 | 进度 / 亮度 / 音量 / 倍速四项手势 + 按钮切横屏全屏（双指捏合不做） |
 
 **遗留待确认**
 
