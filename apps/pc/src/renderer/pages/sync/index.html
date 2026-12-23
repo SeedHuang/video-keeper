@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>守藏 · 同步与设备</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: "Microsoft YaHei", system-ui, sans-serif; }
+      .shell { display: grid; grid-template-columns: 180px 1fr; height: 100%; }
+      nav { border-right: 1px solid #26262f; padding: 20px 12px; display: flex; flex-direction: column; gap: 6px; }
+      nav a { color: #a0a0ab; text-decoration: none; padding: 8px 10px; border-radius: 6px; font-size: 14px; }
+      nav a.active { background: #1b1b22; color: #f2f2f5; }
+      main { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+      h1 { font-size: 20px; margin: 0; }
+      .card { background: #16161c; border: 1px solid #26262f; border-radius: 10px; padding: 14px; }
+      .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+      .k { color: #a0a0ab; font-size: 12px; }
+      .v { font-size: 18px; margin-top: 6px; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #22222a; }
+      th { color: #a0a0ab; font-weight: 400; }
+      button { background: #5b8cff; border: 0; color: #fff; padding: 7px 12px; border-radius: 6px; cursor: pointer; }
+      button.ghost { background: #1b1b22; color: #d8d8e0; border: 1px solid #2c2c36; }
+      button.danger { background: #c0453f; }
+      .muted { color: #a0a0ab; font-size: 13px; }
+      .empty { padding: 20px; text-align: center; color: #a0a0ab; border: 1px dashed #2c2c36; border-radius: 10px; }
+      .notice { background: #2a1414; border: 1px solid #5a2323; color: #ff9a9a; padding: 8px 12px; border-radius: 8px; font-size: 13px; display: none; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <nav>
+        <a href="../overview/index.html">概览</a>
+        <a href="../library/index.html">资源</a>
+        <a href="#" aria-disabled="true">抓取（P5）</a>
+        <a class="active" href="./index.html">同步</a>
+        <a href="#" aria-disabled="true">设置（P7）</a>
+      </nav>
+      <main>
+        <h1>同步与设备</h1>
+        <p class="muted">同步由手机发起，这里只显示连接与授权，不显示手机侧任务进度，也没有「开始同步」。</p>
+        <p class="notice" id="notice"></p>
+
+        <section class="grid">
+          <div class="card"><div class="k">连接状态</div><div class="v" id="st-conn">未连接</div></div>
+          <div class="card"><div class="k">服务端口</div><div class="v" id="st-port">7311</div></div>
+          <div class="card"><div class="k">已绑定手机</div><div class="v" id="st-devices">0</div></div>
+          <div class="card"><div class="k">拒收文件</div><div class="v" id="st-rejected">0</div></div>
+          <div class="card"><div class="k">上次同步</div><div class="v" id="st-last">—</div></div>
+        </section>
+
+        <section class="card">
+          <div class="k">已绑定设备</div>
+          <table>
+            <thead><tr><th>设备</th><th>平台</th><th>绑定时间</th><th>最近活跃</th><th>操作</th></tr></thead>
+            <tbody id="devices"></tbody>
+          </table>
+          <p class="empty" id="devices-empty">还没有绑定手机</p>
+        </section>
+
+        <section class="card">
+          <div class="k">添加手机</div>
+          <p class="muted">在手机上扫码，或输入 6 位配对码。二维码 2 分钟内有效，只用于本次授权。</p>
+          <button id="pair">生成配对码</button>
+          <p class="muted" id="pair-result"></p>
+        </section>
+
+        <section class="card">
+          <div class="k">拒收的文件</div>
+          <p class="muted">这些文件在 PC 上被删除过，手机再次上传会被挡下。解除后才允许重新上传。</p>
+          <table>
+            <thead><tr><th>路径</th><th>大小</th><th>来源手机</th><th>时间</th><th>操作</th></tr></thead>
+            <tbody id="rejected"></tbody>
+          </table>
+          <p class="empty" id="rejected-empty">没有拒收记录</p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="./sync.js"></script>
+  </body>
+</html>

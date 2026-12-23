@@ -12,6 +12,7 @@ import { registerMedia } from './media.ts'
 import { registerOnboarding } from './onboarding.ts'
 import { registerPairing } from './pairing.ts'
 import { registerPcLogin } from './pc-login.ts'
+import { registerSync } from './sync.ts'
 
 export interface RouteDeps {
   root: string
@@ -21,6 +22,8 @@ export interface RouteDeps {
   config?: ConfigService
   /** 资源索引库；缺省时退回 `db`（单测里常把两者合成一个库） */
   libraryDb?: DatabaseSync
+  /** 同步库；缺省时退回 `db` */
+  syncDb?: DatabaseSync
   deviceId?: string
   repoRoot?: string
 }
@@ -43,5 +46,14 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     deviceId: deps.deviceId ?? 'local-pc',
     cacheDir: join(deps.root, 'cache', 'thumbs'),
     repoRoot: deps.repoRoot,
+  })
+  registerSync(app, {
+    db: deps.db,
+    libraryDb: deps.libraryDb ?? deps.db,
+    syncDb: deps.syncDb ?? deps.db,
+    clock,
+    config,
+    dataRoot: deps.root,
+    deviceId: deps.deviceId ?? 'local-pc',
   })
 }

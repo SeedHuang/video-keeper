@@ -5,11 +5,14 @@ import { hasActiveSession } from './auth/session.ts'
 import { systemClock } from './clock.ts'
 import { ConfigError, createConfigService } from './config/settings.ts'
 import { bindAll } from './library/bind.ts'
+import { reconcile } from './library/reconcile.ts'
 import { scanAll } from './library/scan.ts'
 import { buildShards } from './library/shards.ts'
 import { startWatcher } from './library/watch.ts'
 import { resolveFfprobe } from './media/ffprobe.ts'
 import { probePending } from './media/probe.ts'
+import { getOrigin } from './sync/meta.ts'
+import { pruneDeletions, recordDeletion, recordRejection } from './sync/service.ts'
 import { resolveDataRoot } from './db/paths.ts'
 import { ensureDatabases } from './db/migrate.ts'
 import { createLogger } from './logging/logger.ts'
@@ -52,13 +55,21 @@ app.whenReady().then(async () => {
     ensureDatabases(root)
     db = new DatabaseSync(join(root, 'user.db'))
     libraryDb = new DatabaseSync(join(root, 'library.db'))
+    const syncDb = new DatabaseSync(join(root, 'sync.db'))
     const config = createConfigService({ root, logger })
     await startServer({
       port: 7311,
       retries: 3,
       logger,
       register: (appInstance) =>
-        registerRoutes(appInstance, { root, db: db as DatabaseSync, libraryDb: libraryDb as DatabaseSync, logger, config }),
+        registerRoutes(appInstance, {
+          root,
+          db: db as DatabaseSync,
+          libraryDb: libraryDb as DatabaseSync,
+          syncDb,
+          logger,
+          config,
+        }),
     })
 
     // 启动即对账一次：扫描 → 绑定 → 分片 → 异步探测
@@ -76,6 +87,34 @@ app.whenReady().then(async () => {
         },
       })
       void probePending(libraryDb, { root: mediaRoot, bin: resolveFfprobe({ repoRoot: process.cwd() }), logger })
+
+      // 每小时对账；标缺失即写删除事件，供手机进待确认
+      const reconcileTick = () => {
+        try {
+          const nowMs = Date.now()
+          pruneDeletions(syncDb, nowMs)
+          reconcile(libraryDb as DatabaseSync, mediaRoot, {
+            logger,
+            onMissing: (ev) => {
+              const origin = getOrigin(syncDb, ev.rel)
+              recordDeletion(syncDb, {
+                path: ev.rel,
+                sizeBytes: ev.sizeBytes,
+                deviceId: 'local-pc',
+                originDeviceId: origin,
+                deletedAt: nowMs,
+              })
+              if (origin) {
+                recordRejection(syncDb, { path: ev.rel, sizeBytes: ev.sizeBytes, originDeviceId: origin, now: nowMs })
+              }
+            },
+          })
+        } catch (err) {
+          logger.warn('对账失败', { err: String(err) })
+        }
+      }
+      const hourly = setInterval(reconcileTick, 3600_000)
+      hourly.unref?.()
     } catch (err) {
       if (!(err instanceof ConfigError)) logger.error('启动扫描失败', { err })
     }

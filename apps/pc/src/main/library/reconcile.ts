@@ -21,7 +21,12 @@ export interface ReconcileResult {
 export function reconcile(
   db: DatabaseSync,
   resourceRoot: string | null,
-  opts: { now?: number; logger?: Pick<Logger, 'info' | 'warn'> } = {},
+  opts: {
+    now?: number
+    logger?: Pick<Logger, 'info' | 'warn'>
+    /** 刚被标 `missing` 的 media 行：同步服务据此写删除事件 */
+    onMissing?: (event: { rel: string; sizeBytes: number }) => void
+  } = {},
 ): ReconcileResult {
   if (!resourceRoot) throw new ConfigError('E_NO_RESOURCE', '请先选择资源目录', 'not_set')
 
@@ -52,13 +57,14 @@ export function reconcile(
 
     let markedMissing = 0
     const rows = db
-      .prepare("SELECT id, path, state FROM library_file WHERE path LIKE 'media/%'")
-      .all() as { id: string; path: string; state: string }[]
+      .prepare("SELECT id, path, state, size_bytes FROM library_file WHERE path LIKE 'media/%'")
+      .all() as { id: string; path: string; state: string; size_bytes: number }[]
     const mark = db.prepare("UPDATE library_file SET state = 'missing', updated_at = ? WHERE id = ?")
     for (const row of rows) {
       if (onDisk.has(row.path) || row.state === 'missing') continue
       mark.run(now, row.id)
       markedMissing += 1
+      opts.onMissing?.({ rel: row.path, sizeBytes: row.size_bytes })
     }
     db.exec('COMMIT')
 
