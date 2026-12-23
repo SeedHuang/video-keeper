@@ -163,12 +163,14 @@
 
 **Files**：`apps/pc/src/main/library/shards.ts`（建）、`apps/pc/test/shards.test.ts`（建）
 
-- [ ] 生成六顶层键的 snake_case 分片 + `meta.json` 五字段
-- [ ] 内容哈希变化才 `dataVersion+1`；同版本内容与字节都不变
-- [ ] 超 8 MB 按 `id` 首字符切 16 桶；临时文件 + `fsync` + 原子改名，失败保旧
-- [ ] 写 `shards.test.ts`：五字段、版本只增、分桶、失败保旧、六键同构（测试名含 `TC-B2-01`..`TC-B2-05`）
+- [x] 生成六顶层键的 snake_case 分片 + `meta.json` 五字段
+- [x] 内容哈希变化才 `dataVersion+1`；同版本内容与字节都不变
+- [x] 超 8 MB 按 `id` 首字符切 16 桶；临时文件 + `fsync` + 原子改名，失败保旧
+- [x] 写 `shards.test.ts`：五字段、版本只增、分桶、失败保旧、六键同构（测试名含 `TC-B2-01`..`TC-B2-05`）
 
 **验收**：`TC-B2-01`..`TC-B2-05` 全绿；`ipinfo/data/meta.json` 可 `ConvertFrom-Json` 且含五字段。
+
+> 落地偏差：①P3 只写一个 `library.json` 分片，设计的「按 IP kind 拆 `<type>.json`」留 P4（那时才有跨端类型边界）；②分桶键取 `id` 的**末位**十六进制字符，不是设计写的「首字符」——`mat_` / `ip_` 前缀相同，按首字符只会全落一桶；③`maxBytes` 可注入，8 MB 用例用 64 B 触发分桶（造 8 MB 真数据要多几万行，收益不成比例）；④失败保旧靠注入 `write` 抛错验证，真实磁盘满由原子写的 `finally` 兜住。
 
 ## Task 10: 存储汇总与删除（B2）
 
