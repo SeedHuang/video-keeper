@@ -1,6 +1,7 @@
 # P4 双端同步（PRD）
 
-> **状态**：草案（待裁 Q-1 至 Q-8）
+> **状态**：已定稿
+> **定稿**：2026-12-24（用户确认 Q-1 至 Q-8）
 > **创建**：2026-12-23 21:38:14
 > **来源**：`docs/prds/roadmap.md` 第三节 P4 行（「双向增量、断点、拒收、通知」）；设计源 `docs/prds/20261220220000_Begin` 的 `servcies/pc/sync/index.md`、`servcies/android/sync/index.md`、`ui/pc/pages/sync/index.md`、`ui/android/pages/syncCenter/index.md`、`types/pc/pages.md`、`errors.md`、`architecture.md`
 > **适用范围**：仓库 `d:\Seed\video-keeper`，`apps/pc`（同步服务、`sync.db` 三表、同步与设备页）、`apps/android`（同步内核、Room 六表、同步中心页）、`packages/protocol`（同步错误码）；不含抓取（P5）、Android 浏览与播放（P6）、设置与诊断包（P7）
@@ -9,20 +10,20 @@
 
 ---
 
-## 0 结论摘要（待裁）
+## 0 结论摘要（已裁）
 
-| 编号 | 议题 | 选项 | 推荐 | 影响面 / 备注 |
+| 编号 | 议题 | 选项 | 裁定 | 影响面 / 备注 |
 |---|---|---|---|---|
-| Q-1 | Android 端本轮做到什么程度 | A：全套（同步内核 + Room 六表 + 同步中心页 + 存储管理/文件列表）<br>B：同步内核 + 同步中心页，**存储管理与文件列表留 P6** | **B** | 出口三条（续传 / 坏 hash / 拒收）都不依赖文件列表；把它塞进 P4 会让 P4 变成一个含 P6 范围的巨型批次 |
-| Q-2 | 两端 hash 算法取哪个 | A：PC BLAKE3（`@noble/hashes`）+ Android 系统 SHA-256 降级（设计现状）<br>B：两端统一 **SHA-256**，把 BLAKE3 当后置优化 | **B** | A 要求两端都实现「同文件同算法」的协商与降级分支，还要在基线里记算法；B 一套算法、零依赖、`node:crypto` 与 `MessageDigest` 都有。代价是大文件 hash 慢一点，P4 阶段可接受 |
-| Q-3 | 传输块大小 | A：4 MiB（BLAKE3 口径）<br>B：**512 KiB**（SHA-256 降级口径） | **B** | 与 Q-2 选 B 后设计里「SHA-256 时块降到 512 KiB」的约束一致；块小一点也让断点粒度更细，续传损失更少 |
-| Q-4 | 是否本轮做 mDNS 发现 | A：做（`bonjour-service` / `NsdManager`）<br>B：不做，用「上次绑定 IP:端口 + 手动填地址」 | **B** | 发现只是便利；引入 `bonjour-service` 会带原生依赖与防火墙调试成本。出口判据不依赖发现，P7 的诊断页再补 |
-| Q-5 | 通知面走哪条 | A：手机监听端口接 `POST /sync/offer`<br>B：**纯定时（设计里的方案 C）**，PC 不主动推 offer | **B** | 设计 `pc/sync/index.md:148` 本身就把 C 定为第一版默认；B 让 P4 少一整个「手机 HTTP 服务 + 端口生命周期 + 退避」分支，正确性由定时与手动同步保证 |
-| Q-6 | 删除事件与拒收表放哪 | A：落 `sync.db`：三张业务表（`sync_deletion` / `sync_rejected` / `sync_hashcache`）+ 沿用 P1 的 `meta` 作版本表，共四表<br>B：塞进 `library.db` | **A** | P3 已裁「P3 不建删除事件表，事件由 P4 按 manifest 差异推导」；到 P4 该建了，且按 `pc/sync/index.md:269` 的分库口径落 `sync.db`，不污染资源库。版本表沿用 `meta` 与 P3 对 `user.db` 的处理一致 |
-| Q-7 | Android 待确认的五类选择是否全做 | A：全做（`pcDeleted` 删/留/传回、`uploadRejected` 重传/保留不再上传）<br>B：只做「删除副本」与「重新上传」 | **A** | 「拒收可解除」是 P4 出口之一，解除就是 `uploadRejected → 重新上传`；`pcDeleted` 的两条反向选择不做会让「保留副本」无路可走 |
-| Q-8 | 分叉（`forked`）本轮做到哪 | A：只记录 + 诊断抽屉展示，不提供选基线<br>B：做选基线 UI | **A** | 设计 `android/sync/index.md:148` 明确 v1 不提供选基线入口；多 PC 合并本就是 roadmap 的 v2 项 |
+| Q-1 | Android 端本轮做到什么程度 | A：全套（同步内核 + Room 六表 + 同步中心页 + 存储管理/文件列表）<br>B：同步内核 + 同步中心页，**存储管理与文件列表留 P6** | 已裁：**B** | 出口三条（续传 / 坏 hash / 拒收）都不依赖文件列表；把它塞进 P4 会让 P4 变成一个含 P6 范围的巨型批次 |
+| Q-2 | 两端 hash 算法取哪个 | A：PC BLAKE3（`@noble/hashes`）+ Android 系统 SHA-256 降级（设计现状）<br>B：两端统一 **SHA-256**，把 BLAKE3 当后置优化 | 已裁：**B** | A 要求两端都实现「同文件同算法」的协商与降级分支，还要在基线里记算法；B 一套算法、零依赖、`node:crypto` 与 `MessageDigest` 都有。代价是大文件 hash 慢一点，P4 阶段可接受 |
+| Q-3 | 传输块大小 | A：4 MiB（BLAKE3 口径）<br>B：**512 KiB**（SHA-256 降级口径） | 已裁：**B** | 与 Q-2 选 B 后设计里「SHA-256 时块降到 512 KiB」的约束一致；块小一点也让断点粒度更细，续传损失更少 |
+| Q-4 | 是否本轮做 mDNS 发现 | A：做（`bonjour-service` / `NsdManager`）<br>B：不做，用「上次绑定 IP:端口 + 手动填地址」 | 已裁：**B** | 发现只是便利；引入 `bonjour-service` 会带原生依赖与防火墙调试成本。出口判据不依赖发现，P7 的诊断页再补 |
+| Q-5 | 通知面走哪条 | A：手机监听端口接 `POST /sync/offer`<br>B：**纯定时（设计里的方案 C）**，PC 不主动推 offer | 已裁：**B** | 设计 `pc/sync/index.md:148` 本身就把 C 定为第一版默认；B 让 P4 少一整个「手机 HTTP 服务 + 端口生命周期 + 退避」分支，正确性由定时与手动同步保证 |
+| Q-6 | 删除事件与拒收表放哪 | A：落 `sync.db`：三张业务表（`sync_deletion` / `sync_rejected` / `sync_hashcache`）+ 沿用 P1 的 `meta` 作版本表，共四表<br>B：塞进 `library.db` | 已裁：**A** | P3 已裁「P3 不建删除事件表，事件由 P4 按 manifest 差异推导」；到 P4 该建了，且按 `pc/sync/index.md:269` 的分库口径落 `sync.db`，不污染资源库。版本表沿用 `meta` 与 P3 对 `user.db` 的处理一致 |
+| Q-7 | Android 待确认的五类选择是否全做 | A：全做（`pcDeleted` 删/留/传回、`uploadRejected` 重传/保留不再上传）<br>B：只做「删除副本」与「重新上传」 | 已裁：**A** | 「拒收可解除」是 P4 出口之一，解除就是 `uploadRejected → 重新上传`；`pcDeleted` 的两条反向选择不做会让「保留副本」无路可走 |
+| Q-8 | 分叉（`forked`）本轮做到哪 | A：只记录 + 诊断抽屉展示，不提供选基线<br>B：做选基线 UI | 已裁：**A** | 设计 `android/sync/index.md:148` 明确 v1 不提供选基线入口；多 PC 合并本就是 roadmap 的 v2 项 |
 
-一句话结论：P4 交付「PC 同步服务九端点 + `sync.db` 三表 + Android 同步内核与同步中心页」，用 SHA-256 与 512 KiB 块，纯定时、无 mDNS、无 offer；分叉只留痕不裁决。
+一句话结论：P4 交付「PC 同步服务十个端点（offer 不启用）+ `sync.db` 三业务表（版本表沿用 `meta`）+ Android 同步内核与同步中心页」，用 SHA-256 与 512 KiB 块，纯定时、无 mDNS、无 offer；分叉只留痕不裁决。
 
 ## 1 事实基线
 
@@ -232,12 +233,19 @@ P4 同时交付 PC 九端点与 Android 同步内核（Kotlin + Room 六表）�
 | — | 每库一份迁移链（P3 Q-3），`sync.db` 本轮从 1 升到 2 并建三张业务表（版本表沿用 `meta`） |
 | — | P3 不建删除事件表；P4 起由 `sync.db` 承担（Q-6） |
 | — | 渲染层无框架；Android 侧 Compose |
-| Q-1..Q-8 | 本 PRD 待裁，签字后回填本节 |
+| Q-1 | Android 本轮只做同步内核 + 同步中心页；存储管理与文件列表留 P6 |
+| Q-2 | 两端统一 SHA-256（BLAKE3 降为后置优化） |
+| Q-3 | 传输块 512 KiB |
+| Q-4 | 不做 mDNS 发现，用上次绑定地址 + 手填 |
+| Q-5 | 纯定时，`POST /sync/offer` v1 不实现 |
+| Q-6 | 事件与拒收落 `sync.db` 三业务表，版本表沿用 `meta` |
+| Q-7 | 待确认五类选择全做 |
+| Q-8 | 分叉只记 `forked`，不做选基线 UI |
 
 **遗留待确认**
 
-1. Q-2 选 B 后需回写 `servcies/pc/sync/index.md:134` 与 `servcies/android/sync/index.md:120` 的 hash 口径（BLAKE3 → SHA-256，块 512 KiB）。
-2. Q-5 选 B 后需回写 `servcies/pc/sync/index.md:148` 与 `:23`，把 offer 标为「未实现（v1 不启用）」。
+1. ~~Q-2 选 B 后需回写 hash 口径~~ 已回写（2026-12-24）：`servcies/pc/sync/index.md:134` 与 `servcies/android/sync/index.md:120` 均改为「两端统一 SHA-256、块 512 KiB」。
+2. ~~Q-5 选 B 后需回写 offer~~ 已回写（2026-12-24）：`servcies/pc/sync/index.md:149` 增一条「`POST /sync/offer` v1 不实现」，端点表该行按未实现处理。
 3. 删除事件的产生方已定死：**资源库对账把行标 `missing` 时调用同步服务写 `sync_deletion`**，不由同步服务自己监听磁盘；spec 里要写清调用顺序与失败重试。
 4. `errors.json` 里 `E_SYNC_BUSY` / `E_SYNC_REJECTED` 与设计稿的 `E_REJECTED` 命名漂移，B0 一并收敛（保留 `E_REJECTED`，删掉两个 `E_SYNC_*`），并同步 `errors.md`。
 5. Android 删除事件游标「30 天无同步则重置并全量补拉」本轮不进 V 判据，留 P7 诊断项。

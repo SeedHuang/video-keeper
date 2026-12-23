@@ -131,7 +131,7 @@ sequenceDiagram
 | Range / 分块 | 手写 206 或 `range-parser` | OkHttp 带 `Range` 头 | 按块取，不做整包 POST |
 | 服务发现 | `bonjour-service`（mDNS） | `NsdManager`（系统自带） | 找不到就退回上次 IP 或手动填 |
 | WebSocket（可选） | `ws` | OkHttp WebSocket | 只传信号 |
-| hash | `@noble/hashes`（BLAKE3） | 系统 SHA-256 降级 | 与 [Android 同步](../../android/sync/index.md) 的降级规则一致 |
+| hash | `node:crypto` 的 SHA-256 | 系统 SHA-256（`MessageDigest`） | 两端统一 SHA-256，块 512 KiB（P4 2026-12-24 裁定，取代原 BLAKE3 + 降级方案；BLAKE3 作为后置优化） |
 | 队列 / 限速 | `p-queue` 或自写令牌桶 | WorkManager | 定时与重试 |
 
 - 数据面的语义（块、hash 回执、断点、基线、删除事件）自己实现，库只负责搬字节与发现。
@@ -146,6 +146,7 @@ sequenceDiagram
 | C 纯定时 | 只靠手机定时任务 | 最简单、最稳 | 变更要等一个周期 |
 
 - **第一版默认 C**：定时同步是正确性来源；A 作为可选加速，默认关闭，由用户在同步页手动开启，接不到就等下一轮。
+- **P4 裁定（2026-12-24）：`POST /sync/offer` v1 不实现**。第二节点点表里该行按「未实现」处理，手机会话也不监听端口；到达率完全由定时与手动同步保证。
 - B 只在确实需要秒级到达时再加，且只升级通知，不动数据面。
 - 手机是否长期监听端口是可逆选择：关掉监听不影响同步，只影响 offer 的到达率。
 
