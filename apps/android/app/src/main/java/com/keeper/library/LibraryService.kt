@@ -12,6 +12,7 @@ class LibraryService(
     private val db: KeeperLibraryDatabase,
     private val files: (relativePath: String) -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
+    private val playback: (suspend (Int) -> List<com.keeper.playback.PlaybackRecordEntity>)? = null,
 ) {
     private val dao get() = db.libraryDao()
 
@@ -112,6 +113,37 @@ class LibraryService(
 
     suspend fun getMaterials(ipId: String): List<MaterialVM> = playableMaterials(ipId)
 
+    /** 首页播放记录：每组最多 `perGroup` 张（默认 2） */
+    suspend fun getHomePlayback(perGroup: Int = 2): List<PlaybackGroupVM> {
+        val loader = playback ?: return emptyList()
+        return rollup(loader(HOME_RECORD_LIMIT), perGroup)
+    }
+
+    /** 回卷：季 / 专辑按父组归并，取组内 `updatedAt` 最大的一条为 `lastIpId` */
+    suspend fun rollup(records: List<com.keeper.playback.PlaybackRecordEntity>, perGroup: Int = 2): List<PlaybackGroupVM> {
+        if (records.isEmpty()) return emptyList()
+        val buckets = linkedMapOf<String, MutableList<com.keeper.playback.PlaybackRecordEntity>>()
+        val kinds = mutableMapOf<String, String>()
+        records.forEach { record ->
+            val group = dao.groupOf(record.ipId)
+            val key = group?.parentId ?: record.ipId
+            kinds[key] = group?.kind ?: "single"
+            buckets.getOrPut(key) { mutableListOf() } += record
+        }
+        return buckets.map { (key, list) ->
+            val ordered = list.sortedByDescending { it.updatedAt }
+            val items = ordered.take(perGroup).mapNotNull { record ->
+                dao.getIp(record.ipId)?.let { CardVM(it.id, it.zhName, it.poster, it.kind) }
+            }
+            val label = if (kinds[key] == "album") {
+                "已听 ${list.size} / ${dao.albumItemCount(key)} 首"
+            } else {
+                null
+            }
+            PlaybackGroupVM(key, kinds[key] ?: "single", ordered.first().ipId, items, label)
+        }
+    }
+
     private suspend fun playableMaterials(ipId: String): List<MaterialVM> =
         dao.syncedMaterials(ipId)
             .filter { files(it.path) }
@@ -152,6 +184,7 @@ class LibraryService(
     companion object {
         const val CAROUSEL_LIMIT = 3
         const val AUTO_PLAY_MS = 5_000L
+        const val HOME_RECORD_LIMIT = 200
         private const val SYNCED = "synced"
 
         private val QUICK_ENTRIES = listOf(

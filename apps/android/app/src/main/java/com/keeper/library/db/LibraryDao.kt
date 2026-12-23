@@ -137,6 +137,20 @@ interface LibraryDao {
     )
     suspend fun creditsRows(ipId: String): List<BrowseRow>
 
+    /** 终端 IP 的所属组（季 / 专辑），无父组返回空 */
+    @Query(
+        """
+        SELECT e.parent_id AS parentId, n.kind AS kind
+        FROM ip_edge e JOIN ip_node n ON n.id = e.parent_id
+        WHERE e.child_id = :ipId AND e.relation IN ('season_episode','album_item')
+        LIMIT 1
+        """,
+    )
+    suspend fun groupOf(ipId: String): GroupRow?
+
+    @Query("SELECT COUNT(*) FROM ip_edge WHERE parent_id = :parentId AND relation = 'album_item'")
+    suspend fun albumItemCount(parentId: String): Int
+
     /** 搜索候选三源：标题 LIKE / FTS 命中 id / 人物或标签回表 */
     @Query(
         """

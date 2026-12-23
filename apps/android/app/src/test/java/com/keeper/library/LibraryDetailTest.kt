@@ -36,7 +36,7 @@ class LibraryDetailTest {
         db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), KeeperLibraryDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        service = LibraryService(db, files = { true }) { FIXED_NOW }
+        service = LibraryService(db, files = { true }, clock = { FIXED_NOW })
     }
 
     @After

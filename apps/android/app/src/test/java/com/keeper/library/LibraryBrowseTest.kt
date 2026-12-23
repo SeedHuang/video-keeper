@@ -35,7 +35,7 @@ class LibraryBrowseTest {
         db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), KeeperLibraryDatabase::class.java)
             .allowMainThreadQueries()
             .build()
-        service = LibraryService(db, files = { true }) { FIXED_NOW }
+        service = LibraryService(db, files = { true }, clock = { FIXED_NOW })
     }
 
     @After
@@ -151,7 +151,7 @@ class LibraryBrowseTest {
         movie("mv-pending", "未同步", 2_000L, syncState = "pending")
         movie("mv-missing", "文件缺失", 3_000L)
 
-        val strict = LibraryService(db, files = { it != "media/video/mv-missing.mp4" }) { FIXED_NOW }
+        val strict = LibraryService(db, files = { it != "media/video/mv-missing.mp4" }, clock = { FIXED_NOW })
         assertTrue(strict.isPlayable("mv-ok"))
         assertEquals(PlayableDecision.NotSynced, strict.playableDecision("mv-pending"))
         assertEquals(PlayableDecision.FileMissing, strict.playableDecision("mv-missing"))

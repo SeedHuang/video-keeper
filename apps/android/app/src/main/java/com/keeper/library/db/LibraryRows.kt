@@ -45,3 +45,9 @@ data class SearchRow(
     val contentType: String?,
     val createdAt: Long,
 )
+
+/** 终端 IP 的所属组：季 / 专辑；无父组时返回 null（单体记录） */
+data class GroupRow(
+    val parentId: String,
+    val kind: String,
+)

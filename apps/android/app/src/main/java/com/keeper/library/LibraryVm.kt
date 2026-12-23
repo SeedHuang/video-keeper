@@ -64,3 +64,12 @@ data class AlbumPageData(
     val items: List<CardVM>,
     val empty: Boolean,
 )
+
+/** 首页播放记录组：季 / 专辑回卷成一组，`lastIpId` 取组内最近一条 */
+data class PlaybackGroupVM(
+    val id: String,
+    val kind: String,
+    val lastIpId: String,
+    val items: List<CardVM>,
+    val rollupLabel: String?,
+)

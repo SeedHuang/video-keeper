@@ -337,6 +337,7 @@
 | Task 5（B1） | 完成 | `LibraryService` 增 `getDetail` / `getAlbumGroup` / `getMaterials`；`LibraryDao` 增 `childRows` / `syncedMaterials` / `seasonOfEpisode` / `virtualSeasonCandidates` / `creditsRows`；`app/src/test/java/com/keeper/library/LibraryDetailTest.kt` | `testDebugUnitTest --tests '*LibraryDetailTest*'` → `BUILD SUCCESSFUL`；`tc_b1_09`..`tc_b1_11` 命中 | 虚拟第 1 季只在查询层合成，`ip_node.kind='season'` 行数不变；无效 id 三次一致返回 null |
 | Task 6（B1） | 完成 | `.../library/SearchService.kt`；`LibraryDao` 增搜索三源与历史四方法；`app/src/test/java/com/keeper/library/SearchServiceTest.kt` | `testDebugUnitTest --tests '*SearchServiceTest*'` → `BUILD SUCCESSFUL`；`tc_b1_12`..`tc_b1_15` 命中 | 中文走主表 LIKE（FTS4 丢弃 CJK），拼音用注入 `romanizer`；建议 ≤5 条且不带高亮；历史每 scope 10 条 |
 | Task 7（B2） | 完成 | `.../playback/PlaybackRecordService.kt`；`PlaybackDao` 增 `listRecent` / `count`；`app/src/test/java/com/keeper/playback/PlaybackWriteTest.kt` | `testDebugUnitTest --tests '*PlaybackWriteTest*'` → `BUILD SUCCESSFUL`；`tc_b2_01`..`tc_b2_06` 命中 | 5 秒节拍由注入 `clock` 判；`play_count` 只在本次播放首次跨 95% +1；非终端 IP 显式返回 false 不写行 |
-| Task 8–14 | 未开始 | — | — | Task 8（回卷 `getResume`/`group`）与 B3 起待开工 |
+| Task 8（B2） | 完成 | `LibraryService` 增 `rollup` / `getHomePlayback`；`LibraryVm` 增 `PlaybackGroupVM`；`LibraryDao` 增 `groupOf` / `albumItemCount`；`app/src/test/java/com/keeper/library/LibraryRollupTest.kt` | `testDebugUnitTest --tests '*LibraryRollupTest*'` → `BUILD SUCCESSFUL`；`tc_b2_07` 命中 | 组内 `updatedAt` 最大者为 `lastIpId`；首页每组 ≤2；专辑组 `rollupLabel = 已听 X / Y 首` |
+| Task 9–14 | 未开始 | — | — | B3 播放器起待开工 |
 
 实测两处与原文偏差，已同步：①`@Database` 注解是编译期保留，运行期反射取不到 `exportSchema`，`TC-B0-06` 改按源码文本 + schema JSON 判；②FTS4 默认 simple 分词丢弃 CJK，中文检索改走主表 `zh_name LIKE`（见 spec §3.2 实测修正）。
