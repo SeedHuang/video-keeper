@@ -23,12 +23,36 @@ interface ImportDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFts(rows: List<IpFtsEntity>)
 
-    @Query("DELETE FROM ip_fts WHERE ip_id = :ipId")
-    suspend fun deleteFtsByIp(ipId: String)
+    @Query("DELETE FROM ip_fts WHERE ip_id IN (:ipIds)")
+    suspend fun deleteFtsByIps(ipIds: List<String>)
+
+    @Query("DELETE FROM ip_fts")
+    suspend fun clearFts()
+
+    @Query("SELECT * FROM ip_node")
+    suspend fun selectAllNodes(): List<IpNodeEntity>
 
     @Query("SELECT COUNT(*) FROM ip_node")
     suspend fun countNodes(): Int
 
     @Query("SELECT COUNT(*) FROM ip_fts")
     suspend fun countFts(): Int
+
+    @Query("SELECT COUNT(*) FROM ip_edge")
+    suspend fun countEdges(): Int
+
+    @Query("SELECT COUNT(*) FROM material")
+    suspend fun countMaterials(): Int
+
+    @Query("SELECT COUNT(*) FROM material_binding")
+    suspend fun countBindings(): Int
+
+    @Query("SELECT MAX(updated_at) FROM ip_node")
+    suspend fun maxNodeUpdatedAt(): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putMeta(meta: LibraryMetaEntity)
+
+    @Query("SELECT value FROM library_meta WHERE key = :key")
+    suspend fun getMeta(key: String): String?
 }

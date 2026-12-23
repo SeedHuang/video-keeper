@@ -12,7 +12,7 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "ip_fts")
 @Fts4
 data class IpFtsEntity(
-    @PrimaryKey @ColumnInfo(name = "rowid") val rowId: Long = 0,
+    @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "rowid") val rowId: Long = 0,
     @ColumnInfo(name = "ip_id") val ipId: String,
     @ColumnInfo(name = "zh_name") val zhName: String,
     @ColumnInfo(name = "foreign_name") val foreignName: String?,
