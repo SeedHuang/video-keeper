@@ -13,6 +13,8 @@ export const KeeperErrorCode = {
   E_NOT_SAME_NETWORK: { code: 1011, message: '不在同一网络' },
   E_VERSION_MISMATCH: { code: 1012, message: '版本不匹配' },
   E_NOT_LOGGED_IN: { code: 1013, message: '尚未登录' },
+  E_PATH_NOT_FOUND: { code: 1014, message: '路径不存在' },
+  E_PATH_NOT_ALLOWED: { code: 1015, message: '这个位置不能作为资源目录' },
   E_SYNC_BUSY: { code: 2001, message: '同步忙' },
   E_SYNC_REJECTED: { code: 2002, message: '文件被拒收' },
   E_INTERNAL: { code: 9000, message: '内部错误' },

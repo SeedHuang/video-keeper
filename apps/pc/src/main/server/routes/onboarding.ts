@@ -21,9 +21,9 @@ export function registerOnboarding(app: FastifyInstance, deps: { db: DatabaseSyn
     }
     if (step === 1) {
       const v = validateResourceRoot(body.payload?.resourceRoot ?? '')
-      if (!v) {
+      if (!v.ok) {
         reply.code(400)
-        return { error: 'E_INTERNAL', reason: '资源目录不合法' }
+        return { error: v.code, reason: v.reason, message: v.message }
       }
     }
     return completeStep(db, step)

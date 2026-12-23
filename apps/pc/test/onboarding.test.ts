@@ -30,9 +30,9 @@ test('TC-B3-04 目录校验接受绝对可写路径', () => {
 })
 
 test('TC-B3-05 第 1 步只校验不扫描：相对路径、磁盘根、主目录都拒绝', () => {
-  assert.equal(validateResourceRoot('relative/path'), null)
-  assert.equal(validateResourceRoot('C:\\'), null)
-  assert.equal(validateResourceRoot(''), null)
+  assert.equal(validateResourceRoot('relative/path').ok, false)
+  assert.equal(validateResourceRoot('C:\\').ok, false)
+  assert.equal(validateResourceRoot('').ok, false)
 })
 
 test('TC-B3-10 TC-B3-11 「稍后再配」不影响完成判定', () => {

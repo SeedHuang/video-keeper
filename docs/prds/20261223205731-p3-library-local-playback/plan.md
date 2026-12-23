@@ -70,12 +70,14 @@
 
 **Files**：`apps/pc/src/main/config/{settings,whitelist,atomic-json}.ts`（建）、`apps/pc/src/main/onboarding/resource-root.ts`（改）、`apps/pc/src/main/server/routes/config.ts`（建）、`apps/pc/test/config.test.ts`（建）
 
-- [ ] `atomic-json.ts`：临时文件 → `fsync` → `rename`，写前留 `.bak`；读失败先 `.bak` 再默认值
-- [ ] `whitelist.ts`：六项常量 + `getWhitelist()` 返回副本，无写接口
-- [ ] `settings.ts`：六键读写、未知键保留、类型不符回退默认值并 `warn`、写成功才广播
-- [ ] `resource-root.ts` 改为返回 `{ok} | {reason}`，只读映射 `E_READONLY`、未设置映射 `E_NO_RESOURCE`
-- [ ] `routes/config.ts`：`GET /api/config`、`PUT /api/config`、`POST /api/config/resource-root`
-- [ ] 写 `config.test.ts`：六键读写/原子写、白名单、六条校验逐条、`E_NO_RESOURCE` 409、未知键与类型回退、损坏两级回退（测试名含 `TC-B0-05`..`TC-B0-10`）
+- [x] `atomic-json.ts`：临时文件 → `fsync` → `rename`，写前留 `.bak`；读失败先 `.bak` 再默认值
+- [x] `whitelist.ts`：六项常量 + `getWhitelist()` 返回副本，无写接口
+- [x] `settings.ts`：六键读写、未知键保留、类型不符回退默认值并 `warn`、写成功才广播
+- [x] `resource-root.ts` 改为返回 `{ok} | {reason}`，只读映射 `E_READONLY`、未设置映射 `E_NO_RESOURCE`
+- [x] `routes/config.ts`：`GET /api/config`、`PUT /api/config`、`POST /api/config/resource-root`
+- [x] 写 `config.test.ts`：六键读写/原子写、白名单、六条校验逐条、`E_NO_RESOURCE` 409、未知键与类型回退、损坏两级回退（测试名含 `TC-B0-05`..`TC-B0-10`）
+
+> 落地偏差：①「不存在 / 位置不允许」没有现成错误码，`errors.json` 新增 `E_PATH_NOT_FOUND`（1014）与 `E_PATH_NOT_ALLOWED`（1015），已 `pnpm gen` 同步两侧；②TC-B0-05 步骤 2 的「fs 打桩记录调用顺序」改为可观察等价判据——中间产物名 ≠ `config.json`、成功后无 `*.tmp` 残骸、序列化失败时旧内容不变；③根目录校验多注入一个 `canWrite` 参数，只为让「不可写」这一条能单测（生产仍走 `accessSync`）。
 
 **验收**：`pnpm --filter @keeper/pc test` → `TC-B0-05`..`TC-B0-10` 全绿；`curl -s http://127.0.0.1:7311/api/config` 返回含 `settings` 与 `resourceRoot` 的 JSON。
 

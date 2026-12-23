@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
       port: 7311,
       retries: 3,
       logger,
-      register: (appInstance) => registerRoutes(appInstance, { root, db: db as DatabaseSync }),
+      register: (appInstance) => registerRoutes(appInstance, { root, db: db as DatabaseSync, logger }),
     })
   } catch (err) {
     logger.error('启动失败', { err })

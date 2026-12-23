@@ -9,6 +9,7 @@ function dayStamp(d = new Date()): string {
 
 export interface Logger {
   info(msg: string, ctx?: unknown): void
+  warn(msg: string, ctx?: unknown): void
   error(msg: string, ctx?: unknown): void
   file: string
 }
@@ -33,6 +34,7 @@ export function createLogger(opts: { root: string }): Logger {
 
   return {
     info: (msg, ctx) => write('INFO', msg, ctx),
+    warn: (msg, ctx) => write('WARN', msg, ctx),
     error: (msg, ctx) => write('ERROR', msg, ctx),
     file,
   }
