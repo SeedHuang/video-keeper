@@ -137,6 +137,71 @@ interface LibraryDao {
     )
     suspend fun creditsRows(ipId: String): List<BrowseRow>
 
+    /** 搜索候选三源：标题 LIKE / FTS 命中 id / 人物或标签回表 */
+    @Query(
+        """
+        SELECT n.id AS id, n.zh_name AS title, n.poster AS poster, n.kind AS kind,
+               n.content_type AS contentType, n.created_at AS createdAt
+        FROM ip_node n
+        WHERE n.zh_name LIKE '%' || :word || '%' AND $SCOPE_FILTER
+        """,
+    )
+    suspend fun likeCandidates(scopeClass: String?, scopeType: String?, word: String): List<SearchRow>
+
+    @Query(
+        """
+        SELECT n.id AS id, n.zh_name AS title, n.poster AS poster, n.kind AS kind,
+               n.content_type AS contentType, n.created_at AS createdAt
+        FROM ip_node n
+        WHERE n.id IN (:ids) AND $SCOPE_FILTER
+        """,
+    )
+    suspend fun idCandidates(scopeClass: String?, scopeType: String?, ids: List<String>): List<SearchRow>
+
+    @Query(
+        """
+        SELECT n.id AS id, n.zh_name AS title, n.poster AS poster, n.kind AS kind,
+               n.content_type AS contentType, n.created_at AS createdAt
+        FROM ip_node n
+        WHERE $SCOPE_FILTER AND (
+          EXISTS (SELECT 1 FROM cast_pair c JOIN ip_node p ON p.id = c.actor_id
+                  WHERE c.ip_id = n.id AND p.zh_name LIKE '%' || :word || '%')
+          OR EXISTS (SELECT 1 FROM ip_tag t JOIN tag g ON g.id = t.tag_id
+                  WHERE t.ip_id = n.id AND g.zh_name LIKE '%' || :word || '%')
+        )
+        """,
+    )
+    suspend fun otherFieldCandidates(scopeClass: String?, scopeType: String?, word: String): List<SearchRow>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putHistory(row: SearchHistoryEntity)
+
+    @Query("SELECT word FROM search_history WHERE scope = :scope ORDER BY at DESC LIMIT 10")
+    suspend fun history(scope: String): List<String>
+
+    @Query(
+        """
+        DELETE FROM search_history WHERE scope = :scope AND word NOT IN (
+          SELECT word FROM search_history WHERE scope = :scope ORDER BY at DESC LIMIT 10
+        )
+        """,
+    )
+    suspend fun trimHistory(scope: String)
+
+    @Query("DELETE FROM search_history WHERE word = :word AND scope = :scope")
+    suspend fun removeHistory(word: String, scope: String)
+
+    @Query("DELETE FROM search_history WHERE scope = :scope")
+    suspend fun clearHistory(scope: String)
+
+    companion object {
+        /** scope 硬边界：`video` / `sound` 按大类，单类型按 `content_type`，都不传则不限 */
+        const val SCOPE_FILTER = "(:scopeType IS NULL OR n.content_type = :scopeType) " +
+            "AND (n.content_type IS NOT NULL OR n.kind IN ('season','album','tvseries')) AND " +
+            "(:scopeClass IS NULL OR (:scopeClass = 'video' AND n.content_type IN ('movie','episode','shortVideo')) " +
+            "OR (:scopeClass = 'sound' AND n.content_type IN ('music','audiobook')))"
+    }
+
     @Query("SELECT value FROM library_meta WHERE key = :key")
     suspend fun getMeta(key: String): String?
 

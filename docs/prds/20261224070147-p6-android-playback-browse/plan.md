@@ -335,6 +335,7 @@
 | Task 3（B1） | 完成 | `.../library/ImportService.kt`；`ImportDao` 扩 9 个方法；`app/src/test/java/com/keeper/library/ImportServiceTest.kt` | `testDebugUnitTest --tests '*ImportServiceTest*'` → `BUILD SUCCESSFUL`；`tc_b1_01`..`tc_b1_04` 与 `tc_b0_11` 命中 | 版本键 `fragmentVersion:{type}`；坏片单事务回滚；空片只前移版本 |
 | Task 4（B1） | 完成 | `.../library/{LibraryVm,LibraryService}.kt`；`LibraryDao` 增 `browseRows` / `countBrowse` / `playableRows`；`app/src/test/java/com/keeper/library/LibraryBrowseTest.kt` | `testDebugUnitTest --tests '*LibraryBrowseTest*'` → `BUILD SUCCESSFUL`；`tc_b1_05`..`tc_b1_08` 与 `tc_b3_17` 命中 | `CAROUSEL_LIMIT = 3`（Q-7 裁 A）；`sync_state` 只认 `synced` 字面量 |
 | Task 5（B1） | 完成 | `LibraryService` 增 `getDetail` / `getAlbumGroup` / `getMaterials`；`LibraryDao` 增 `childRows` / `syncedMaterials` / `seasonOfEpisode` / `virtualSeasonCandidates` / `creditsRows`；`app/src/test/java/com/keeper/library/LibraryDetailTest.kt` | `testDebugUnitTest --tests '*LibraryDetailTest*'` → `BUILD SUCCESSFUL`；`tc_b1_09`..`tc_b1_11` 命中 | 虚拟第 1 季只在查询层合成，`ip_node.kind='season'` 行数不变；无效 id 三次一致返回 null |
-| Task 6–14 | 未开始 | — | — | B1 的 Task 6 与 B2 起待开工 |
+| Task 6（B1） | 完成 | `.../library/SearchService.kt`；`LibraryDao` 增搜索三源与历史四方法；`app/src/test/java/com/keeper/library/SearchServiceTest.kt` | `testDebugUnitTest --tests '*SearchServiceTest*'` → `BUILD SUCCESSFUL`；`tc_b1_12`..`tc_b1_15` 命中 | 中文走主表 LIKE（FTS4 丢弃 CJK），拼音用注入 `romanizer`；建议 ≤5 条且不带高亮；历史每 scope 10 条 |
+| Task 7–14 | 未开始 | — | — | B2 起待开工 |
 
 实测两处与原文偏差，已同步：①`@Database` 注解是编译期保留，运行期反射取不到 `exportSchema`，`TC-B0-06` 改按源码文本 + schema JSON 判；②FTS4 默认 simple 分词丢弃 CJK，中文检索改走主表 `zh_name LIKE`（见 spec §3.2 实测修正）。

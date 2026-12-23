@@ -10,7 +10,16 @@ data class PageQuery(val offset: Int = 0, val limit: Int = DEFAULT_PAGE_LIMIT) {
 data class PageResult<T>(val items: List<T>, val total: Int, val hasMore: Boolean)
 
 /** 列表 / 轮播用的最小卡片视图：标题与封面来自 `ip_node`，不拼副行 */
-data class CardVM(val id: String, val title: String, val poster: String?, val kind: String)
+data class CardVM(
+    val id: String,
+    val title: String,
+    val poster: String?,
+    val kind: String,
+    val highlights: List<HighlightRange> = emptyList(),
+)
+
+/** 高亮区间按 UTF-16 下标，只标标题字段 */
+data class HighlightRange(val start: Int, val end: Int)
 
 /** 首页六类快捷入口：`count = 0` 时置灰且不给角标 */
 data class IconButtonVM(

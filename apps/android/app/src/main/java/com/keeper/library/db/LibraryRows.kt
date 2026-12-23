@@ -35,3 +35,13 @@ data class MaterialRow(
     val lang: String?,
     val name: String,
 )
+
+/** 搜索候选行：相关性在服务层按四档计算 */
+data class SearchRow(
+    val id: String,
+    val title: String,
+    val poster: String?,
+    val kind: String,
+    val contentType: String?,
+    val createdAt: Long,
+)
