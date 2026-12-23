@@ -150,12 +150,14 @@
 
 **Files**：`apps/pc/src/main/media/thumbnails.ts`（建）、`apps/pc/src/main/server/routes/library.ts`（建）、`apps/pc/test/thumb.test.ts`（建）
 
-- [ ] `getThumb(relPath)`：缓存存在直接返回；否则 `ffmpeg -ss 1 -frames:v 1` 落 `cache/thumbs/<mat_>.jpg`
-- [ ] 单图 > 200 KB 时按质量降档重出；`ffmpeg` 缺失时抛可映射 503 的错误
-- [ ] 扫描/对账不调用它（不预热）
-- [ ] 写 `thumb.test.ts`：按需生成、二次命中 mtime 不变、不预热（测试名含 `TC-B1-21`..`TC-B1-23`）
+- [x] `getThumb(relPath)`：缓存存在直接返回；否则 `ffmpeg -ss 1 -frames:v 1` 落 `cache/thumbs/<mat_>.jpg`
+- [x] 单图 > 200 KB 时按质量降档重出；`ffmpeg` 缺失时抛可映射 503 的错误
+- [x] 扫描/对账不调用它（不预热）
+- [x] 写 `thumb.test.ts`：按需生成、二次命中 mtime 不变、不预热（测试名含 `TC-B1-21`..`TC-B1-23`）
 
 **验收**：`TC-B1-21`..`TC-B1-23` 全绿；`resource` 下 `Get-ChildItem -Recurse -Filter *.jpg` 不因缩略图新增。
+
+> 落地偏差：①抽帧动作通过 `render` 注入（单测写假图），本机没有可截帧的真视频样本，真 `ffmpeg` 路径留人工；②「> 200 KB 降档」实现为换质量参数重出一次，单测只断言最终 ≤ 200 KB；③`ffmpeg` 不可用时抛 `ThumbError('E_THUMB_UNAVAILABLE')`，HTTP 503 的映射在 Task 12 的路由里接。
 
 ## Task 9: `ipinfo` 分片与版本（B2）
 
