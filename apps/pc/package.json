@@ -3,15 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "src/main/index.ts",
+  "main": "dist/main/index.js",
   "devDependencies": {
-    "@keeper/tsconfig": "workspace:*"
+    "@keeper/tsconfig": "workspace:*",
+    "electron": "44.4.5"
   },
   "dependencies": {
     "fastify": "5.6.1"
   },
   "scripts": {
-    "dev": "electron .",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "pnpm build && electron .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test"
   }
