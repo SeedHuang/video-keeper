@@ -124,23 +124,27 @@
 
 **Files**：`apps/pc/src/main/media/probe.ts`（建）、`apps/pc/src/main/library/scan.ts`（改）、`apps/pc/test/probe.test.ts`（建）
 
-- [ ] `probe.ts`：调 `ffprobe -print_format json`，归一成九类字段（容器/时长/码率/编码/resolution/fps/位深/HDR/音轨/字幕轨）
-- [ ] `scan.ts`：读旧行 `probe_json` 的缓存键，三者一致则跳过探测调用
-- [ ] 失败路径：`probe_state='failed'` + 原因，同批其余继续
-- [ ] 写 `probe.test.ts`：九类字段、失败不拖累、缓存命中只调 1 次、size/mtime 变体重探、内嵌音轨不建物料（测试名含 `TC-B1-11`..`TC-B1-15`）
+- [x] `probe.ts`：调 `ffprobe -print_format json`，归一成九类字段（容器/时长/码率/编码/resolution/fps/位深/HDR/音轨/字幕轨）
+- [x] `scan.ts`：读旧行 `probe_json` 的缓存键，三者一致则跳过探测调用
+- [x] 失败路径：`probe_state='failed'` + 原因，同批其余继续
+- [x] 写 `probe.test.ts`：九类字段、失败不拖累、缓存命中只调 1 次、size/mtime 变体重探、内嵌音轨不建物料（测试名含 `TC-B1-11`..`TC-B1-15`）
 
 **验收**：`TC-B1-11`..`TC-B1-15` 全绿；打桩计数断言「第二次扫描调用次数 = 1」。
+
+> 落地偏差：①失败原因要落库（TC-B1-12 步骤 5）但 V-8 又要求 `probe_json` 为空，故 `library.db` 迁到 v2 加 `probe_error` 与 `lang` 两列（`db-library.test.ts` 的版本期望同步改成 2）；②缓存命中靠 `insertPendingFile` 的 UPSERT：只有 `size` 或 `mtime` 变才置 `pending`，否则连 `updated_at` 都不动；③`mtime` 统一取 `Math.floor(mtimeMs)`，否则 `utimesSync` 的亚毫秒抖动会让缓存误判（TC-B1-14 例 C 的首版就是这么红的）；④TC-B1-15 的外挂音轨用 `.flac`，因为 `.mka` 不在 `types/file.md` 的音频枚举里，不猜格式。
 
 ## Task 7: 身份规则与自动绑定（B1）
 
 **Files**：`apps/pc/src/main/library/{identity,bind}.ts`（建）、`apps/pc/test/bind.test.ts`（建）
 
-- [ ] `identity.ts`：`normalizeTitle()`（去空格/全角转半角/小写）、`ipId()`、`matId()`（相对路径哈希）
-- [ ] `bind.ts`：字幕同名/同前缀绑 `role='subtitle'`、`.lrc` 绑音频 `role='lyric'`、语言后缀 `und` 兜底、重名保留 `srt` 另一条标 `rejected`
-- [ ] 无主物料 `state='orphan'`，分片阶段过滤
-- [ ] 写 `bind.test.ts`：id 稳定、字幕/歌词绑定、orphan、语言兜底、改名旧删新增（测试名含 `TC-B1-16`..`TC-B1-20`）
+- [x] `identity.ts`：`normalizeTitle()`（去空格/全角转半角/小写）、`ipId()`、`matId()`（相对路径哈希）
+- [x] `bind.ts`：字幕同名/同前缀绑 `role='subtitle'`、`.lrc` 绑音频 `role='lyric'`、语言后缀 `und` 兜底、重名保留 `srt` 另一条标 `rejected`
+- [x] 无主物料 `state='orphan'`，分片阶段过滤
+- [x] 写 `bind.test.ts`：id 稳定、字幕/歌词绑定、orphan、语言兜底、改名旧删新增（测试名含 `TC-B1-16`..`TC-B1-20`）
 
 **验收**：`TC-B1-16`..`TC-B1-20` 全绿；同一标题两次扫描 `ip_` 字符串相等。
+
+> 落地偏差：①TC-B1-20 用「移动到子目录」而不是「改名」——改名会改标题，`ip_` 必变，与判据「`ip_id` 保持不变」自相矛盾；移动只改路径，正好验「`mat_` 变而 `ip_` 不变」；②外挂音轨判 `role='track'` 的规则是「同目录存在标题为其前缀的视频物料」（`dual.track.flac` 挂到 `dual.mkv`），设计稿没给判定式，这是本 spec 补的可机判形态；③`bindAll` 由上层在扫描/对账后调用，服务装配留 Task 12；④同语言重名只在同目录同标题内比较，跨目录不算重名。
 
 ## Task 8: 缩略图按需生成（B1）
 

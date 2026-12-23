@@ -106,7 +106,7 @@ export function scanAll(db: DatabaseSync, resourceRoot: string | null, opts: Sca
         kind: cls.kind,
         format: cls.format,
         size: item.size,
-        mtime: statSync(join(resourceRoot, ...item.relPath.split('/'))).mtimeMs,
+        mtime: Math.floor(statSync(join(resourceRoot, ...item.relPath.split('/'))).mtimeMs),
         now,
       })
     }

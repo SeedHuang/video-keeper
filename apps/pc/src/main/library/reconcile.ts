@@ -45,7 +45,7 @@ export function reconcile(
         kind: cls.kind,
         format: cls.format,
         size: f.size,
-        mtime: statSync(join(resourceRoot, ...f.relPath.split('/'))).mtimeMs,
+        mtime: Math.floor(statSync(join(resourceRoot, ...f.relPath.split('/'))).mtimeMs),
         now,
       })
     }

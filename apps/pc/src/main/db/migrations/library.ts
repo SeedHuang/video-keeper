@@ -42,6 +42,12 @@ INSERT OR IGNORE INTO library_meta (key, value) VALUES ('schemaVersion', '1');
 `
 
 export const LIBRARY_CHAIN: MigrationChain = {
-  target: 1,
-  steps: { 1: SCHEMA_LIBRARY_V1 },
+  target: 2,
+  steps: {
+    1: SCHEMA_LIBRARY_V1,
+    2: `
+ALTER TABLE library_file ADD COLUMN probe_error TEXT;
+ALTER TABLE library_file ADD COLUMN lang TEXT;
+`,
+  },
 }
