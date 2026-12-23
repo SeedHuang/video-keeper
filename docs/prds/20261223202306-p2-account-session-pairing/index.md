@@ -1,6 +1,7 @@
 # P2 账号、会话与配对（PRD）
 
-> **状态**：草案（待评审）
+> **状态**：已定稿
+> **定稿**：2026-12-23（用户确认 Q-1 至 Q-5，designing-testcase-first 代签）
 > **创建**：2026-12-23 20:23:06
 > **来源**：`docs/prds/roadmap.md` 第三节 P2 行（「注册、登录、锁定、配对手机」）；设计源 `docs/prds/20261220220000_Begin` 的 `security.md`、`servcies/pc/user/index.md`、`servcies/android/user/index.md`、`ui/pc/pages/{onboarding,login}/index.md`、`ui/android/pages/login/index.md`
 > **适用范围**：仓库 `d:\Seed\video-keeper`，`apps/pc`（账号库、会话、二维码、绑定）、`apps/android`（登录壳，是否新建见 Q-1）、`packages/protocol`（错误码扩列）；不含资源库、同步、抓取、播放
@@ -11,13 +12,13 @@
 
 ## 0 结论摘要（已裁 / 待裁）
 
-| 编号 | 议题 | 候选裁定 | 前置 / 备注 |
+| 编号 | 议题 | 裁定 | 前置 / 备注 |
 |---|---|---|---|
-| Q-1 | P2 是否新建 Android 工程并落登录页 | 推荐：**是**，只建最小 Gradle 工程（登录 + 会话存储 + 扫码授权），播放与列表留 P6 | 没有手机端就无法实现 roadmap P2 的出口判据「扫码后可登录」；当前仓只有 Kotlin 生成物（`apps/android/app/src/main/java/com/keeper/core/`），无 Gradle 工程 |
-| Q-2 | 登录锁定取哪套策略 | 推荐：**单级 5 次 / 锁 5 分钟**（与 `maxLoginAttempts` / `lockoutMinutes` 一致）；`security.md` 的两级（5 次锁 1 分钟、10 次锁 5 分钟）按此修订 | 两处设计稿冲突：`security.md:26` 写两级，`servcies/pc/user/index.md:130` 写单级参数，P1 已把锁定阈值从设置页删除 |
-| Q-3 | 会话时长是否可配 | 推荐：**固定 30 天滑动，不设开关**；改密、删号、手动下线即失效 | `security.md:11-12` 写 30 天滑动；设置页 P1 未保留该项 |
-| Q-4 | 密码哈希算法与参数 | 推荐：**scrypt**（N=16384, r=8, p=1, salt 16B, key 32B），存「算法 + 参数 + 盐 + 哈希」编码串 | `security.md:40` 允许 scrypt / PBKDF2 二选一，需钉死一个才能写测试向量 |
-| Q-5 | 首次运行四步的落地范围 | 推荐：**四步全进 P2**，其中第 1 步「选择目录」只记录路径与可写校验，扫描与索引留 P3 | `ui/pc/pages/onboarding/index.md:38-41`；若第 1 步不落地，首次运行无法闭环 |
+| Q-1 | P2 是否新建 Android 工程并落登录页 | 已裁：**是**，只建最小 Gradle 工程（登录 + 会话存储 + 扫码授权），播放与列表留 P6 | 2026-12-23 用户确认；否则 roadmap P2 出口「扫码后可登录」只能脚本模拟 |
+| Q-2 | 登录锁定取哪套策略 | 已裁：**单级 5 次 / 锁 5 分钟**（`maxLoginAttempts` / `lockoutMinutes`），`security.md` 的两级按此修订 | 2026-12-23 用户确认；裁定后回写 `security.md:26`，只留一套 |
+| Q-3 | 会话时长是否可配 | 已裁：**固定 30 天滑动，不设开关**；改密、删号、手动下线即失效 | 2026-12-23 用户确认 |
+| Q-4 | 密码哈希算法与参数 | 已裁：**scrypt**（N=16384, r=8, p=1, salt 16B, key 32B），存「算法 + 参数 + 盐 + 哈希」编码串 | 2026-12-23 用户确认 |
+| Q-5 | 首次运行四步的落地范围 | 已裁：**四步全进 P2**，第 1 步只记目录与可写校验，扫描与索引留 P3 | 2026-12-23 用户确认 |
 
 一句话结论：P2 交付「PC 账号权威 + 手机会话 + 二维码/配对码 + 首次运行四步 + Android 登录壳」，同步与播放后置。
 
@@ -178,11 +179,15 @@ P2 新建 `apps/android` 的 Gradle 工程，只含登录页、扫码授权、�
 | — | 只有爬虫是独立子进程，其余服务在主进程内 |
 | — | 数据根 `%USERPROFILE%\.video-keeper\`，四库分文件 |
 | — | 显示名「守藏」、标识 `Keeper`、内部路径 `video-keeper` |
+| Q-1 | P2 新建最小 Android 工程，只做登录 / 会话 / 扫码授权 |
+| Q-2 | 锁定单级：连续 5 次锁 5 分钟 |
+| Q-3 | 会话固定 30 天滑动，不设开关 |
+| Q-4 | 密码哈希 scrypt（N=16384, r=8, p=1, salt 16B, key 32B） |
+| Q-5 | 首次运行四步全进 P2，第 1 步只记目录不扫描 |
 
 **遗留待确认**
 
-1. Q-1 至 Q-5：见 §0，等用户裁定后转「已定稿」。
-2. 锁定策略冲突需在裁定后回写 `security.md:26` 或 `servcies/pc/user/index.md:130`，两处只能留一套。
+1. 锁定策略裁定后需回写 `security.md:26`（把两级改成单级），`servcies/pc/user/index.md:130` 保持不动；由 P2 实现批次 B1 一并改，避免两处打架。
 
 ## 附录 A 预先设计的 demo 代码与模板（参考）
 
