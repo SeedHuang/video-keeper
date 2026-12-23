@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>VIDEO KEEPER · 反馈</title>
+<style>
+  :root {
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26; --line: rgba(255,255,255,.08);
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #07070C; color: var(--text); font-family: "Segoe UI", "Microsoft YaHei", sans-serif; padding: 28px; }
+  h1 { font-size: 15px; letter-spacing: .18em; color: var(--red); margin-bottom: 4px; }
+  .sub { font-size: 11px; color: var(--text-3); margin-bottom: 20px; }
+  .stage { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  .col { width: 300px; flex: 0 0 auto; }
+  .col-title { font-size: 10px; color: var(--text-3); letter-spacing: .12em; margin-bottom: 8px; }
+  .device { position: relative; width: 300px; height: 620px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .statusbar { flex: 0 0 22px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; font-size: 8px; color: var(--text-3); }
+  .appbar { flex: 0 0 40px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .appbar .t { font-size: 12.5px; font-weight: 600; letter-spacing: .06em; }
+  .content { flex: 1; overflow: hidden; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .prow { display: flex; align-items: center; gap: 8px; padding: 8px 9px; background: var(--elevated);
+    border: 1px solid var(--line); clip-path: var(--clip-sm); }
+  .prow .pi { flex: 1; min-width: 0; }
+  .prow .pn { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow .ps { margin-top: 2px; font-size: 8.5px; color: var(--text-3); }
+  .prow .psz { font-size: 9px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .prow.sel { border-color: rgba(94,246,255,.35); border-left: 2px solid var(--cyan); }
+  .sec { font-size: 9px; color: var(--text-3); letter-spacing: .1em; }
+  .bottomnav { flex: 0 0 54px; border-top: 1px solid var(--line); background: rgba(22,22,22,.98);
+    display: flex; align-items: center; justify-content: space-around; padding: 0 4px 3px; }
+  .navitem { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 9px;
+    letter-spacing: .06em; color: var(--text-3); padding: 4px 8px; }
+  .navitem svg { width: 16px; height: 16px; }
+  .navitem.active { color: #fff; background: rgba(247,80,73,.9); clip-path: var(--clip-sm); }
+  .cap { font-size: 9.5px; color: var(--text-3); line-height: 1.6; margin-top: 8px; }
+  .cap b { color: var(--text-2); font-weight: 600; }
+  .playbar { display: flex; align-items: center; gap: 10px; margin: -10px 0 18px; font-size: 10px; color: var(--text-3); }
+  .playbar button { font: inherit; font-size: 10px; padding: 5px 10px; cursor: pointer;
+    background: rgba(94,246,255,.12); border: 1px solid rgba(94,246,255,.35); color: var(--cyan);
+    clip-path: var(--clip-sm); }
+  .playbar button:active { transform: scale(.96); }
+
+  /* ---------- 提示：顶部下滑的消息浮层 ---------- */
+  .toasts { position: absolute; left: 12px; right: 12px; top: 70px; z-index: 20;
+    display: flex; flex-direction: column; gap: 6px; }
+  .toast { display: flex; align-items: center; gap: 8px; padding: 9px 10px;
+    background: rgba(var(--tc), .72);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    color: #0B0B12; border: 1px solid rgba(0,0,0,.25);
+    clip-path: var(--clip-sm); box-shadow: 0 14px 28px rgba(0,0,0,.55); }
+  .toast .ti { flex: 0 0 auto; width: 14px; height: 14px; color: #0B0B12; opacity: .9; }
+  .toast .tt { flex: 1; min-width: 0; font-size: 10px; line-height: 1.45; font-weight: 600; }
+  .toast .tx { flex: 0 0 auto; font-size: 12px; line-height: 1; color: rgba(11,11,18,.7); font-weight: 700; }
+  .toast.ok  { --tc: 29,237,131; }
+  .toast.warn{ --tc: 240,181,55; }
+  .toast.err { --tc: 247,80,73; background: rgba(247,80,73,.88); }
+  .toast.info{ --tc: 94,246,255; }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
+
+  /* ---------- 弹窗：蒙层 + 吸底 ---------- */
+  .mask { position: absolute; inset: 0; z-index: 30; background: rgba(6,6,12,.72); }
+  @keyframes maskIn { from { opacity: 0; } to { opacity: 1; } }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 31;
+    background: var(--elevated); border-top: 1px solid var(--line); padding: 16px 16px 12px;
+    clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%, 0 12px); }
+  @keyframes sheetIn { from { transform: translateY(100%); } to { transform: none; } }
+  /* 动效默认不自动播：静态截图停在终态；点「重播动效」才播一次，方便看轨迹 */
+  .stage.playing .toast { animation: toastIn 220ms cubic-bezier(.22,1,.36,1) both; }
+  .stage.playing .mask { animation: maskIn 200ms linear both; }
+  .stage.playing .sheet { animation: sheetIn 280ms cubic-bezier(.22,1,.36,1) both; }
+  .sheet h3 { font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+  .sheet p { margin-top: 6px; font-size: 9.5px; color: var(--text-3); line-height: 1.7; }
+  .acts { display: flex; gap: 8px; margin-top: 14px; }
+  .dbtn { flex: 1; height: 38px; display: flex; align-items: center; justify-content: center;
+    font-size: 10.5px; border: 1px solid var(--line); background: rgba(255,255,255,.04);
+    color: var(--text-2); clip-path: var(--clip-sm); }
+  .dbtn.primary { background: var(--cyan); border-color: var(--cyan); color: #0E0E17; font-weight: 700; }
+  .dbtn.danger { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; }
+  .grabber { width: 34px; height: 3px; background: rgba(255,255,255,.18); margin: 0 auto 12px; }
+
+  .notes { width: 100%; margin-top: 26px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+  .note { background: var(--container); border: 1px solid var(--line); padding: 12px 14px; clip-path: var(--clip-sm); }
+  .note h3 { font-size: 10.5px; color: var(--cyan); letter-spacing: .1em; margin-bottom: 7px; }
+  .note ul { list-style: none; font-size: 10px; color: var(--text-2); line-height: 1.85; }
+  .note li::before { content: '· '; color: var(--red); }
+</style>
+</head>
+<body>
+  <h1>VIDEO KEEPER · 反馈</h1>
+  <div class="sub">提示（四态）/ 确认 Dialog（alert）/ 确认取消 Dialog（confirm）· 对应 components/FeedBack/index.md</div>
+  <div class="playbar"><button id="replay">重播动效</button><span>提示下滑 220ms · 弹窗上滑 280ms · 蒙层渐显 200ms</span></div>
+
+  <div class="stage">
+    <!-- 01 提示 · 成功 -->
+    <div class="col">
+      <div class="col-title">01 提示 · 成功（顶部下滑）</div>
+      <div class="device">
+        <div class="statusbar"><span>9:41</span><span>Wi-Fi · 82%</span></div>
+        <div class="appbar"><span class="t">首页</span></div>
+        <div class="content">
+          <div class="sec">最近同步</div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Interstellar.2014.2160p.HDR.mkv</div><div class="ps">视频 · 2:49:00 · 星际穿越</div></div>
+            <span class="psz">2.4 GB</span>
+          </div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Dune.Part.Two.2024.1080p.mkv</div><div class="ps">视频 · 2:46:10 · 沙丘 2</div></div>
+            <span class="psz">1.4 GB</span>
+          </div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Interstellar.zh.srt</div><div class="ps">字幕 · 简体中文</div></div>
+            <span class="psz">128 KB</span>
+          </div>
+        </div>
+        <div class="toasts">
+          <div class="toast ok">
+            <svg class="ti" viewBox="0 0 24 24"><path fill="currentColor" d="M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M11,16.5L18,9.5L16.59,8.09L11,13.67L7.91,10.59L6.5,12L11,16.5Z"/></svg>
+            <span class="tt">同步完成 · 新增 96 · 更新 32</span>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <span class="navitem active"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.94 4,10.41 4,12A8,8 0 0,0 12,20V23L16,19.5L12,16M12,4V1L8,4.5L12,8V5A6,6 0 0,1 18,11C18,12 17.75,12.97 17.3,13.8L18.76,15.26C19.54,14.06 20,12.59 20,11A8,8 0 0,0 12,4Z"/></svg>同步</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</span>
+        </div>
+      </div>
+      <div class="cap">成功提示：<b>整条实色底</b>（绿，72% 不透明 + 背景模糊）+ 近黑文字，<b>从顶部下滑</b>停在标题栏下方 8dp，2s 自动消失；不遮底部导航。</div>
+    </div>
+
+    <!-- 02 提示 · 警告 + 错误 -->
+    <div class="col">
+      <div class="col-title">02 提示 · 警告 + 错误（堆叠两条）</div>
+      <div class="device">
+        <div class="statusbar"><span>9:41</span><span>Wi-Fi · 81%</span></div>
+        <div class="appbar"><span class="t">存储管理</span></div>
+        <div class="content">
+          <div class="sec">按大小降序</div>
+          <div class="prow sel">
+            <div class="pi"><div class="pn">Interstellar.2014.2160p.HDR.mkv</div><div class="ps">视频 · 2:49:00 · 星际穿越</div></div>
+            <span class="psz">2.4 GB</span>
+          </div>
+          <div class="prow sel">
+            <div class="pi"><div class="pn">Dune.Part.Two.2024.1080p.mkv</div><div class="ps">视频 · 2:46:10 · 沙丘 2</div></div>
+            <span class="psz">1.4 GB</span>
+          </div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Interstellar.zh.srt</div><div class="ps">字幕 · 简体中文</div></div>
+            <span class="psz">128 KB</span>
+          </div>
+        </div>
+        <div class="toasts">
+          <div class="toast warn">
+            <svg class="ti" viewBox="0 0 24 24"><path fill="currentColor" d="M13,14H11V9H13M13,18H11V16H13M1,21H23L12,2L1,21Z"/></svg>
+            <span class="tt">磁盘空间不足 · 剩余 1.2 GB</span>
+          </div>
+          <div class="toast err">
+            <svg class="ti" viewBox="0 0 24 24"><path fill="currentColor" d="M12,2C17.53,2 22,6.47 22,12C22,17.53 17.53,22 12,22C6.47,22 2,17.53 2,12C2,6.47 6.47,2 12,2M15.59,7L12,10.59L8.41,7L7,8.41L10.59,12L7,15.59L8.41,17L12,13.41L15.59,17L17,15.59L13.41,12L17,8.41L15.59,7Z"/></svg>
+            <span class="tt">3 个文件校验失败，已移入失败列表</span>
+            <span class="tx">×</span>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</span>
+          <span class="navitem active"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.94 4,10.41 4,12A8,8 0 0,0 12,20V23L16,19.5L12,16M12,4V1L8,4.5L12,8V5A6,6 0 0,1 18,11C18,12 17.75,12.97 17.3,13.8L18.76,15.26C19.54,14.06 20,12.59 20,11A8,8 0 0,0 12,4Z"/></svg>同步</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</span>
+        </div>
+      </div>
+      <div class="cap">两条堆叠：新条在上，最多 3 条；<b>错误条带 ×</b>、停留 4s，警告 3s；同类连续触发合并计数而不是弹三条。整条染色后警告与错误一眼可分。</div>
+    </div>
+
+    <!-- 03 提示 · 消息（两行） -->
+    <div class="col">
+      <div class="col-title">03 提示 · 消息（两行上限）</div>
+      <div class="device">
+        <div class="statusbar"><span>9:41</span><span>Wi-Fi · 78%</span></div>
+        <div class="appbar"><span class="t">非同步列表</span></div>
+        <div class="content">
+          <div class="sec">非同步列表 · 2 项</div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Interstellar.2014.2160p.HDR.mkv</div><div class="ps">2026-12-22 21:04 · 手机</div></div>
+            <span class="psz">恢复同步</span>
+          </div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Dune.Part.Two.2024.1080p.mkv</div><div class="ps">2026-12-22 21:06 · 电脑</div></div>
+            <span class="psz">恢复同步</span>
+          </div>
+        </div>
+        <div class="toasts">
+          <div class="toast info">
+            <svg class="ti" viewBox="0 0 24 24"><path fill="currentColor" d="M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z"/></svg>
+            <span class="tt">已恢复 2 项同步，下次同步会重新拉取，占用约 3.8 GB；空间不足时会自动跳过。</span>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</span>
+          <span class="navitem active"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.94 4,10.41 4,12A8,8 0 0,0 12,20V23L16,19.5L12,16M12,4V1L8,4.5L12,8V5A6,6 0 0,1 18,11C18,12 17.75,12.97 17.3,13.8L18.76,15.26C19.54,14.06 20,12.59 20,11A8,8 0 0,0 12,4Z"/></svg>同步</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</span>
+        </div>
+      </div>
+      <div class="cap">消息提示最长两行：文案超出就截断，不把浮层撑成一段文章；消息类 2.4s 自动消失，不带 ×。</div>
+    </div>
+
+    <!-- 04 确认 Dialog -->
+    <div class="col">
+      <div class="col-title">04 确认 Dialog（alert · 单按钮）</div>
+      <div class="device">
+        <div class="statusbar"><span>9:41</span><span>Wi-Fi · 78%</span></div>
+        <div class="appbar"><span class="t">视频详情</span></div>
+        <div class="content">
+          <div class="sec">星际穿越</div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Interstellar.2014.2160p.HDR.mkv</div><div class="ps">视频 · 2:49:00 · 文件缺失</div></div>
+            <span class="psz">未同步</span>
+          </div>
+        </div>
+        <div class="mask"></div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <h3>无法播放</h3>
+          <p>该文件在本机不完整，可能上次同步被中断。回到电脑旁重新同步后即可播放。</p>
+          <div class="acts"><span class="dbtn primary">去同步</span></div>
+        </div>
+        <div class="bottomnav">
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</span>
+          <span class="navitem active"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.94 4,10.41 4,12A8,8 0 0,0 12,20V23L16,19.5L12,16M12,4V1L8,4.5L12,8V5A6,6 0 0,1 18,11C18,12 17.75,12.97 17.3,13.8L18.76,15.26C19.54,14.06 20,12.59 20,11A8,8 0 0,0 12,4Z"/></svg>同步</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</span>
+        </div>
+      </div>
+      <div class="cap">alert：<b>吸底</b>、蒙层不可点、只有一个按钮；按钮文案写去处（去同步），不写「确定」。</div>
+    </div>
+
+    <!-- 05 确认取消 Dialog · 普通 -->
+    <div class="col">
+      <div class="col-title">05 确认取消 Dialog（confirm）</div>
+      <div class="device">
+        <div class="statusbar"><span>9:41</span><span>Wi-Fi · 78%</span></div>
+        <div class="appbar"><span class="t">非同步列表</span></div>
+        <div class="content">
+          <div class="sec">非同步列表 · 2 项 · 已释放 3.8 GB</div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Interstellar.2014.2160p.HDR.mkv</div><div class="ps">2026-12-22 21:04 · 手机</div></div>
+            <span class="psz">2.4 GB</span>
+          </div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Dune.Part.Two.2024.1080p.mkv</div><div class="ps">2026-12-22 21:06 · 电脑</div></div>
+            <span class="psz">1.4 GB</span>
+          </div>
+        </div>
+        <div class="mask"></div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <h3>恢复 2 项同步？</h3>
+          <p>恢复后下次同步会重新拉取这 2 个文件，占用约 3.8 GB；空间不足时会跳过。</p>
+          <div class="acts">
+            <span class="dbtn">取消</span>
+            <span class="dbtn primary">恢复</span>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</span>
+          <span class="navitem active"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.94 4,10.41 4,12A8,8 0 0,0 12,20V23L16,19.5L12,16M12,4V1L8,4.5L12,8V5A6,6 0 0,1 18,11C18,12 17.75,12.97 17.3,13.8L18.76,15.26C19.54,14.06 20,12.59 20,11A8,8 0 0,0 12,4Z"/></svg>同步</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</span>
+        </div>
+      </div>
+      <div class="cap">confirm 普通操作：<b>取消左、确认右</b>，等宽同高；正文写清范围（2 项 / 3.8 GB / 空间不足会跳过）。</div>
+    </div>
+
+    <!-- 06 确认取消 Dialog · 危险 -->
+    <div class="col">
+      <div class="col-title">06 confirm · 危险操作（红确认）</div>
+      <div class="device">
+        <div class="statusbar"><span>9:41</span><span>Wi-Fi · 78%</span></div>
+        <div class="appbar"><span class="t">存储管理</span></div>
+        <div class="content">
+          <div class="sec">已选 2 项 · 释放 3.8 GB</div>
+          <div class="prow sel">
+            <div class="pi"><div class="pn">Interstellar.2014.2160p.HDR.mkv</div><div class="ps">视频 · 2:49:00 · 星际穿越</div></div>
+            <span class="psz">2.4 GB</span>
+          </div>
+          <div class="prow sel">
+            <div class="pi"><div class="pn">Dune.Part.Two.2024.1080p.mkv</div><div class="ps">视频 · 2:46:10 · 沙丘 2</div></div>
+            <span class="psz">1.4 GB</span>
+          </div>
+          <div class="prow">
+            <div class="pi"><div class="pn">Interstellar.zh.srt</div><div class="ps">字幕 · 简体中文</div></div>
+            <span class="psz">128 KB</span>
+          </div>
+        </div>
+        <div class="mask"></div>
+        <div class="sheet">
+          <div class="grabber"></div>
+          <h3>删除 2 个文件</h3>
+          <p>将释放 3.8 GB。删除后需重新从电脑同步，作品会显示「文件缺失」，不会删除 IP 本身。</p>
+          <div class="acts">
+            <span class="dbtn">取消</span>
+            <span class="dbtn danger">删除</span>
+          </div>
+        </div>
+        <div class="bottomnav">
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></svg>首页</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z"/></svg>视频</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,1C7,1 3,5 3,10V17A3,3 0 0,0 6,20H9V12H5V10A7,7 0 0,1 12,3A7,7 0 0,1 19,10V12H15V20H18A3,3 0 0,0 21,17V10C21,5 16.97,1 12,1Z"/></svg>音频</span>
+          <span class="navitem active"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.94 4,10.41 4,12A8,8 0 0,0 12,20V23L16,19.5L12,16M12,4V1L8,4.5L12,8V5A6,6 0 0,1 18,11C18,12 17.75,12.97 17.3,13.8L18.76,15.26C19.54,14.06 20,12.59 20,11A8,8 0 0,0 12,4Z"/></svg>同步</span>
+          <span class="navitem"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></svg>设置</span>
+        </div>
+      </div>
+      <div class="cap">危险 confirm：确认按钮<b>红色填充</b>且文案写动词（删除），正文说清不可逆与影响范围；取消永远在左、不变红。</div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3>怎么选</h3>
+      <ul>
+        <li>不需要用户回应 → 提示；需要点头 → alert</li>
+        <li>需要做决定 → confirm；只有「知道了」→ alert</li>
+        <li>同一件事不要先 confirm 再 alert 说结果</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>提示规则</h3>
+      <ul>
+        <li>顶部下滑，停标题栏下 8dp，不顶开页面</li>
+        <li>整条状态色底（72% + 背景模糊）+ 近黑字，四态在深色页里也分得开</li>
+        <li>成功 2s / 警告 3s / 错误 4s / 消息 2.4s</li>
+        <li>最多 3 条，同类合并计数，不排队</li>
+        <li>除 × 外不拦截触摸，不遮底部导航</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>弹窗规则</h3>
+      <ul>
+        <li>吸底、蒙层点不关、返回键 = 取消/关闭</li>
+        <li>同时只允许 1 个，后到替换先到</li>
+        <li>alert 单按钮，confirm 取消 + 确认</li>
+        <li>危险操作确认按钮红色，文案写动词</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>动效</h3>
+      <ul>
+        <li>提示入 220ms，出 160ms</li>
+        <li>弹窗入 280ms 上滑，出 200ms 下滑</li>
+        <li>蒙层渐显 200ms / 渐隐 160ms</li>
+        <li>减少动态：只保留 120ms 淡入淡出</li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    const stage = document.querySelector('.stage');
+    document.getElementById('replay').addEventListener('click', () => {
+      stage.classList.remove('playing');
+      void stage.offsetWidth;
+      stage.classList.add('playing');
+      setTimeout(() => stage.classList.remove('playing'), 700);
+    });
+  </script>
+</body>
+</html>

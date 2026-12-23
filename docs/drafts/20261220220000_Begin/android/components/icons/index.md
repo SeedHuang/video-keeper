@@ -2,7 +2,7 @@
 
 全项目图标的**唯一清单**。新增图标先查本表；表里没有的，先补表再用。
 
-可视图：[preview.html](preview.html)（47 个，含尺寸三档与颜色四态演示）。
+可视图：[preview.html](preview.html)（51 个，含尺寸三档与颜色四态演示）。
 
 ## 一、来源
 
@@ -62,6 +62,15 @@
 | `ic_settings` | MDI `cog` | 底部导航「设置」 | 24 |
 | `ic_chevron_right` | MDI `chevron-right` | 列表卡 / 紧凑行跳转箭头 | 16 |
 | `ic_check` | MDI `check` | 紧凑行当前项勾选 | 12 |
+
+### 反馈
+
+| 资源名 | 来源名 | 用在哪 | 尺寸 |
+|---|---|---|---|
+| `ic_toast_success` | MDI `check-circle` | 提示 · 成功 | 16 |
+| `ic_toast_warning` | MDI `alert` | 提示 · 警告 | 16 |
+| `ic_toast_error` | MDI `close-circle` | 提示 · 错误 | 16 |
+| `ic_toast_info` | MDI `information` | 提示 · 消息 | 16 |
 
 ### 播放器控制
 
