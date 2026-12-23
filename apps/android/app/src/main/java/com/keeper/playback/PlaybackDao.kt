@@ -20,6 +20,12 @@ interface PlaybackDao {
     @Query("DELETE FROM playback_record")
     suspend fun clear()
 
+    @Query("SELECT * FROM playback_record ORDER BY updated_at DESC LIMIT :limit")
+    suspend fun listRecent(limit: Int): List<PlaybackRecordEntity>
+
+    @Query("SELECT COUNT(*) FROM playback_record")
+    suspend fun count(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putMeta(meta: PlaybackMetaEntity)
 
