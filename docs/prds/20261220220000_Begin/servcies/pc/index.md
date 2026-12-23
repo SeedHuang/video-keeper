@@ -4,7 +4,7 @@ PC 端有五个服务，边界按**职责**切，不按页面切。与 Android �
 
 | 服务 | 一句话职责 | 拥有 | 上游依赖 |
 |---|---|---|---|
-| [用户服务](user/index.md) | 注册登录、会话、二维码、设备绑定、准入结论 | 账号 / 会话 / 绑定 / 许可（本地库）+ `user.json` / `security.json` | 无（账号权威） |
+| [用户服务](user/index.md) | 注册登录、会话、二维码、设备绑定、准入结论 | 账号 / 会话 / 绑定 / 许可（`user.db`） | 无（账号权威） |
 | [配置服务](config/index.md) | `PCSettings`、`config.json` 生成、白名单与端口、资源根目录 | `%USERPROFILE%\.video-keeper\config.json`、`resource/config/` | 无 |
 | [资源库服务](library/index.md) | 扫描、探测、物料、分片生成、爬虫结果合并 | `resource/{media,ipinfo}`、`library_*`（见该文第九节） | 配置服务 |
 | [同步服务](sync/index.md) | 监听、manifest、传输、删除事件、拒收清单 | 本地库：删除事件 / 拒收清单 / hash 缓存（见该文 9.1） | 用户 / 配置 / 资源库 |
@@ -48,7 +48,7 @@ flowchart LR
 
 ## 关系规则
 
-- **文件系统是唯一权威**：`resource` 上的文件才是真相；`library_*` 是可随时重建的索引，`ipinfo` 分片是可再生成的产物。任何服务不得只改库不改盘。
+- **文件系统是唯一权威**：`resource` 上的文件才是真相；`library_*` 是可随时重建的索引，`ipinfo` 分片是**权威元数据、不可重建**，重建索引不得覆盖它。任何服务不得只改库不改盘。
 - **写走接口，读可跨表**：跨服务写只走对方接口；`sync` 读 `ipinfo` 与白名单，`library` 读配置，都是只读。
 - **只有一个写方**：`resource/media` 由用户与 `library` 写，`resource/ipinfo` 只由 `library` 写，`resource/config` 只由 `config` 写，删除事件与拒收清单只由 `sync` 写。
 - **抓取不直接入库**：`crawler` 只产出 `pending` 结果，确认后由 `library` 合并；它不写 `ipinfo`、不写媒体文件（字幕除外，落 `media/subtitles` 后同样经 `library` 建物料）。

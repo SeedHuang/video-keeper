@@ -82,7 +82,7 @@ function asEpisode(ip: VideoIP): ip is Episode {
 - `FileBase` 统一 id、文件名、hash、路径与时间；物料四类：`Video`、`Track`、`Sound`、`Subtitles`，其中 `Track` 与 `Sound` 共用 `Audio` 基类。
 - 拆分依据是**物理属性**，不是作品类型：`Track` 多了语种与评论标记；`Sound` 没有额外属性，是歌还是有声书由绑定的 IP 决定。
 - 语言只作为物理属性出现在音轨与字幕上（播放切换用）；音乐、有声书的语言属于 IP 层元数据，当前不建模。
-- 目录与类型对应：`video/`、`audio/`（音轨与音乐共用）、`subtitles/`，同步白名单只放这三类目录，其余路径一律不传。
+- 目录与类型对应：`media/video`、`media/audio`（音轨与音乐共用）、`media/subtitles`；同步白名单见下一条，其余路径一律不传。
 
 ### 七、类关系视图
 
@@ -261,24 +261,24 @@ classDiagram
 ## 功能点
 
 ### 视频播放（Android App）
-支持主流视频格式与编码，杜比音效与 HDR，4K / 1080p / 720p 60 帧，双击与手势控制，声轨切换，在线与本地字幕。
+支持主流视频格式与编码；杜比与 HDR 按设备直通能力与 Media3 实测结果播放，不支持时降混；4K / 1080p / 720p 60 帧，双击与手势控制，声轨切换，在线与本地字幕。
 
 [查看详情](ui/android/video.md)
 
 ### 音乐播放（Android App）
-支持 wav / mp3 / flac 等无损格式，播放特效与封面切换，在线与本地歌词，杜比增强，拖拽调整进度与查看歌词。
+支持 wav / mp3 / flac 等无损格式，播放特效与封面切换，在线与本地歌词，均衡器与音量归一化，拖拽调整进度与查看歌词。
 
 [查看详情](ui/android/music.md)
 
 ### 数据传输
 Windows 与 Android 经 Wi-Fi 单向或双向同步，默认增量；白名单为 `media/{video,audio,subtitles}`、`ipinfo/{images,data}`、`config`，其余路径一律不传。
 
-[查看详情](data-transfer.md)
+[查看详情](data-transfer.md)（早期备忘，仅供溯源）
 
 ### 资源管理（Electron应用）
 resource 目录选择、双端全量/增量同步、端口与防火墙策略；用户配置持久化在 `%USERPROFILE%\.video-keeper` 下，卸载重装不丢失。
 
-[查看详情](resource-management.md)
+[查看详情](resource-management.md)（早期需求备忘，仅供溯源）
 
 ### 信息来源
 视频、音频与标签信息来自站点爬取，需要可扩展的爬取能力，以及通用的「抓取什么」的指定方式。

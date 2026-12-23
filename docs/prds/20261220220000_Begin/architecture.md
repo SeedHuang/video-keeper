@@ -86,10 +86,10 @@ flowchart LR
 |---|---|---|
 | `protocol/errors.json` | TS 联合类型 + Kotlin enum | PC / sidecar / Android |
 | `protocol/sync/*.schema.json` | TS 类型 + Kotlin `@Serializable` | 同步 DTO |
-| `protocol/ipinfo/*.schema.json` | TS 类型 + Kotlin Room 实体映射 | 分片导入 |
+| `protocol/ipinfo/*.schema.json` | TS 类型；Kotlin Room 实体按该 schema 手写映射 | 分片导入 |
 | `tokens/tokens.json` | `tokens.css` + `Tokens.kt` | renderer / Android |
 
-- 生成脚本放 `tools/gen`，CI 校验「生成物与源一致」，不允许手改生成物。
+- 生成脚本放 `tools/gen`，由 `pnpm check` 校验「生成物与源一致」（前三类产物），不允许手改生成物。
 - 协议版本不兼容时：握手失败返回 `E_VERSION_MISMATCH`，不尝试降级解析。
 
 ## 六、技术栈与三方库
@@ -173,7 +173,7 @@ renderer 到服务的通路只有两条，不许混用：
 
 | 谁 | 端口 | 说明 |
 |---|---|---|
-| 主进程内 Fastify | 开发固定 `7311`；生产 `port: 0` 由系统分配 | 实际端口回写主进程，renderer 经 preload 拿 |
+| 主进程内 Fastify | 开发固定 `7311`；生产 `port: 0` 由系统分配 | 实际端口由主进程持有，配置服务写入 `config.json` 的 `syncPort`（运行时值，重启即变）；renderer 经 preload 取当前值 |
 | 爬虫 sidecar | `port: 0` | 同上，另配一次性 token |
 | 渲染层 dev server | 从 `5173` 起找第一个空闲 | 由 `tools/dev` 挑定并写端口文件，Electron 只信这个文件 |
 
@@ -199,7 +199,7 @@ renderer 到服务的通路只有两条，不许混用：
 | `apps/crawler` | 源文件旁 `*.test.ts` | 配方解析、样本抽取、错误码映射；真实出网用例加 `@network` 标签，默认不跑 |
 | `apps/android` | `app/src/test/`（JVM） | 无需真机即可跑的都放这里；`androidTest/` 只留播放器与 Room 迁移 |
 
-- 统一 `vitest`，不引第二个 runner；覆盖率阈值只卡 `protocol` 与服务层，UI 不卡。
+- 统一 `vitest`，不引第二个 runner；覆盖率阈值写进 vitest 配置（`protocol` 行覆盖 ≥ 80%、服务层 ≥ 70%，低于阈值 `pnpm -r test` 直接失败），UI 不卡。
 - **契约漂移靠生成物比对**：`pnpm gen` 后 `git diff --exit-code`，生成物与源不一致即失败，顺带挡住手改生成物。
 - 数据库测试一律 `:memory:`，不往仓库写 `.db`；要测迁移就拷 fixture 到临时目录再跑。
 - 时间、随机、网络只在边界注入，不在测试里 mock 模块内部——否则测到的是 mock，不是代码。
@@ -207,7 +207,11 @@ renderer 到服务的通路只有两条，不许混用：
 一条命令跑完全部门禁，本地与 CI 共用：
 
 ```text
-pnpm check = pnpm -r typecheck → pnpm -r test → pnpm gen && git diff --exit-code → gradlew test
+pnpm check 依次执行四步，任一步退出码非 0 即中止：
+1. pnpm -r typecheck
+2. pnpm -r test（覆盖率阈值写在 vitest 配置里，低于阈值直接失败）
+3. pnpm gen && git diff --exit-code
+4. apps/android/gradlew.bat test（Windows；POSIX 用 ./gradlew）
 ```
 
 - v1 不接远端 CI：`pnpm check` 本身就是门禁，本地能跑；将来接 GitHub Actions 直接复用这四步，不另写一套。

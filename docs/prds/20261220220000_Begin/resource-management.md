@@ -9,6 +9,7 @@
 | `%USERPROFILE%\.video-keeper` 配置 | 配置服务、用户服务、[数据与迁移](storage-migration.md) |
 | 端口不固定、防火墙引导 | [PC 同步服务 3.6 发现与防火墙](servcies/pc/sync/index.md) |
 | 拒收记录 | PC 同步：拒收清单；页面见 [同步与设备](ui/pc/pages/sync/index.md) |
+| `user.json` / `security.json` | 已由 `user.db` 取代，见 [安全](security.md) |
 
 1. 所有视频和音乐存储在resource文件夹下，不设置默认resource文件夹，如果没有设置过resource文件夹，则打开应用就会跳出弹窗，让用户选择文件夹，或者新建文件夹作为resource文件夹
 2. 支持windows本地和app端的双向全量/增量管理，只要同时处于统一wifi下，两者如果同时在线，就可以建立通信通道，方便双向传输，是否使用socket技术是一个选项
