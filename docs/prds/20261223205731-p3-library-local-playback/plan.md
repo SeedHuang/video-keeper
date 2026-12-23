@@ -1,0 +1,302 @@
+# P3 资源库与本地播放 — 实施计划（plan）
+
+> **For agentic workers:** REQUIRED SUB-SKILL：用 `subagent-driven-development`（推荐）或 `executing-plans` 逐 Task 实施；步骤用 `- [ ]` 勾选跟踪。
+> **设计档**：全量｜**N**：3
+> **来源 spec**：`docs/prds/20261223205731-p3-library-local-playback/spec.md`
+> **来源 PRD**：`docs/prds/20261223205731-p3-library-local-playback/index.md`
+> **Testcase**：`docs/prds/20261223205731-p3-library-local-playback/testcase.md`
+> **状态**：草案｜**创建**：2026-12-23
+> **交付签名**：plan｜待交付回填｜正文基线 <commit 短 sha>｜证据 <命令> 末行 `<末行原文>`（交付时回填）
+
+**Goal**：把 `resource` 目录变成可查、可看、可播的库——配置服务管根目录与白名单，资源库做扫描/探测/绑定/分片/删除，服务侧新增 Range 媒体端点，渲染层补概览页与资源管理页，并接通「登录后进主界面」。
+
+**Architecture**：主进程内新增三个服务域 `config` / `library` / `media`，全部在 Fastify 路由层暴露 `/api/config/*`、`/api/library/*`、`/api/media/file`；`library.db` 独立迁移链（`TARGET_VERSION=1`），`user.db` 保持 P2 的 2；分片与配置都走「临时文件 → `fsync` → 原子改名」；渲染层仍是 `src/renderer/pages/<page>/{index.html,<page>.js}` 的无框架形态。
+
+**Tech Stack**：Node 24（`node:fs`/`node:crypto`/`node:sqlite`）、Fastify 5、Electron 44.4.5、`node:test`、外置 `ffprobe`/`ffmpeg`（脚本下载，不进仓库）。
+
+**Spec**：`docs/prds/20261223205731-p3-library-local-playback/spec.md`
+
+## Global Constraints
+
+- 迁移按库分链：`user.db` → 2、`library.db` → 1、`sync.db` / `crawler.db` → 0；`user_version` 是版本唯一真相；迁移前备份只留 3 份。
+- `library.db` 只建 `library_file` / `library_ip` / `library_binding` / `library_meta` 四表；不建任何删除事件表。
+- 候选判定 = 扩展名白名单 + 大小 > 0；`.part` / `.conflict-*` / 点开头 / `ipinfo/` 下一律忽略；不做内容嗅探。
+- 探测缓存键固定 `path + size + mtime`；探测并发 2；≥ 4 GB 单列队列；失败只标 `failed` 不阻塞。
+- 白名单六项一处定义（`config/whitelist.ts`），资源库与（P4 的）同步读同一份。
+- 分片整片写、原子替换、`dataVersion` 只增；同版本绝不换内容；超 8 MB 分 16 桶。
+- 媒体端点必须校验凭据（`x-keeper-token` 头或 `?token=`）与路径在资源根内；`Range` 三态按 HTTP 语义。
+- 缩略图只按需生成，落 `%USERPROFILE%\.video-keeper\cache\thumbs\`，不进 `resource`、不进分片。
+- 页面不自己算字节/时长/占比；空库与目录丢失文案必须不同；资源页全页不出现播放按钮。
+- 时间一律走 `Clock.now()`，禁止直接 `Date.now()`；测试用 `fixedClock`。
+- 测试名必须含 TC ID；每个 Task 一次提交，提交信息以 `test:` / `feat:` / `chore:` / `docs:` 开头。
+
+## File Structure
+
+| 路径 | 职责 |
+|---|---|
+| `apps/pc/src/main/db/migrate.ts` | 改为按库分链、版本比对、迁移前备份 |
+| `apps/pc/src/main/db/migrations/{user,library,sync,crawler}.ts` | 各库迁移 SQL 与 `TARGET_VERSION` |
+| `apps/pc/src/main/config/settings.ts` | `PCSettings` 读写、校验、广播 |
+| `apps/pc/src/main/config/whitelist.ts` | 六项白名单常量与只读访问 |
+| `apps/pc/src/main/config/atomic-json.ts` | 原子写 + `.bak` 两级回退 |
+| `apps/pc/src/main/onboarding/resource-root.ts` | 根目录六条校验（改：返回可区分原因） |
+| `apps/pc/src/main/media/{ffprobe,probe,probe-queue,thumbnails}.ts` | 二进制解析、探测归一、队列、缩略图 |
+| `apps/pc/src/main/library/{candidate,format,scan,watch,reconcile,identity,bind,shards,storage}.ts` | 扫描到分片的全部逻辑 |
+| `apps/pc/src/main/server/{file-range.ts,routes/config.ts,routes/library.ts,routes/media.ts}` | 路由与 Range 解析 |
+| `apps/pc/src/renderer/pages/overview/{index.html,overview.js}` | 概览页 |
+| `apps/pc/src/renderer/pages/library/{index.html,library.js}` | 资源管理页 |
+| `apps/pc/src/renderer/pages/login/login.js` | 改：登录后跳概览 |
+| `apps/pc/src/main/index.ts` | 改：启动落地页判定 + 注册新路由 |
+| `tools/bin/fetch-ffprobe.ps1` | 下载并校验 ffprobe/ffmpeg |
+| `.gitignore` | 加 `tools/bin` |
+
+---
+
+## Task 1: 分库迁移链与 `library.db` 四表（B0）
+
+**Files**：`apps/pc/src/main/db/migrate.ts`（改）、`apps/pc/src/main/db/migrations/{user,library,sync,crawler}.ts`（建）、`apps/pc/test/db-library.test.ts`（建）
+
+- [ ] 把 `DB_FILES` 改成 `{ file, chain, target }` 四项数组，循环里按库取链与目标版本，删掉全局 `TARGET_VERSION`
+- [ ] `migrations/user.ts` 挪入现 `SCHEMA_V2`（五表），`target = 2`；`migrations/library.ts` 写四表 DDL（列照 spec §3.2），`target = 1`；`sync.ts` / `crawler.ts` 空链 `target = 0`
+- [ ] 迁移前把库复制到 `backup/<db>-v<旧版本>-<时间戳>.db`，只留最近 3 份（按文件名倒序删多余）
+- [ ] 库 `user_version > target` 时抛 `Error('库版本高于程序支持')`，不写任何行
+- [ ] 写 `db-library.test.ts`：四库分链、四表列齐、幂等、备份 3 份、高版本拒绝（测试名含 `TC-B0-01`..`TC-B0-04`）
+
+**验收**：`pnpm --filter @keeper/pc test` → 含 `TC-B0-0*` 全绿；`pnpm check` 末行 `check 全部通过`。
+
+## Task 2: 配置服务与 `/api/config`（B0）
+
+**Files**：`apps/pc/src/main/config/{settings,whitelist,atomic-json}.ts`（建）、`apps/pc/src/main/onboarding/resource-root.ts`（改）、`apps/pc/src/main/server/routes/config.ts`（建）、`apps/pc/test/config.test.ts`（建）
+
+- [ ] `atomic-json.ts`：临时文件 → `fsync` → `rename`，写前留 `.bak`；读失败先 `.bak` 再默认值
+- [ ] `whitelist.ts`：六项常量 + `getWhitelist()` 返回副本，无写接口
+- [ ] `settings.ts`：六键读写、未知键保留、类型不符回退默认值并 `warn`、写成功才广播
+- [ ] `resource-root.ts` 改为返回 `{ok} | {reason}`，只读映射 `E_READONLY`、未设置映射 `E_NO_RESOURCE`
+- [ ] `routes/config.ts`：`GET /api/config`、`PUT /api/config`、`POST /api/config/resource-root`
+- [ ] 写 `config.test.ts`：六键读写/原子写、白名单、六条校验逐条、`E_NO_RESOURCE` 409、未知键与类型回退、损坏两级回退（测试名含 `TC-B0-05`..`TC-B0-10`）
+
+**验收**：`pnpm --filter @keeper/pc test` → `TC-B0-05`..`TC-B0-10` 全绿；`curl -s http://127.0.0.1:7311/api/config` 返回含 `settings` 与 `resourceRoot` 的 JSON。
+
+## Task 3: `ffprobe` 拉取脚本与解析顺序（B0）
+
+**Files**：`tools/bin/fetch-ffprobe.ps1`（建）、`.gitignore`（改）、`apps/pc/src/main/media/ffprobe.ts`（建）、`apps/pc/test/ffprobe.test.ts`（建）
+
+- [ ] 脚本固定 URL + 固定 SHA-256，下载到 `tools/bin/win-x64/`，校验失败删临时文件并非 0 退出
+- [ ] `.gitignore` 加 `tools/bin`
+- [ ] `resolveFfprobe()`：`KEEPER_FFPROBE` > `tools/bin/win-x64/ffprobe.exe` > `PATH`，返回首个可执行；全缺返回 `null`
+- [ ] 写 `ffprobe.test.ts`：脚本产物可执行、解析顺序（用临时目录造假 exe）、全缺降级（测试名含 `TC-B0-11`..`TC-B0-15`）
+
+**验收**：`tools/bin/win-x64/ffprobe.exe -version` 首行含版本号；`Select-String -Path .gitignore -Pattern 'tools/bin'` → 1 命中；测试 `TC-B0-11`..`TC-B0-15` 全绿。
+
+## Task 4: 扫描、忽略与候选判定（B1）
+
+**Files**：`apps/pc/src/main/library/{candidate,format,scan}.ts`（建）、`apps/pc/test/scan.test.ts`（建）
+
+- [ ] `candidate.ts`：`isIgnored()` 与 `isCandidate()` 两个纯函数（先抽纯函数，便于两种口径各自单测）
+- [ ] `format.ts`：视频 8 / 音频 6 / 字幕歌词 5 的扩展名映射；未知编码保留原串标 `unsupported`
+- [ ] `scan.ts`：`scanAll()` 递归三子目录，候选先写 `probe_state='pending'` 再入队；根目录未设置直接返回 `E_NO_RESOURCE`
+- [ ] 写 `scan.test.ts`：全量扫描、万级计数、忽略规则、0 字节、无目录、格式枚举（测试名含 `TC-B1-01`..`TC-B1-06`）
+
+**验收**：`pnpm --filter @keeper/pc test` → `TC-B1-01`..`TC-B1-06` 全绿；万级脚本（1,000 个 1 KB 占位的小样跑一遍，正式 10,000 在 B1 出口）计数等于文件数。
+
+## Task 5: 监听、对账与探测队列（B1）
+
+**Files**：`apps/pc/src/main/library/{watch,reconcile}.ts`（建）、`apps/pc/src/main/media/probe-queue.ts`（建）、`apps/pc/test/watcher.test.ts`（建）
+
+- [ ] `watch.ts`：`fs.watch` 三子目录 + 30 秒合并缓冲，同路径事件合并；watcher 报错只记日志
+- [ ] `reconcile.ts`：每小时一次（`Clock` 注入），补新增、标 `missing`、不删行
+- [ ] `probe-queue.ts`：并发 2；≥ 4 GB 走独立队列；`enqueueProbe` / `retryProbe`
+- [ ] 写 `watcher.test.ts`：合并窗口、对账补漏、`missing` 不删行、并发上限与大文件队列（测试名含 `TC-B1-07`..`TC-B1-10`）
+
+**验收**：`TC-B1-07`..`TC-B1-10` 全绿；对账日志出现 `added=` 与 `missing=` 两个计数。
+
+## Task 6: 探测归一与缓存键（B1）
+
+**Files**：`apps/pc/src/main/media/probe.ts`（建）、`apps/pc/src/main/library/scan.ts`（改）、`apps/pc/test/probe.test.ts`（建）
+
+- [ ] `probe.ts`：调 `ffprobe -print_format json`，归一成九类字段（容器/时长/码率/编码/resolution/fps/位深/HDR/音轨/字幕轨）
+- [ ] `scan.ts`：读旧行 `probe_json` 的缓存键，三者一致则跳过探测调用
+- [ ] 失败路径：`probe_state='failed'` + 原因，同批其余继续
+- [ ] 写 `probe.test.ts`：九类字段、失败不拖累、缓存命中只调 1 次、size/mtime 变体重探、内嵌音轨不建物料（测试名含 `TC-B1-11`..`TC-B1-15`）
+
+**验收**：`TC-B1-11`..`TC-B1-15` 全绿；打桩计数断言「第二次扫描调用次数 = 1」。
+
+## Task 7: 身份规则与自动绑定（B1）
+
+**Files**：`apps/pc/src/main/library/{identity,bind}.ts`（建）、`apps/pc/test/bind.test.ts`（建）
+
+- [ ] `identity.ts`：`normalizeTitle()`（去空格/全角转半角/小写）、`ipId()`、`matId()`（相对路径哈希）
+- [ ] `bind.ts`：字幕同名/同前缀绑 `role='subtitle'`、`.lrc` 绑音频 `role='lyric'`、语言后缀 `und` 兜底、重名保留 `srt` 另一条标 `rejected`
+- [ ] 无主物料 `state='orphan'`，分片阶段过滤
+- [ ] 写 `bind.test.ts`：id 稳定、字幕/歌词绑定、orphan、语言兜底、改名旧删新增（测试名含 `TC-B1-16`..`TC-B1-20`）
+
+**验收**：`TC-B1-16`..`TC-B1-20` 全绿；同一标题两次扫描 `ip_` 字符串相等。
+
+## Task 8: 缩略图按需生成（B1）
+
+**Files**：`apps/pc/src/main/media/thumbnails.ts`（建）、`apps/pc/src/main/server/routes/library.ts`（建）、`apps/pc/test/thumb.test.ts`（建）
+
+- [ ] `getThumb(relPath)`：缓存存在直接返回；否则 `ffmpeg -ss 1 -frames:v 1` 落 `cache/thumbs/<mat_>.jpg`
+- [ ] 单图 > 200 KB 时按质量降档重出；`ffmpeg` 缺失时抛可映射 503 的错误
+- [ ] 扫描/对账不调用它（不预热）
+- [ ] 写 `thumb.test.ts`：按需生成、二次命中 mtime 不变、不预热（测试名含 `TC-B1-21`..`TC-B1-23`）
+
+**验收**：`TC-B1-21`..`TC-B1-23` 全绿；`resource` 下 `Get-ChildItem -Recurse -Filter *.jpg` 不因缩略图新增。
+
+## Task 9: `ipinfo` 分片与版本（B2）
+
+**Files**：`apps/pc/src/main/library/shards.ts`（建）、`apps/pc/test/shards.test.ts`（建）
+
+- [ ] 生成六顶层键的 snake_case 分片 + `meta.json` 五字段
+- [ ] 内容哈希变化才 `dataVersion+1`；同版本内容与字节都不变
+- [ ] 超 8 MB 按 `id` 首字符切 16 桶；临时文件 + `fsync` + 原子改名，失败保旧
+- [ ] 写 `shards.test.ts`：五字段、版本只增、分桶、失败保旧、六键同构（测试名含 `TC-B2-01`..`TC-B2-05`）
+
+**验收**：`TC-B2-01`..`TC-B2-05` 全绿；`ipinfo/data/meta.json` 可 `ConvertFrom-Json` 且含五字段。
+
+## Task 10: 存储汇总与删除（B2）
+
+**Files**：`apps/pc/src/main/library/storage.ts`（建）、`apps/pc/src/main/server/routes/library.ts`（改）、`apps/pc/test/storage.test.ts`（建）
+
+- [ ] `getStorageSummary()`：已用 / 磁盘总量 / 可释放（只算已入库物料）
+- [ ] `deleteFiles(paths)`：删文件 → 删绑定与索引 → 重生成分片；失败进 `failures`
+- [ ] `removeFromIndex(paths)`：只删索引不动磁盘
+- [ ] 不建删除事件表（断言库里没有 `%delete_event%` 表）
+- [ ] 写 `storage.test.ts`：汇总口径、真删三段、失败列表、移除索引、无事件表（测试名含 `TC-B2-06`..`TC-B2-10`）
+
+**验收**：`TC-B2-06`..`TC-B2-10` 全绿；删一个样本后磁盘无、索引无、分片少一条。
+
+## Task 11: Range 端点与媒体路由（B2）
+
+**Files**：`apps/pc/src/main/server/file-range.ts`（建）、`apps/pc/src/main/server/routes/media.ts`（建）、`apps/pc/src/main/server/routes/index.ts`（改）、`apps/pc/test/file-range.test.ts`（建）
+
+- [ ] `parseRange(header, size)`：闭区间、suffix、开放式、越界 `unsatisfiable`、语法错 `null`
+- [ ] `routes/media.ts`：凭据校验（头或 query）→ 路径归一与根内判定 → Range 分流到 200/206/416
+- [ ] 注册路由；无凭据 401、越界根外 403
+- [ ] 写 `file-range.test.ts`：206 精确区间、416、200 + `Accept-Ranges`、suffix/开放、穿越与 401（测试名含 `TC-B2-11`..`TC-B2-15`）
+
+**验收**：`curl -s -D - -o NUL -H "Range: bytes=0-1023" "http://127.0.0.1:7311/api/media/file?path=<样本>&token=<token>"` → `206` + `Content-Range: bytes 0-1023/<size>`；`bytes=<size>-` → `416`；无 `Range` → `200` + `Accept-Ranges: bytes`；无 token → `401`。
+
+## Task 12: 概览页（B3）
+
+**Files**：`apps/pc/src/renderer/pages/overview/{index.html,overview.js}`（建）、`apps/pc/src/main/server/routes/library.ts`（补统计与最近入库）
+
+- [ ] 四张统计卡（0 不置灰）、最近入库（只取 `probe_state='ok'`，≤10 条）
+- [ ] 右栏四卡；「后台任务」「同步与设备」显示「未启用（P4 / P5）」
+- [ ] 未配置目录整页引导；每块独立错误态与重试
+- [ ] 人工对照 `overview/preview.html` 逐区打勾
+
+**验收**：`TC-B3-01`..`TC-B3-04` 人工打勾通过；`pnpm --filter @keeper/pc test` 仍全绿。
+
+## Task 13: 资源管理页（B3）
+
+**Files**：`apps/pc/src/renderer/pages/library/{index.html,library.js}`（建）
+
+- [ ] 汇总条三组数字、类型 chip 带条数、按作品/按文件切换（切视图清勾选、留搜索词）
+- [ ] 表格两套列、抽屉 420px、头图主操作「打开所在目录」、全页无播放键
+- [ ] 删除确认四要素；「从库中移除」与「删除文件」文案不同；空库与目录丢失文案不同
+- [ ] 勾选条、跨页不保留、双击只开抽屉、`Esc` 顺序
+- [ ] 人工对照 `library/preview.html` 逐区打勾
+
+**验收**：`TC-B3-05`..`TC-B3-09` 人工打勾通过。
+
+## Task 14: 登录跳转与启动落地页（B3）
+
+**Files**：`apps/pc/src/renderer/pages/login/login.js`（改）、`apps/pc/src/renderer/pages/overview/overview.js`（改）、`apps/pc/src/main/index.ts`（改）、`apps/pc/src/main/server/routes/pc-login.ts`（改）
+
+- [ ] `GET /api/auth/session` 返回当前会话有效性（服务端判定，不靠渲染层标记）
+- [ ] `login.js` 登录成功后 `location.href = '../overview/index.html'`，删掉 `dataset.loggedIn` 作为去向依据
+- [ ] `overview.js` 启动先查会话，无有效会话 `location.replace('../login/index.html')`
+- [ ] `main/index.ts`：四步完成且存在有效会话 → 直接 `loadFile` 概览；否则按 P2 规则落 login / onboarding
+- [ ] 人工验：登录落概览、直接开概览回登录、重启仍落概览
+
+**验收**：`TC-B3-10`..`TC-B3-13` 人工打勾通过；`pnpm check` 末行 `check 全部通过`。
+
+---
+
+## 附录 A 用例认领表
+
+| TC | 验收命令 | 实现 / 执行 Task |
+|---|---|---|
+| TC-B0-01 | `pnpm --filter @keeper/pc test`（名含 `TC-B0-01`） | Task 1 |
+| TC-B0-02 | 同上（`TC-B0-02`） | Task 1 |
+| TC-B0-03 | 同上（`TC-B0-03`） | Task 1 |
+| TC-B0-04 | 同上（`TC-B0-04`） | Task 1 |
+| TC-B0-05 | 同上（`TC-B0-05`） | Task 2 |
+| TC-B0-06 | 同上（`TC-B0-06`） | Task 2 |
+| TC-B0-07 | 同上（`TC-B0-07`） | Task 2 |
+| TC-B0-08 | 同上（`TC-B0-08`） | Task 2 |
+| TC-B0-09 | 同上（`TC-B0-09`） | Task 2 |
+| TC-B0-10 | 同上（`TC-B0-10`） | Task 2 |
+| TC-B0-11 | `tools/bin/win-x64/ffprobe.exe -version` + 测试 `TC-B0-11` | Task 3 |
+| TC-B0-12 | `pnpm --filter @keeper/pc test`（`TC-B0-12`） | Task 3 |
+| TC-B0-13 | 同上（`TC-B0-13`） | Task 3 |
+| TC-B0-14 | 同上（`TC-B0-14`） | Task 3 |
+| TC-B0-15 | `Select-String -Path .gitignore -Pattern 'tools/bin'` | Task 3 |
+| TC-B1-01 | `pnpm --filter @keeper/pc test`（`TC-B1-01`） | Task 4 |
+| TC-B1-02 | 万级脚本 + `node -e` 查 `library_file` 计数 = 10,020 | Task 4 |
+| TC-B1-03 | `pnpm --filter @keeper/pc test`（`TC-B1-03`） | Task 4 |
+| TC-B1-04 | 同上（`TC-B1-04`） | Task 4 |
+| TC-B1-05 | 同上（`TC-B1-05`） | Task 4 |
+| TC-B1-06 | 同上（`TC-B1-06`） | Task 4 |
+| TC-B1-07 | 同上（`TC-B1-07`） | Task 5 |
+| TC-B1-08 | 同上（`TC-B1-08`） | Task 5 |
+| TC-B1-09 | 同上（`TC-B1-09`） | Task 5 |
+| TC-B1-10 | 同上（`TC-B1-10`） | Task 5 |
+| TC-B1-11 | 同上（`TC-B1-11`） | Task 6 |
+| TC-B1-12 | 同上（`TC-B1-12`） | Task 6 |
+| TC-B1-13 | 同上（`TC-B1-13`） | Task 6 |
+| TC-B1-14 | 同上（`TC-B1-14`） | Task 6 |
+| TC-B1-15 | 同上（`TC-B1-15`） | Task 6 |
+| TC-B1-16 | 同上（`TC-B1-16`） | Task 7 |
+| TC-B1-17 | 同上（`TC-B1-17`） | Task 7 |
+| TC-B1-18 | 同上（`TC-B1-18`） | Task 7 |
+| TC-B1-19 | 同上（`TC-B1-19`） | Task 7 |
+| TC-B1-20 | 同上（`TC-B1-20`） | Task 7 |
+| TC-B1-21 | 同上（`TC-B1-21`） | Task 8 |
+| TC-B1-22 | 同上（`TC-B1-22`） | Task 8 |
+| TC-B1-23 | 同上（`TC-B1-23`） | Task 8 |
+| TC-B2-01 | `pnpm --filter @keeper/pc test`（`TC-B2-01`） | Task 9 |
+| TC-B2-02 | 同上（`TC-B2-02`） | Task 9 |
+| TC-B2-03 | 同上（`TC-B2-03`） | Task 9 |
+| TC-B2-04 | 同上（`TC-B2-04`） | Task 9 |
+| TC-B2-05 | 同上（`TC-B2-05`） | Task 9 |
+| TC-B2-06 | 同上（`TC-B2-06`） | Task 10 |
+| TC-B2-07 | 同上（`TC-B2-07`） | Task 10 |
+| TC-B2-08 | 同上（`TC-B2-08`） | Task 10 |
+| TC-B2-09 | 同上（`TC-B2-09`） | Task 10 |
+| TC-B2-10 | 同上（`TC-B2-10`） | Task 10 |
+| TC-B2-11 | `curl -s -D - -o NUL -H "Range: bytes=0-1023" "…/api/media/file?path=<样本>&token=<token>"` → `206` | Task 11 |
+| TC-B2-12 | 同上，`Range: bytes=<size>-` → `416` | Task 11 |
+| TC-B2-13 | 同上，无 `Range` → `200` + `Accept-Ranges`；无 token → `401` | Task 11 |
+| TC-B2-14 | 同上，`Range: bytes=-1024` 与 `bytes=1024-` → `206` | Task 11 |
+| TC-B2-15 | 同上，`path=../../x` → `403` | Task 11 |
+| TC-B3-01 | 人工对照 `overview/preview.html` 统计卡区打勾 | Task 12 |
+| TC-B3-02 | 人工对照最近入库区打勾 | Task 12 |
+| TC-B3-03 | 人工：未配置目录时整页引导、无「0 个作品」 | Task 12 |
+| TC-B3-04 | 人工：断开一个块的数据源，其余块照常 | Task 12 |
+| TC-B3-05 | 人工对照 `library/preview.html` 汇总条与工具条打勾 | Task 13 |
+| TC-B3-06 | 人工：抽屉 420px、无播放键 | Task 13 |
+| TC-B3-07 | 人工：删除确认四要素齐全 | Task 13 |
+| TC-B3-08 | 人工：空库与目录丢失文案不同 | Task 13 |
+| TC-B3-09 | 人工：勾选与键盘规则逐条 | Task 13 |
+| TC-B3-10 | 人工：登录成功后落在概览页 | Task 14 |
+| TC-B3-11 | 人工：直接开 `overview/index.html` 回到登录页 | Task 14 |
+| TC-B3-12 | 人工：登录后刷新页面仍停在概览 | Task 14 |
+| TC-B3-13 | 人工：重启应用直接落概览 | Task 14 |
+
+## 附录 B 计划门记录（gate-record）
+
+| 检查项 | 判据 | 结果 | 证据 | 核对人 | 日期 |
+|---|---|---|---|---|---|
+| spec 覆盖：每条 R 有 Task 承接 | 68 条 R 全部落 Task 1–14 | 通过 | spec §2 的 68 行逐条对应本文件 Task 文件清单 | 待填 | 2026-12-23 |
+| TC 认领闭合 | testcase 66 TC − 附录 A 认领集 = ∅ | 通过 | 66 − 66 = ∅（`^\| TC-` 计数 66） | 待填 | 2026-12-23 |
+| 附录 A 第二列为 `验收命令` | 表头字面等于 `验收命令` | 通过 | 本文件附录 A 表头 | 待填 | 2026-12-23 |
+| 无占位符 | 检索 `TBD` / `TODO` / `待实现` 不命中正文 | 通过 | 全文无上述词 | 待填 | 2026-12-23 |
+| 类型 / 名称一致 | `scanAll` / `probe` / `listFiles` / `deleteFiles` / `rebuildShards` / `parseRange` / `getThumb` 在 spec 定义与 Task 调用处同名同参 | 通过 | spec §3.1 与本文件 Task 4–11 | 待填 | 2026-12-23 |
+| 每 Task 可独立验收 | 每 Task 末句给出可跑命令与期望 | 通过 | 本文件 14 个 **验收** 段 | 待填 | 2026-12-23 |
+| 门 1 覆盖闭合 | testcase 每条 TC 在 spec S 表有行；S 每行有条款/TC/落点；单行 ≤3 TC；无幽灵 TC | 通过 | `node $env:TEMP\gate-p3.mjs` → `TC 66 / S 66`、`TC_NOT_IN_SPEC 0`、`TC_GHOST_IN_SPEC 0` | 待填 | 2026-12-23 |
+| 门 2 需求点闭合 | PRD V 全集 ↔ testcase V 表 ↔ spec R 承接表 双向差集为空 | 通过 | 同脚本 → `points 16 / V表 16 / R 68 / specR 68 / missing 0 / dangling 0` | 待填 | 2026-12-23 |
+| 前置 PRD 出口 | P2 的 V-9（四步点验）与 V-10（扫码进主界面）已人工通过 | 未过 | P2 状态「进行中（待人工点验）」；P3 的 B0–B2 不依赖这两条，B3 的 V-16 与它们同轮点验 | 待填 | 2026-12-23 |
+
+> `current.json` 条目：不适用——本仓无 superpowers 的 `current.json` 机制，进度以本文件勾选状态为准。

@@ -16,8 +16,8 @@
 |---|---|---|---|---|
 | Q-1 | PC 的「本地播放」落在哪 | A：只做 HTTP Range 端点（`GET /api/media/file`），播放入口用系统默认播放器（`shell.openPath`），不在渲染层内嵌 `<video>`<br>B：详情抽屉内嵌 `<video>` + Range 拖进度 | **A** | 上游四处口径不一致（§1.6 冲突一）。A 与 `core/pc` 的「不引入播放器核心」一致，改动面只有端点与一个按钮；roadmap 出口「Range 206 可拖进度」本就是端点能力。选 A 需回写 `architecture.md:337` 的措辞 |
 | Q-2 | `ffprobe` / `ffmpeg` 从哪来 | A：按 `architecture.md` 落地 `tools/bin/fetch-ffprobe.ps1`（固定版本 + SHA-256），解析顺序 `KEEPER_FFPROBE` 环境变量 > `tools/bin/win-x64/` > `PATH`<br>B：只读 `PATH`，让用户自己装 | **A** | 现在 `tools/bin` 不存在、`.gitignore` 也没有这一条（§1.5），选 B 等于把「探测全失败」甩给用户 |
-| Q-3 | 四个库的迁移怎么组织 | A：每库一份独立迁移链（`db/migrations/{user,sync,library,crawler}.ts`），各自 `TARGET_VERSION` 与 `<domain>_meta` 表<br>B：沿用现状，一份链打到四个库 | **A** | 现状 `migrate.ts:25-52` 是「一个 `TARGET_VERSION` 循环跑所有 `DB_FILES`」（§1.5），P3 一旦加 `library_file`，`user.db` 里也会长出资源表。设计稿 `storage-migration.md:23-26` 要求每库各自 `schemaVersion` |
-| Q-4 | 「万级文件可扫完」怎么判 | A：临时目录造 10,000 个 0 字节 + 20 个真实小样本，断言库行数 = 10,020；耗时只记日志不断言<br>B：设硬时间阈值（如 ≤ 3 分钟） | **A** | 时间阈值随机器浮动，进 CI 就是偶发红。A 可机判、可复跑，速度退化的信号靠日志趋势看 |
+| Q-3 | 四个库的迁移怎么组织 | A：每库一份独立迁移链（`db/migrations/{user,sync,library,crawler}.ts`），各自 `TARGET_VERSION`，版本以 `PRAGMA user_version` 为准；库内版本表按设计命名（`library_meta`），`user.db` 沿用 P2 的 `meta` 表<br>B：沿用现状，一份链打到四个库 | **A** | 现状 `migrate.ts:25-52` 是「一个 `TARGET_VERSION` 循环跑所有 `DB_FILES`」（§1.5），P3 一旦加 `library_file`，`user.db` 里也会长出资源表。设计稿 `storage-migration.md:23-26` 要求每库各自 `schemaVersion`；`user.db` 的 `meta` 表被 `onboarding/progress.ts:13` 占用，故不改成 `auth_meta` |
+| Q-4 | 「万级文件可扫完」怎么判 | A：临时目录造 10,000 个 1 KB 占位 `.mp4` + 20 个真实小样本，断言库行数 = 10,020；耗时只记日志不断言<br>B：设硬时间阈值（如 ≤ 3 分钟） | **A** | 占位文件必须非 0 字节，否则与「大小 > 0 才入库」的候选判定互斥（`library/index.md:51`）。时间阈值随机器浮动，进 CI 就是偶发红；A 可机判、可复跑 |
 | Q-5 | 删除是否在 P3 建删除事件表 | A：不建。P3 只做「删磁盘文件 + 删索引 + 重生成分片」，删除事件由 P4 拿 manifest 差异推导<br>B：P3 建 `library_delete_event` 表给 P4 消费 | **A** | `library/index.md:87` 原写「先删绑定与索引，再通知同步服务发删除事件」，但 P3 里同步服务还不存在；建表等于先造一个没人消费的表。已按 A 回写该行 |
 | Q-6 | 预览图（缩略图）做到什么程度 | A：按需生成（打开详情抽屉时抽一帧），缓存进 `%USERPROFILE%\.video-keeper\cache\thumbs\`，不进 `resource`、不进同步、不做批量预热<br>B：扫描时批量预生成 | **A** | 批量预热会让万级扫描多出万次 ffmpeg 调用，与 Q-4 的扫完口径互相拖累；A 的成本只在用户真正点开时付一次 |
 
@@ -204,10 +204,10 @@ P3 一次交付「配置服务 → 扫描探测 → 索引分片 → Range 端�
 | 编号 | 判据 | 机判方式 |
 |---|---|---|
 | V-1 | 四库各自迁移，表不串库 | `pnpm --filter @keeper/pc test` 用例 `TC-P3-MIG-*` 全绿；单测断言 `PRAGMA table_info(library_file)` 在 `library.db` 有、`user.db` 无；四库 `PRAGMA user_version` 可各自独立递增 |
-| V-2 | 根目录六条校验逐条拦 | 单测：相对路径 / 不存在 / 只读 / 安装目录内 / 磁盘根 / 主目录本身，六例各返回对应错误码；未设置时 `getResourceRoot()` 抛 `E_NO_RESOURCE` |
+| V-2 | 根目录六条校验逐条拦，白名单固定 | 单测：相对路径 / 不存在 / 只读 / 安装目录内 / 磁盘根 / 主目录本身，六例各返回对应错误码；未设置时 `getResourceRoot()` 抛 `E_NO_RESOURCE`；`getWhitelist()` 恒为六项且不可写 |
 | V-3 | 配置原子写与回退 | 单测：写坏 `config.json` 后用 `.bak` 恢复；未知键写入后仍在；类型不符回退默认值并留一条告警；写成功才触发 `onConfigChanged` |
 | V-4 | 二进制可解析且能探测 | `tools/bin/win-x64/ffprobe.exe -version` 首行含版本号；`KEEPER_FFPROBE` 指向别的路径时优先用它（单测）；三者都缺时 `probe_state=failed` 且提示不崩溃 |
-| V-5 | 万级文件扫完且计数一致 | 脚本在临时目录造 10,000 个 0 字节 `.mp4` + 20 个真实样本 → `SELECT COUNT(*) FROM library_file` = 10,020；耗时写日志（不断言时间） |
+| V-5 | 万级文件扫完且计数一致 | 脚本在临时目录造 10,000 个 1 KB 占位 `.mp4`（非 0 字节）+ 20 个真实样本 → `SELECT COUNT(*) FROM library_file` = 10,020；耗时写日志（不断言时间） |
 | V-6 | 忽略规则不误收 | 单测：`.part`、`.conflict-*`、`.` 开头、`ipinfo/` 下文件各放一份，`library_file` 不增行；0 字节文件不入库 |
 | V-7 | 增量合并与对账补漏 | 单测：30 秒窗口内同一文件 5 次变更事件合并为 1 次处理；删掉 watcher 事件后跑一次对账，索引与磁盘一致 |
 | V-8 | 探测归一、失败降级、缓存命中 | 单测：坏文件 `probe_state=failed` 且 `probe_json` 为空，同批其余 `ok`；同一文件第二次扫描不调 `ffprobe`（打桩计数 = 1） |
@@ -215,8 +215,8 @@ P3 一次交付「配置服务 → 扫描探测 → 索引分片 → Range 端�
 | V-10 | 缩略图按需生成一次 | 打开抽屉后 `%USERPROFILE%\.video-keeper\cache\thumbs\` 下出现对应文件且 < 200 KB；再次打开 mtime 不变；`resource` 下不出现图片 |
 | V-11 | 分片可复现且分桶正确 | 生成后 `ipinfo/data/meta.json` 含 `schemaVersion` / `dataVersion` / `hash`；改一条记录重生成后 `dataVersion` 加 1；造 8 MB+ 数据后 `ipinfo/data/` 下出现 16 个分桶文件 |
 | V-12 | 删除是真删且索引同步 | 单测：`deleteFiles(paths)` 后磁盘无该文件、`library_file` 无该行、分片少一条；删除失败路径进失败列表并可重试 |
-| V-13 | Range 三态 | `curl -s -D - -o NUL -H "Range: bytes=0-1023" http://127.0.0.1:<port>/api/media/file?path=<样本>` → `206` + `Content-Range: bytes 0-1023/<size>`；`bytes=<size>-` → `416`；无 `Range` → `200` + `Accept-Ranges: bytes` |
-| V-14 | 概览页与预览同口径 | 人工对照 `docs/prds/20261220220000_Begin/ui/pc/pages/overview/preview.html`：四张统计卡、最近入库（只含已探测成功）、右栏四卡；未配置目录时整页引导且不显示「0 个作品」 |
+| V-13 | Range 三态 | 端点要求会话凭据，接受 `x-keeper-token` 头或 `?token=` 查询参数（系统播放器只能用后者）：`curl -s -D - -o NUL -H "Range: bytes=0-1023" "http://127.0.0.1:<port>/api/media/file?path=<样本>&token=<token>"` → `206` + `Content-Range: bytes 0-1023/<size>`；`bytes=<size>-` → `416`；无 `Range` → `200` + `Accept-Ranges: bytes`；完全不带 token → `401` |
+| V-14 | 概览页与预览同口径 | 人工对照 `docs/prds/20261220220000_Begin/ui/pc/pages/overview/preview.html`：四张统计卡、最近入库（只含已探测成功）、右栏四卡；「后台任务」「同步与设备」两卡在 P3 无数据源，按设计稿的降级形态显示「未启用（P4 / P5）」，不造假数据；未配置目录时整页引导且不显示「0 个作品」 |
 | V-15 | 资源管理页与预览同口径 | 人工对照 `.../ui/pc/pages/library/preview.html`：汇总条三组数字、类型 chip 带条数、按作品/按文件切换、420px 抽屉、勾选条；删除确认文案含数量与字节且写明「会同时删除磁盘文件」；空库与目录丢失文案不同 |
 | V-16 | 登录后能进概览 | 人工：登录成功 → 落到概览页；直接开 `overview/index.html` 未登录时回到登录页 |
 
@@ -249,8 +249,8 @@ P3 一次交付「配置服务 → 扫描探测 → 索引分片 → Range 端�
 | — | 每页实现后与设计稿 `preview.html` 逐区对照，以设计稿为准并回写预览 |
 | Q-1 | PC 播放走 HTTP Range 端点 + 系统默认播放器，不在渲染层内嵌 `<video>`；`architecture.md:337` 已回写为「Range 端点（播放器外置）」 |
 | Q-2 | `ffprobe` / `ffmpeg` 由 `tools/bin/fetch-ffprobe.ps1` 下载并校验 SHA-256；解析顺序 `KEEPER_FFPROBE` > `tools/bin/win-x64/` > `PATH` |
-| Q-3 | 四个库各自一份迁移链，各自 `TARGET_VERSION` 与 `<domain>_meta`；`migrate.ts` 在 B0 改造 |
-| Q-4 | 万级判据 = 造 10,000 个 0 字节 + 20 个真实样本，断言库行数 10,020；耗时只记日志不断言 |
+| Q-3 | 四个库各自一份迁移链，各自 `TARGET_VERSION`（`PRAGMA user_version` 为准）；`library.db` 建 `library_meta`，`user.db` 沿用 P2 的 `meta`；`migrate.ts` 在 B0 改造 |
+| Q-4 | 万级判据 = 造 10,000 个 1 KB 占位 `.mp4`（非 0 字节）+ 20 个真实样本，断言库行数 10,020；耗时只记日志不断言 |
 | Q-5 | P3 不建删除事件表；删除只做「删文件 → 删索引 → 重生成分片」，事件由 P4 按 manifest 差异推导；`servcies/pc/library/index.md:87`、`:126` 已回写 |
 | Q-6 | 缩略图按需生成一帧，缓存进 `%USERPROFILE%\.video-keeper\cache\thumbs\`，不做批量预热 |
 
