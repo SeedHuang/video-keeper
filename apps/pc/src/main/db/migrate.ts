@@ -2,11 +2,15 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DB_FILES, ensureWritableDir, resolveDataRoot } from './paths.ts'
+import { SCHEMA_V2 } from './schema-v2.ts'
 
 const SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT OR IGNORE INTO meta (key, value) VALUES ('schemaVersion', '1');
 `
+
+const MIGRATIONS: Record<number, string> = { 2: SCHEMA_V2 }
+const TARGET_VERSION = 2
 
 export interface EnsureResult {
   created: string[]
@@ -33,8 +37,19 @@ export function ensureDatabases(root: string): EnsureResult {
       try {
         // 每次启动都跑一遍 IF NOT EXISTS / OR IGNORE：既保证幂等，也让「库被占用 / 只读」在写操作上暴露出来
         db.exec(SCHEMA_V1)
-        const row = db.prepare('PRAGMA user_version').get() as { user_version: number }
-        if (row.user_version < 1) db.exec('PRAGMA user_version = 1')
+        let version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+        if (version < 1) {
+          db.exec('PRAGMA user_version = 1')
+          version = 1
+        }
+        while (version < TARGET_VERSION) {
+          const next = version + 1
+          const sql = MIGRATIONS[next]
+          if (!sql) throw new Error(`缺少版本 ${next} 的迁移脚本`)
+          db.exec(sql)
+          db.exec(`PRAGMA user_version = ${next}`)
+          version = next
+        }
         db.exec('COMMIT')
       } catch (err) {
         db.exec('ROLLBACK')
