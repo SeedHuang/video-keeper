@@ -83,7 +83,7 @@ P2 在 P1 骨架上补「账号 → 会话 → 配对 → 手机登录」这一�
 | S-21 | 二维码载荷只含 `grantId`、`nonce`、`checkCode`（2 位）、`expiresAt`；不得含密码、token、公钥私钥 | TC-B2-03、TC-B2-12 | 落点: `apps/pc/src/main/auth/qr.ts`（待建） |
 | S-22 | 6 位配对码 5 分钟内有效，用后置 `used_at`；错误输入累加计数 | TC-B2-04、TC-B2-11 | 落点: `apps/pc/src/main/auth/paircode.ts`（待建） |
 | S-23 | 配对码连续错 5 次即置 `voided_at`，此后即使输入正确码也返回 `E_GRANT_EXPIRED` | TC-B2-05 | 落点: `apps/pc/src/main/auth/paircode.ts`（待建） |
-| S-24 | 绑定前统计该手机已绑定电脑数，达到 5 台时返回 `E_DEVICE_LIMIT` 且不写 `binds` | TC-B2-06、TC-B2-13 | 落点: `apps/pc/src/main/auth/bind.ts`（待建） |
+| S-24 | 绑定前统计本账号在本机的绑定行数，达到 5 条时返回 `E_DEVICE_LIMIT` 且不写 `binds`；手机侧「一台手机最多绑 5 台电脑」由手机自己记账（P4 落实），PC 只守本机接受上限 | TC-B2-06、TC-B2-13 | 落点: `apps/pc/src/main/auth/bind.ts`（已存在） |
 | S-25 | 签发新手机 token 时把同账号其它手机会话置 `replaced_at`，其请求返回 `E_SESSION_REPLACED` | TC-B2-07 | 落点: `apps/pc/src/main/auth/session.ts`（待建） |
 | S-26 | 顶下线只改会话状态：`binds` 行与手机本地文件清单都不动 | TC-B2-08 | 落点: `apps/pc/src/main/auth/session.ts`（待建） |
 | S-27 | 同一 `accountId` 在同一时刻最多 1 条 `device_id IS NOT NULL` 且未吊销的会话（用部分唯一索引或事务断言） | TC-B2-09 | 落点: `apps/pc/src/main/db/schema-v2.ts`（待建） |
@@ -223,4 +223,4 @@ export function fixedClock(t: number): Clock  // 测试用
 
 | 编号 | 日期 | 级别 | 位置 | 原文问题 | 改法 | 复核判据 |
 |---|---|---|---|---|---|---|
-| — | — | — | — | 暂无 | — | — |
+| P1-1 | 2026-12-23 | P1 | §2.1 S-24 | 原文写「该手机已绑定电脑数达 5 台」，但本机 `user.db` 只有一个账号、一行绑定记录，PC 无法得知该手机在别的电脑上绑了几台，条款不可实现 | 改为「本账号在本机的绑定行数达 5 条即拒绝」，并把「一台手机最多绑 5 台电脑」明确为手机侧记账（P4 落实） | `pnpm --filter @keeper/pc test` → `TC-B2-06`、`TC-B2-13` 通过；第 6 台返回 `E_DEVICE_LIMIT` |
