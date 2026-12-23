@@ -58,6 +58,9 @@ stateDiagram-v2
 - 无论谁发起，**任务一律由手机执行**：差异、断点、基线都在手机侧；PC 只提供 manifest 与文件。
 - 快照记 `origin`（`phone` / `pc`）与 `requestedByDeviceId`；UI 可选展示来源，本版不强制出现在卡面。
 - 手机正在跑任务时返回 `E_BUSY`；自动同步关或未充电（`chargeOnly`）返回 `E_DEFERRED`；PC 按退避重试。
+- **offer 只是加速**：收不到 offer 不代表同步失败，下一轮定时或手动同步照常；不能把「收到 offer」当作同步的前置条件。
+- **监听端口是可选项**：为接收 offer 起的本地 HTTP 服务默认只在前台或同步窗口内监听；关掉它只影响 offer 到达率，不改变任务语义与结果。
+- **传输层与 PC 对齐**：数据面仍走 HTTP 拉取 / 上传，第一版不引入 WebSocket；若以后改成「手机只当客户端、长期向 PC 注册」，需同时调整本节与 8.2 的 offer 响应约定（选型见 [PC 端第三节](../../pc/sync/index.md)）。
 - **多电脑摆渡**：两台电脑在不同 Wi-Fi 时互不可见，手机分别在两边同步，把元数据、排除清单与进度搬过去；因此链路必须双向（见 [PC 端](../../pc/sync/index.md) 与 [用户管理服务](../user/index.md)）。
 
 ### 3.1 阶段
@@ -258,6 +261,7 @@ flowchart TD
 `GET /sync/manifest`、`GET /sync/file`、`PUT /sync/file`、`POST /sync/commit`、`GET /sync/deletions`（带 `since` 游标）、`GET /sync/rejected`（上行前对齐拒绝清单）、`DELETE /sync/rejected?path=`（用户选「重新上传」时解除该路径拒绝）、`POST /sync/progress`、`POST /sync/exclude`；并**响应** PC 的 `POST /sync/offer`（接受 / `E_BUSY` / `E_DEFERRED`）。
 
 - 除 offer 的预检外，上面每次调用都带会话 token；PC 侧校验失败返回 401，手机按 `E_TOKEN_EXPIRED` 处理（提示重新登录，不重试本任务）。
+- offer 是**可选的入站请求**：未监听端口时 PC 当作「这次提醒没送到」，不重试到死；手机也不因此丢变更——下一轮定时按 manifest 重新比对即可。
 
 ### 8.3 调用户服务
 
