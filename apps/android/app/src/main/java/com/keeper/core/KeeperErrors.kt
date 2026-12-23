@@ -2,8 +2,19 @@
 package com.keeper.core
 
 enum class KeeperErrors(val code: Int, val message: String) {
-    E_AUTH_REQUIRED(1001, "需要登录"),
-    E_AUTH_LOCKED(1002, "账号已锁定"),
+    E_BAD_CREDENTIAL(1001, "用户名或密码不正确"),
+    E_LOCKED(1002, "已锁定"),
+    E_GRANT_EXPIRED(1003, "许可已过期"),
+    E_GRANT_USED(1004, "许可已使用"),
+    E_QR_EXPIRED(1005, "二维码已过期"),
+    E_ACCOUNT_MISMATCH(1006, "账号不一致"),
+    E_DEVICE_LIMIT(1007, "绑定设备已达上限"),
+    E_TOKEN_EXPIRED(1008, "会话已过期"),
+    E_SESSION_REPLACED(1009, "账号已在另一台手机登录"),
+    E_NOT_BOUND(1010, "手机未绑定本机"),
+    E_NOT_SAME_NETWORK(1011, "不在同一网络"),
+    E_VERSION_MISMATCH(1012, "版本不匹配"),
+    E_NOT_LOGGED_IN(1013, "尚未登录"),
     E_SYNC_BUSY(2001, "同步忙"),
     E_SYNC_REJECTED(2002, "文件被拒收"),
     E_INTERNAL(9000, "内部错误")
