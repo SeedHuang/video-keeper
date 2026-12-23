@@ -1,0 +1,15 @@
+{
+  "name": "@keeper/pc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/main/index.ts",
+  "devDependencies": {
+    "@keeper/tsconfig": "workspace:*"
+  },
+  "scripts": {
+    "dev": "electron .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test"
+  }
+}

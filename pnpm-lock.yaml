@@ -179,6 +179,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/tsconfig
 
+  apps/pc:
+    devDependencies:
+      '@keeper/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+
   packages/protocol:
     devDependencies:
       '@keeper/tsconfig':
