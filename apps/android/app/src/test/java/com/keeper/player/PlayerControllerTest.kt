@@ -33,7 +33,7 @@ class PlayerControllerTest {
         override val currentPositionMs: Long get() = seeks.lastOrNull() ?: 0L
         override val durationMs: Long get() = duration
 
-        override fun setMedia(uri: String) {
+        override fun setMedia(uri: String, title: String?) {
             mediaUris += uri
         }
 

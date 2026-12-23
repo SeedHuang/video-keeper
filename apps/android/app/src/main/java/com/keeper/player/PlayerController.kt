@@ -41,7 +41,7 @@ interface PlayerEngine {
     val currentPositionMs: Long
     val durationMs: Long
 
-    fun setMedia(uri: String)
+    fun setMedia(uri: String, title: String? = null)
     fun prepare()
     fun play()
     fun pause()
@@ -104,7 +104,7 @@ class PlayerController(
         }
     }
 
-    suspend fun open(ipId: String, uri: String): OpenResult {
+    suspend fun open(ipId: String, uri: String, title: String? = null): OpenResult {
         val blockReason = when (playableDecision(ipId)) {
             PlayableDecision.Playable -> null
             PlayableDecision.FileMissing -> BlockReason.FILE_MISSING
@@ -125,7 +125,7 @@ class PlayerController(
         currentMediaUri = uri
         pendingResumeMs = resumePosition(ipId)
         state = PlayerUiState.Preparing
-        player.setMedia(uri)
+        player.setMedia(uri, title)
         player.prepare()
         player.play()
         return OpenResult.Playing
@@ -202,6 +202,7 @@ internal class Media3Engine(context: Context) : PlayerEngine {
     private var listener: PlayerEngine.Listener? = null
 
     init {
+        PlaybackSessions.attach(player)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
@@ -219,7 +220,17 @@ internal class Media3Engine(context: Context) : PlayerEngine {
     override val currentPositionMs: Long get() = player.currentPosition
     override val durationMs: Long get() = player.duration.coerceAtLeast(0L)
 
-    override fun setMedia(uri: String) = player.setMediaItem(MediaItem.fromUri(uri))
+    override fun setMedia(uri: String, title: String?) {
+        val item = MediaItem.Builder()
+            .setUri(uri)
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(title)
+                    .build(),
+            )
+            .build()
+        player.setMediaItem(item)
+    }
 
     override fun prepare() = player.prepare()
 
@@ -239,7 +250,10 @@ internal class Media3Engine(context: Context) : PlayerEngine {
             .build()
     }
 
-    override fun release() = player.release()
+    override fun release() {
+        PlaybackSessions.detach(player)
+        player.release()
+    }
 
     override fun addListener(listener: PlayerEngine.Listener) {
         this.listener = listener

@@ -28,7 +28,7 @@ class PlayerGestureTest {
         override val currentPositionMs: Long get() = 0L
         override val durationMs: Long get() = 600_000L
 
-        override fun setMedia(uri: String) {
+        override fun setMedia(uri: String, title: String?) {
             mediaUris += uri
         }
 
