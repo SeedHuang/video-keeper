@@ -11,3 +11,5 @@ apps/android/local.properties
 apps/android/app/build/
 apps/android/build/
 *.apk
+tools/bin/win-x64/
+*.part

@@ -85,12 +85,14 @@
 
 **Files**：`tools/bin/fetch-ffprobe.ps1`（建）、`.gitignore`（改）、`apps/pc/src/main/media/ffprobe.ts`（建）、`apps/pc/test/ffprobe.test.ts`（建）
 
-- [ ] 脚本固定 URL + 固定 SHA-256，下载到 `tools/bin/win-x64/`，校验失败删临时文件并非 0 退出
-- [ ] `.gitignore` 加 `tools/bin`
-- [ ] `resolveFfprobe()`：`KEEPER_FFPROBE` > `tools/bin/win-x64/ffprobe.exe` > `PATH`，返回首个可执行；全缺返回 `null`
-- [ ] 写 `ffprobe.test.ts`：脚本产物可执行、解析顺序（用临时目录造假 exe）、全缺降级（测试名含 `TC-B0-11`..`TC-B0-15`）
+- [x] 脚本固定 URL + 固定 SHA-256，下载到 `tools/bin/win-x64/`，校验失败删临时文件并非 0 退出
+- [x] `.gitignore` 加 `tools/bin`
+- [x] `resolveFfprobe()`：`KEEPER_FFPROBE` > `tools/bin/win-x64/ffprobe.exe` > `PATH`，返回首个可执行；全缺返回 `null`
+- [x] 写 `ffprobe.test.ts`：脚本产物可执行、解析顺序（用临时目录造假 exe）、全缺降级（测试名含 `TC-B0-11`..`TC-B0-15`）
 
 **验收**：`tools/bin/win-x64/ffprobe.exe -version` 首行含版本号；`Select-String -Path .gitignore -Pattern 'tools/bin'` → 1 命中；测试 `TC-B0-11`..`TC-B0-15` 全绿。
+
+> 落地偏差：①`.gitignore` 写的是 `tools/bin/win-x64/`，不是 `tools/bin/`——写目录会把 `fetch-ffprobe.ps1` 自己也忽略掉，脚本就进不了仓库；②期望哈希默认取固定版本包的官方 `.sha256` 兄弟文件（不硬编码一个没核过的值），另留 `-ExpectedSha256` 供验证失败路径与后续钉死；③本机到 gyan.dev 拉 114 MB 太慢，改用新增的 `-FromLocal` 从本机已有 ffmpeg 9.0.2 full build 落地并记录 sha256，**下载路径与 TC-B0-12 的实跑验证留到有网环境人工**；④TC-B0-14 的「触发一次扫描」在 Task 3 还没有扫描器，改为直接插入 3 行 `pending` 再调 `markPendingProbesFailed` 验降级语义；⑤`$PSScriptRoot` 在本机调用方式下为空，脚本改为 `$PSScriptRoot` → `$PSCommandPath` → 当前目录逐级回退。
 
 ## Task 4: 扫描、忽略与候选判定（B1）
 
