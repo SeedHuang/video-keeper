@@ -164,13 +164,13 @@ CREATE TABLE library_meta (
 );
 
 -- 全文索引：标题、外文名、拼音全拼、首字母
-CREATE VIRTUAL TABLE ip_fts USING fts5(
-  ip_id UNINDEXED,
+-- P6 裁定（2026-12-24）：Android 侧用 Room @Fts4（minSdk 26 不保证 FTS5），字段不变
+CREATE VIRTUAL TABLE ip_fts USING fts4(
+  ip_id,
   zh_name,
   foreign_name,
   pinyin,
-  initials,
-  tokenize = 'unicode61'
+  initials
 );
 ```
 

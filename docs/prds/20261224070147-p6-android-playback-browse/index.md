@@ -1,6 +1,7 @@
 # P6 Android 播放与浏览（PRD）
 
-> **状态**：草案（待裁 Q-1 至 Q-8）
+> **状态**：已定稿
+> **定稿**：2026-12-24（用户确认 Q-1 至 Q-8）
 > **创建**：2026-12-24 07:01:47
 > **来源**：`docs/prds/roadmap.md` 第三节 P6 行（「手机上能看、能听、能搜」）；设计源 `docs/prds/20261220220000_Begin` 的 `servcies/android/library/index.md`、`servcies/android/playback/index.md`、`ui/android/pages/{home,videoHome,soundHome,videoDetail,soundDetail,album,search,searchResult,records}/index.md`、`ui/android/pages/layout/index.md`、`types/android/{pages,ui}.md`、`architecture.md`
 > **适用范围**：仓库 `d:\Seed\video-keeper`，`apps/android`（媒体库、播放记录、播放器、九个页面）；不含 PC 侧改动、不含抓取与字幕补齐（P5）、不含设置与诊断（P7）、不含存储管理（P4 已在同步中心落地）
@@ -9,18 +10,18 @@
 
 ---
 
-## 0 结论摘要（待裁）
+## 0 结论摘要（已裁）
 
-| 编号 | 议题 | 选项 | 推荐 | 影响面 / 备注 |
+| 编号 | 议题 | 选项 | 裁定 | 影响面 / 备注 |
 |---|---|---|---|---|
-| Q-1 | 播放器内核 | A：系统 `MediaPlayer` + `VideoView`<br>B：**Media3 ExoPlayer** | **B** | 设计要求的音轨切换、外挂字幕、后台播放、播放位置回写，用系统 API 都要自己拼；Media3 一套给全，且是官方长期维护方向。代价是新增依赖（可走镜像） |
-| Q-2 | 页面范围 | A：九个页面全做（首页、视频首页、音频首页、视频详情、音频详情、专辑、搜索、搜索结果、记录）<br>B：先做首页 + 两端首页 + 两个详情 + 播放，搜索/记录/专辑后补 | **A** | P6 是主价值，「能看能听能搜」缺搜索就不算完成；专辑聚合页是剧集/音乐/有声书的公共入口，跳过会让详情页无处可进 |
-| Q-3 | 字幕渲染范围 | A：SRT/VTT 完整、ASS 只做纯文本降级<br>B：ASS 特效也渲染 | **A** | ASS 特效要引第三方渲染库（libass），包体与崩溃面都不小；B 留 v2 |
-| Q-4 | 后台播放与媒体通知 | A：做 MediaSession + 前台服务通知<br>B：只前台播放 | **A** | 音频场景没后台播放等于不可用；设计 `soundDetail` 的锁屏控制也依赖它 |
-| Q-5 | 搜索索引 | A：FTS5（设计稿写法）<br>B：**Room `@Fts4`**，字段不变 | **B** | `minSdk 26` 上 FTS5 不保证可用（系统 SQLite 版本不一），Room 官方只给 FTS3/FTS4 注解；FTS4 同样支持前缀匹配与高亮区间，够用 |
-| Q-6 | 画中画 / 投屏 | A：不做，留 v2<br>B：做画中画 | **A** | 两者都要额外适配与真机回归；出口判据不依赖 |
-| Q-7 | 首页轮播与列表上限 | A：轮播 5 张、每 Tab 20 条分页<br>B：轮播 10 张、每 Tab 50 条 | **A** | 与 `browse` 默认 `limit=20` 一致；首屏 SQL 分页，不把整库读进内存（`library/index.md:20`） |
-| Q-8 | 手势全集 | A：进度 / 亮度 / 音量 / 倍速 / 全屏五项<br>B：再加长按快进、双击点赞区 | **A** | 设计只点名这五项（`videoDetail/index.md:3`）；B 属 v2 增强 |
+| Q-1 | 播放器内核 | A：系统 `MediaPlayer` + `VideoView`<br>B：**Media3 ExoPlayer** | 已裁：**B** | 设计要求的音轨切换、外挂字幕、后台播放、播放位置回写，用系统 API 都要自己拼；Media3 一套给全，且是官方长期维护方向。代价是新增依赖（可走镜像） |
+| Q-2 | 页面范围 | A：九个页面全做（首页、视频首页、音频首页、视频详情、音频详情、专辑、搜索、搜索结果、记录）<br>B：先做首页 + 两端首页 + 两个详情 + 播放，搜索/记录/专辑后补 | 已裁：**A** | P6 是主价值，「能看能听能搜」缺搜索就不算完成；专辑聚合页是剧集/音乐/有声书的公共入口，跳过会让详情页无处可进 |
+| Q-3 | 字幕渲染范围 | A：SRT/VTT 完整、ASS 只做纯文本降级<br>B：ASS 特效也渲染 | 已裁：**A** | ASS 特效要引第三方渲染库（libass），包体与崩溃面都不小；B 留 v2 |
+| Q-4 | 后台播放与媒体通知 | A：做 MediaSession + 前台服务通知<br>B：只前台播放 | 已裁：**A** | 音频场景没后台播放等于不可用；设计 `soundDetail` 的锁屏控制也依赖它 |
+| Q-5 | 搜索索引 | A：FTS5（设计稿写法）<br>B：**Room `@Fts4`**，字段不变 | 已裁：**B** | `minSdk 26` 上 FTS5 不保证可用（系统 SQLite 版本不一），Room 官方只给 FTS3/FTS4 注解；FTS4 同样支持前缀匹配与高亮区间，够用 |
+| Q-6 | 画中画 / 投屏 | A：不做，留 v2<br>B：做画中画 | 已裁：**A** | 两者都要额外适配与真机回归；出口判据不依赖 |
+| Q-7 | 首页轮播与列表上限 | A：轮播 5 张、每 Tab 20 条分页<br>B：轮播 10 张、每 Tab 50 条 | 已裁：**A** | 与 `browse` 默认 `limit=20` 一致；首屏 SQL 分页，不把整库读进内存（`library/index.md:20`） |
+| Q-8 | 手势全集 | A：进度 / 亮度 / 音量 / 倍速 / 全屏五项<br>B：再加长按快进、双击点赞区 | 已裁：**A** | 设计只点名这五项（`videoDetail/index.md:3`）；B 属 v2 增强 |
 
 一句话结论：P6 交付「Android 媒体库十表 + 播放记录两表 + 分片导入 + 九页浏览与搜索 + Media3 播放（含后台与字幕）」，断网只播 `synced` 且文件存在的物料。
 
@@ -224,12 +225,19 @@
 | — | Android 侧 Compose；无 XML 布局 |
 | — | 同步六表与 `SyncEngine` 已在 P4 落地，本 PRD 只读它写好的 `sync_state` |
 | — | 存储管理不在 P6（P4 已落同步中心骨架） |
-| Q-1..Q-8 | 本 PRD 待裁，签字后回填本节 |
+| Q-1 | 播放器内核用 Media3 ExoPlayer |
+| Q-2 | 九个页面全做 |
+| Q-3 | SRT/VTT 完整，ASS 只做纯文本降级 |
+| Q-4 | 做 MediaSession + 前台服务通知 |
+| Q-5 | 搜索索引用 Room `@Fts4`（字段不变） |
+| Q-6 | 不做画中画与投屏，留 v2 |
+| Q-7 | 轮播 5 张、每 Tab 20 条分页 |
+| Q-8 | 五项手势：进度 / 亮度 / 音量 / 倍速 / 全屏 |
 
 **遗留待确认**
 
-1. Q-5 若选 B（FTS4），需回写 `servcies/android/library/index.md:167` 的建表语句，并说明字段不变。
-2. `library/index.md:19` 与 `searchResult/index.md:3` 的可播口径措辞不一致，本 PRD 以三条为准，回写搜索页文档时补「文件存在」。
+1. ~~Q-5 若选 B，回写 FTS 建表语句~~ 已回写（2026-12-24）：`servcies/android/library/index.md:167` 改为 `fts4` 并去掉 `UNINDEXED` 与 `tokenize`（FTS4 不支持这两个修饰），字段不变。
+2. ~~可播口径两处措辞不一致~~ 已回写（2026-12-24）：`ui/android/pages/searchResult/index.md:3` 补成三条（物料存在、文件存在、`syncState = synced`）。
 3. Robolectric 依赖需在 B0 引入（本机此前只有 JUnit4），用于 Room/FTS 的 JVM 单测。
 4. P4 遗留的真机联调与 P2/P3 的人工点验仍未做，P6 的 V-11..V-14 建议与那一轮併做。
 
