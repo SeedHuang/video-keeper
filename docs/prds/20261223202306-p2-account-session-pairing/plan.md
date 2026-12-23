@@ -1655,5 +1655,9 @@ git commit -m "feat(p2): Android 最小工程、登录壳与会话加密存储"
 | 无占位符 | 通过 | 检索 `TBD` / `TODO` / `待实现` 只命中本条自述行 | 待填 | 2026-12-23 |
 | 类型 / 名称一致 | 通过 | `issueSession` / `verifySession` / `refreshSession` / `guardLocked` / `createGrant` / `consumeGrant` 在定义与调用处同名同参 | 待填 | 2026-12-23 |
 | 每 Task 可独立验收 | 通过 | 每 Task 末步给出可跑命令与期望 | 待填 | 2026-12-23 |
+| PC 侧实现测试 | 通过 | `pnpm --filter @keeper/pc test` → `pass 56 / fail 0` | 待填 | 2026-12-23 |
+| 全量门禁 | 通过 | `pnpm check` → 末行 `check 全部通过` | 待填 | 2026-12-23 |
+| Android 构建与单测 | 通过 | `apps/android/gradlew.bat test` → `BUILD SUCCESSFUL in 49s`；`app/build/test-results/testDebugUnitTest/TEST-com.keeper.auth.SessionStoreTest.xml` → `tests="2" failures="0" errors="0"`，含 `TC-B3-08`、`TC-B3-09` | 待填 | 2026-12-23 |
+| Android 工具链 | 通过 | JDK 17.0.2 + Gradle 8.9 + SDK `platforms;android-35` / `build-tools;35.0.0`；`local.properties` 指 `sdk.dir`（已入 `.gitignore`）；本机构建经阿里云镜像 init 脚本 `mirror-init.gradle` 加速 | 待填 | 2026-12-23 |
 
 > `current.json` 条目：不适用——本仓无 superpowers 的 `current.json` 机制，进度以本文件勾选状态为准。

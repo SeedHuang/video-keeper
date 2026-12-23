@@ -111,5 +111,5 @@ PRD 进入 `designing-testcase-first` 前逐条打勾：
 | PRD | 状态 | 定稿日期 | 交付 skill | 实现状态 |
 |---|---|---|---|---|
 | P1 | 已定稿 | 2026-12-23 | 全部完成：11 个 Task 已提交，`pnpm check` 全绿（19 测试）；托盘「显示 / 退出」已由用户人工点验通过 | 已完成 |
-| P2 | 已定稿 | 2026-12-23 | 设计完成（45 TC / 35 S / 11 Task）；实现 B0–B3 已提交，PC 侧 56 用例全绿、`pnpm check` 通过；Android 侧代码已落但 `gradlew test` 待 Gradle 工具链 | 进行中 |
+| P2 | 已定稿 | 2026-12-23 | 设计完成（45 TC / 35 S / 11 Task）；实现 B0–B3 已提交，PC 侧 56 用例全绿、`pnpm check` 通过；Android 工具链（JDK 17 / Gradle 8.9 / SDK 35）已补，`gradlew test` BUILD SUCCESSFUL（TC-B3-07/08/09） | 进行中（待人工点验四步引导与扫码登录） |
 | P3–P7 | 未开 | — | — | — |
