@@ -26,9 +26,9 @@ UI 层
 └─ 系统音频（AudioEffect / Spatializer / 系统 Dolby）
 ────────────────────────────
 数据层
-├─ 本地数据库（物料、IP、索引）
+├─ 本地数据库（Room：内容库、播放记录、同步账本、配置、会话）
 ├─ 三个素材目录 video/ audio/ subtitles/
-└─ 设置与用户（DataStore）
+└─ 设置与用户（Room 表，见 servcies/android/*）
 ```
 
 **一条原则**：上层调下层，下层不知道上层；业务逻辑不写进引擎层，以后换引擎不用重写业务。
@@ -137,7 +137,9 @@ flowchart TD
 
 ## 八、与其它文档的关系
 
-- 物料与 IP 的类型定义：[types/ip.md](../types/ip.md)、[types/file.md](../types/file.md)
-- 双端同步：[data-transfer.md](../data-transfer.md)
-- 门锁策略：[security.md](../security.md)
+- 物料与 IP 的类型定义：[types/ip.md](../../types/ip.md)、[types/file.md](../../types/file.md)
+- 页面与组件的读取模型：[types/android/ui.md](../../types/android/ui.md)、[types/android/pages.md](../../types/android/pages.md)
+- 媒体库、播放记录、配置服务：[library](../../servcies/android/library/index.md)、[playback](../../servcies/android/playback/index.md)、[config](../../servcies/android/config/index.md)
+- 双端同步：[data-transfer.md](../../data-transfer.md)
+- 门锁策略：[security.md](../../security.md)
 - 播放能力清单：[video.md](video.md)、[music.md](music.md)

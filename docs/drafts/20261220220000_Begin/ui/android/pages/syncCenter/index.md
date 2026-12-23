@@ -5,7 +5,7 @@
 ## 一、页面与服务的分工
 
 - 服务常驻：页面只是它的视图，切 Tab、进后台、页面卸载都不影响任务；只有关掉 Keeper 或用户停用同步才结束。
-- 服务写 `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude`，本页与同步卡只读。
+- 服务写 `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude` / `sync_pending` / `sync_deleted_cursor`，本页与同步卡只读。
 - 本页只发命令：`start` / `pause` / `resume` / `cancel` / `retryFailed` / `deleteLocal` / `restoreExcluded` / `resolveConflict` / `resolvePending`；不自己算差异、不自己重试、不自己估剩余时间。
 
 **同步中心是底部导航的一级页面**（五项中的第四项：首页 / 视频 / 音频 / 同步 / 设置），与首页同级：标题栏无返回键、切走再回来保留进度与滚动位置、点击同步卡是切到这个 Tab 而不是再压一层。
@@ -326,7 +326,7 @@ UI 只发命令，不直接改数据：
 
 ### 硬边界
 
-- UI **不写** `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude`，这些只由服务写。
+- UI **不写** `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude` / `sync_pending` / `sync_deleted_cursor`，这些只由服务写。
 - UI **不算**差异、不算 hash、不算剩余时间、不做重试策略——算出来必然和服务对不上。
 - UI **不做进度插值**：进度条宽度过渡只是 CSS 240ms，数字必须是服务给的百分比，不播「假进度」。
 - UI **不因离开而暂停**：页面卸载、切 Tab、进程退到后台都不影响任务；只有关掉 Keeper 或用户停用同步才结束（见第一节）。

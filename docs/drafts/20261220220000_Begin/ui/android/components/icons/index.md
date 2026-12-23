@@ -141,5 +141,6 @@
 | 文档 | 关系 |
 |---|---|
 | [designtoken/index.md](../../designtoken/index.md) | 颜色、尺寸、动效令牌；本文件的颜色与尺寸取值都来自它 |
+| [types/android/components/icon.md](../../../../types/android/components/icon.md) | 图标使用契约：`IconSize` / `IconTone` / `IconVM` |
 | [Card/index.md](../card/index.md) | 卡片里用到的类型图标、品牌标签与同步卡按钮图标 |
 | [layout/index.md](../../pages/layout/index.md) | 可点击组件的按住 / 松开两态 |

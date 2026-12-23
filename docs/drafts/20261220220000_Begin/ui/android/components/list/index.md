@@ -56,7 +56,7 @@
 |---|---|
 | 列数 | **可配置**：1 / 2 / 3 / 6 列按需选择，或 `auto` 按容器宽度算；同一列表内固定不混排 |
 | 列数常用档 | 1 列（大卡、列表卡、紧凑行）、2 列（中卡）、6 列（快捷入口这类图标网格） |
-| 配置类型 | `ListGridConfig`（`layout` / `columns` / `columnGap` / `rowGap`），见 [types/card.md](../../../../types/components/card.md#列表栅格) |
+| 配置类型 | `ListGridConfig`（`layout` / `columns` / `columnGap` / `rowGap`），见 [types/card.md](../../../../types/android/components/card.md#列表栅格) |
 | 页面左右内边距 | 12dp |
 | 列表项间距 | 卡片类 10dp；紧凑行 0（用分隔线） |
 | 组间距 | 12dp（组标题与上一组之间 16dp） |
@@ -176,7 +176,8 @@
 | 文档 | 关系 |
 |---|---|
 | [android/card/index.md](../card/index.md) | 大卡 / 中卡 / 列表卡 / 紧凑行的字段与状态 |
-| [types/card.md](../../../../types/components/card.md) | 卡片与紧凑行的类型定义 |
+| [types/card.md](../../../../types/android/components/card.md) | 卡片与紧凑行的类型定义 |
+| [types/list.md](../../../../types/android/components/list.md) | 列表容器状态：首屏形态、底部加载、选中态 |
 | [android/pages/home/index.md](../../pages/home/index.md) | 首页里的列表：快捷入口、播放记录分组 |
 | [layout/index.md](../../pages/layout/index.md) | 页面骨架、按住 / 松开两态 |
 | [designtoken/index.md](../../designtoken/index.md) | 间距、颜色、动效令牌 |

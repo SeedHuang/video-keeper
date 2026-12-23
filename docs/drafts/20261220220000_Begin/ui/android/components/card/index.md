@@ -1,9 +1,9 @@
 # 卡片
 
-类型定义见 [types/card.md](../../../../types/components/card.md)：卡片栅格 `CardSize`、`CardBase`、视频/音频卡与六种变体、紧凑行 `CompactRow`、同步卡 `SyncCard`。
+类型定义见 [types/card.md](../../../../types/android/components/card.md)：卡片栅格 `CardSize`、`CardBase`、视频/音频卡与六种变体、紧凑行 `CompactRow`、同步卡 `SyncCard`。
 
 ## 大卡
-类型：[VideoLargeCard / AudioLargeCard](../../../../types/components/card.md#六种卡片变体)
+类型：[VideoLargeCard / AudioLargeCard](../../../../types/android/components/card.md#六种卡片变体)
 
 可容纳一行一列（默认占位 1 列，实际列数由列表决定）
 
@@ -32,7 +32,7 @@
 显示时长，标题，封面，杜比标签，码率标签，点击跳转音频详情页;
 
 ## 中卡
-类型：[VideoMediumCard / AudioMediumCard](../../../../types/components/card.md#六种卡片变体)
+类型：[VideoMediumCard / AudioMediumCard](../../../../types/android/components/card.md#六种卡片变体)
 
 可容纳一行两列（默认占位 2 列，实际列数由列表决定）
 ### 视频中卡
@@ -41,7 +41,7 @@
 显示时长，标题，封面，杜比标签，码率标签，点击跳转音频详情页;
 
 ## 列表卡
-类型：[VideoListCard / AudioListCard](../../../../types/components/card.md#六种卡片变体)
+类型：[VideoListCard / AudioListCard](../../../../types/android/components/card.md#六种卡片变体)
 
 可容纳一行一列（默认占位 1 列，实际列数由列表决定）
 ### 视频列表卡
@@ -50,7 +50,7 @@
 显示时长，标题，封面，杜比标签，码率标签，点击跳转音频详情页;
 
 ## 紧凑行
-类型：[CompactRow](../../../../types/components/card.md#紧凑行)
+类型：[CompactRow](../../../../types/android/components/card.md#紧凑行)
 
 可容纳一行一项 · 无封面、无卡片底，靠 1dp 分隔线组织
 
@@ -80,7 +80,7 @@
 - 紧凑行：无封面、无卡片底，用于「选一项」
 
 ## 同步卡
-类型：[SyncCard](../../../../types/components/card.md#同步卡)
+类型：[SyncCard](../../../../types/android/components/card.md#同步卡)
 
 可容纳一行一列 · 只在**有同步任务记录**时出现（首页内容区，快捷入口上方）
 

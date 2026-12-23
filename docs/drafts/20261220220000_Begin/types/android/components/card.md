@@ -2,7 +2,9 @@
 
 卡片的渲染契约。与 IP / 文件层不同，**卡片是读取视图，不落表**：它由「可播 IP + 其物料属性」现算得到，只描述渲染所需字段。
 
-对应说明见 [android/components/card/index.md](../../android/components/card/index.md)。
+> 本文件同时收纳紧凑行、图标按钮、同步卡与列表栅格——它们同属「列表节点 / 卡片族」的读取契约；纯卡片字段仍以 `CardBase` 为准，列表容器状态见 [list.md](list.md)，图标使用见 [icon.md](icon.md)。
+
+对应说明见 [android/components/card/index.md](../../../ui/android/components/card/index.md)。
 
 ```ts
 /**
@@ -130,7 +132,7 @@ export type CardLifecycleSignal = "appear" | "disappear" | "scrollIdle" | "lowMe
 
 ## 图标按钮
 
-图标 + 一行文案的复合组件，用作入口型列表项（首页六类快捷入口）。说明见 [android/components/iconButton/index.md](../../android/components/iconButton/index.md)。
+图标 + 一行文案的复合组件，用作入口型列表项（首页六类快捷入口）。说明见 [android/components/iconButton/index.md](../../../ui/android/components/iconButton/index.md)。
 
 ```ts
 /**
@@ -149,6 +151,8 @@ export interface IconButton {
   count?: number;
   /** 是否禁用（与 count 为 0 表现一致） */
   disabled?: boolean;
+  /** 是否选中（预留：图标转青、文案转白；当前版本未使用） */
+  selected?: boolean;
 }
 ```
 
@@ -184,7 +188,7 @@ export interface ListGridConfig {
 
 ## 列表项准入要求
 
-节点要进列表，必须满足 [android/components/list/index.md](../../android/components/list/index.md) 的六条：稳定 id、接收生命周期信号、不假设位置与列数、可上报高度、按压反馈自管、复用安全。
+节点要进列表，必须满足 [android/components/list/index.md](../../../ui/android/components/list/index.md) 的六条：稳定 id、接收生命周期信号、不假设位置与列数、可上报高度、按压反馈自管、复用安全。
 
 ## 紧凑行
 
@@ -319,6 +323,8 @@ export interface SyncCard {
   skippedFiles?: number;
   /** 失败原因（失败时显示） */
   errorMessage?: string;
+  /** 待确认条目数：> 0 时明细行下方显示「N 项待确认」，点击进同步中心 */
+  pendingCount?: number;
   /** 该状态下可用的操作，按数组顺序从左到右渲染 */
   actions: SyncAction[];
 }
@@ -336,5 +342,5 @@ export interface SyncCard {
 
 | 类型 | 关系 |
 |---|---|
-| [IP 层](../ip.md) | `ipId` 指向 PlayableIPBase 的某个终端 IP；`title` 取 IP 名称 |
-| [文件层](../file.md) | `hdr` / `dolby` / `resolution` / `rate` / `durationMs` 来自绑定的物料 |
+| [IP 层](../../ip.md) | `ipId` 指向 PlayableIPBase 的某个终端 IP；`title` 取 IP 名称 |
+| [文件层](../../file.md) | `hdr` / `dolby` / `resolution` / `rate` / `durationMs` 来自绑定的物料 |

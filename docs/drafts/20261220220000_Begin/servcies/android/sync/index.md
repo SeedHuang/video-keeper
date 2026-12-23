@@ -259,7 +259,93 @@ flowchart TD
 
 `verifySession(deviceId) → Grant | Denial`，只拿结论，不读账号表。错误码沿用用户服务：`E_NOT_LOGGED_IN`、`E_NOT_BOUND`、`E_ACCOUNT_MISMATCH`、`E_NOT_SAME_NETWORK`、`E_TOKEN_EXPIRED`、`E_VERSION_MISMATCH`。
 
-## 九、异常
+## 九、表结构（SQLite / Room）
+
+同步服务独占这几张表；页面与其它服务只读快照或调命令，不直接写。
+
+```sql
+-- 任务账本：一次任务一行，只保留最近 N 条
+CREATE TABLE sync_task (
+  id             TEXT PRIMARY KEY,
+  state          TEXT NOT NULL,               -- connecting | running | paused | failed | done | canceled
+  phase          TEXT,                        -- down | up
+  phase_count    INTEGER NOT NULL DEFAULT 2,  -- 单向为 1
+  direction      TEXT NOT NULL,               -- both | downOnly | upOnly
+  device_id      TEXT NOT NULL,               -- 对端电脑
+  done_bytes     INTEGER NOT NULL DEFAULT 0,  -- 当前阶段已传
+  total_bytes    INTEGER NOT NULL DEFAULT 0,  -- 当前阶段总量
+  current_file   TEXT,
+  failed_count   INTEGER NOT NULL DEFAULT 0,
+  origin         TEXT NOT NULL,               -- phone | pc
+  requested_by   TEXT,                        -- 发起任务的设备 id
+  error_message  TEXT,
+  started_at     INTEGER NOT NULL,            -- UTC 毫秒
+  finished_at    INTEGER
+);
+CREATE INDEX idx_task_started ON sync_task(started_at DESC);
+
+-- 文件级基线：回执通过才写，删除文件时移除
+CREATE TABLE sync_baseline (
+  path       TEXT PRIMARY KEY,                -- 相对 resource 的路径
+  hash       TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  mtime      INTEGER NOT NULL,                -- UTC 毫秒
+  synced_at  INTEGER NOT NULL
+);
+
+-- 断点：按任务 + 文件 + 方向记录已传字节
+CREATE TABLE sync_resume (
+  task_id      TEXT NOT NULL,
+  path         TEXT NOT NULL,
+  direction    TEXT NOT NULL,                 -- down | up
+  offset_bytes INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  PRIMARY KEY (task_id, path, direction)
+);
+CREATE INDEX idx_resume_task ON sync_resume(task_id);
+
+-- 排除清单：与 PC 的 config/exclude.json 条目级合并
+CREATE TABLE sync_exclude (
+  path       TEXT PRIMARY KEY,
+  size_bytes INTEGER NOT NULL,
+  deleted_at INTEGER NOT NULL,
+  source     TEXT NOT NULL,                   -- phone | pc
+  scope      TEXT NOT NULL DEFAULT 'phone',   -- 恒为 phone：只表达这台手机
+  state      TEXT NOT NULL,                   -- excluded | restored
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX idx_exclude_state ON sync_exclude(state, updated_at DESC);
+
+-- 待确认：电脑删除 / 拒收，未处理前该路径上下行都跳过
+CREATE TABLE sync_pending (
+  path        TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,                  -- pcDeleted | uploadRejected
+  size_bytes  INTEGER NOT NULL,
+  event_at    INTEGER NOT NULL,
+  state       TEXT NOT NULL DEFAULT 'pending',-- pending | resolved
+  choice      TEXT,                           -- delete | keep | reupload | pushBack
+  resolved_at INTEGER
+);
+CREATE INDEX idx_pending_state ON sync_pending(state, event_at DESC);
+
+-- 删除事件游标：只一行，id 恒为 1
+CREATE TABLE sync_deleted_cursor (
+  id        INTEGER PRIMARY KEY CHECK (id = 1),
+  cursor_at INTEGER NOT NULL                  -- UTC 毫秒，上一次拉到的位置
+);
+
+-- 同步元信息：schema 版本、上次清理时间、offer 退避
+CREATE TABLE sync_meta (
+  key   TEXT PRIMARY KEY,                     -- schemaVersion | lastCleanupAt | offerBackoff:{deviceId}
+  value TEXT NOT NULL
+);
+```
+
+- `sync_task` 只保留最近 20 条，旧的随清理删除；`sync_resume` 随任务删除。
+- 页面读的快照（`pendingItems`、`failureList`、`counts`）全部由这几张表现算，不另存 UI 表。
+- `sync_baseline` 与 `sync_exclude` 是「不重复拉取」的两道保险：前者判增量，后者判用户意愿。
+
+## 十、异常
 
 | 场景 | 处理 |
 |---|---|
@@ -277,11 +363,14 @@ flowchart TD
 | 目标磁盘不足 | 预检拒绝或 PC 返回 `E_SPACE` 时中止该项，不写半成品 |
 | 删除中同步在跑 | 取消该任务项，其余继续 |
 
-## 十、与其它文档
+## 十一、与其它文档
 
 | 文档 | 关系 |
 |---|---|
 | [PC 端同步服务](../../pc/sync/index.md) | 对端：manifest、Range、commit、删除事件 |
+| [媒体库服务](../library/index.md) | 分片导入、`material.sync_state`、库重建 |
+| [播放记录服务](../playback/index.md) | 进度通道的数据来源与回执 |
+| [配置服务](../config/index.md) | `config.json` 快照与生效值 |
 | [Android 端用户服务](../user/index.md) | 准入校验，只消费结论 |
 | [同步中心](../../../ui/android/pages/syncCenter/index.md) | 展示层：进度、失败、存储管理、非同步列表 |
 | [配置管理](../../../ui/android/pages/configManagment/index.md) | 策略值、分叉选择、绑定清单的界面 |

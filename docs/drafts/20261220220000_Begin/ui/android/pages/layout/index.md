@@ -4,7 +4,7 @@
 - 底部导航栏
 
 ### 底部导航
-五项：**首页 / 视频 / 音频 / 同步 / 设置**。
+五项：**首页 / 视频 / 音频 / 同步 / 设置**。类型见 [navigation.md](../../../../types/android/components/navigation.md) 的 `BottomNavItemVM` / `BottomNavVM`。
 
 | 项 | 进入的页面 | 内容 |
 |---|---|---|
@@ -65,6 +65,6 @@ Tab 切换由两部分组成：**内容 fade through** + **指示线横向移动
 - 时长与曲线来自 [designtoken/index.md](../../designtoken/index.md)，页面文档只引用、不另定。
 
 ## 二级页面布局
-- 标题栏
+- 标题栏（类型见 [navigation.md](../../../../types/android/components/navigation.md) 的 `TopBarVM`）
 - 二级页面内容区域
 

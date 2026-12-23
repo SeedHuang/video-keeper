@@ -177,7 +177,63 @@ flowchart TD
 | 解绑 | 保留本地文件；只断同步 |
 | 重置身份 | **confirm 危险**：清账号与绑定、清同步基线，媒体与记录保留 |
 
-## 九、异常
+## 九、表结构（SQLite / Room）
+
+```sql
+-- 本机会话：全账号同一时刻只允许一条有效手机会话
+-- token 与私钥不落这张表，按第四节存 EncryptedSharedPreferences
+CREATE TABLE auth_session (
+  id           TEXT PRIMARY KEY,
+  account_id   TEXT NOT NULL,
+  device_id    TEXT NOT NULL,               -- 本机 deviceId
+  username     TEXT NOT NULL,               -- 仅用于界面显示，不含密码
+  created_at   INTEGER NOT NULL,            -- UTC 毫秒
+  expires_at   INTEGER NOT NULL,            -- 30 天滑动续期
+  last_used_at INTEGER NOT NULL,
+  state        TEXT NOT NULL                -- active | revoked | replaced
+);
+CREATE INDEX idx_session_state ON auth_session(state, expires_at);
+
+-- 绑定电脑清单：一台手机最多 5 台
+CREATE TABLE bound_device (
+  device_id    TEXT PRIMARY KEY,            -- 电脑 deviceId
+  name         TEXT NOT NULL,               -- 电脑名
+  account_id   TEXT NOT NULL,
+  public_key   TEXT,                        -- 绑定时上报的公钥
+  bound_at     INTEGER NOT NULL,
+  last_seen_at INTEGER,
+  state        TEXT NOT NULL DEFAULT 'active', -- active | suspended | lost
+  suspended    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_device_state ON bound_device(state, suspended);
+
+-- 失败限流：密码与扫码各自计数
+CREATE TABLE auth_attempt (
+  scope        TEXT PRIMARY KEY,            -- password | qr
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER                      -- UTC 毫秒，未锁定为空
+);
+
+-- 首次登录许可：从 PC 换来后短期保存，完成登录即删
+CREATE TABLE auth_grant (
+  id         TEXT PRIMARY KEY,
+  device_id  TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,              -- 15 分钟
+  used       INTEGER NOT NULL DEFAULT 0
+);
+
+-- 元信息：schema 版本、上次清理时间
+CREATE TABLE auth_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+```
+
+- 手机不存账号密码与密码哈希：账号权威在 PC，手机只存会话与绑定。
+- `bound_device.suspended` 与 `state` 分开：暂停同步不等于失联，两者可同时成立。
+- `auth_grant` 只用一次，登录成功或过期即删；不参与同步。
+
+## 十、异常
 
 | 场景 | 处理 |
 |---|---|
@@ -190,7 +246,7 @@ flowchart TD
 | 账号在另一台手机登录 | 本机被顶下线：**alert**「账号已在另一台手机登录」+ 重新登录；本地文件与记录不动 |
 | 账号在 PC 被删 | 下次 `refresh` 失败：清会话、提示「账号已被删除」，本地媒体与记录保留，绑定清空 |
 
-## 十、与其它文档
+## 十一、与其它文档
 
 | 文档 | 关系 |
 |---|---|

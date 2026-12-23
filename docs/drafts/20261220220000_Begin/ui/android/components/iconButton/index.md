@@ -61,4 +61,4 @@
 | [list/index.md](../list/index.md) | 列表栅格、列数与准入要求 |
 | [icons/index.md](../icons/index.md) | 图标资源名（如 `ic_movie`、`ic_type_video`） |
 | [layout/index.md](../../pages/layout/index.md) | 按住 / 松开两态参数 |
-| [types/card.md](../../../../types/components/card.md) | 后续补 `IconButton` 类型时放这里 |
+| [types/android/components/card.md](../../../../types/android/components/card.md#图标按钮) | `IconButton` 类型定义（含 `count` 角标与 `disabled`） |

@@ -2,7 +2,7 @@
 
 反馈分三类、四种载荷：**提示**（消息浮层，四态）、**确认 Dialog**（alert）、**确认取消 Dialog**（confirm）。三者的分工只有一条：**要不要用户回应**——不回应用提示，点头用 alert，做决定用 confirm。
 
-本组件是纯视图组件，没有独立类型定义；图标取 [icons](../icons/index.md)，按钮样式取 [card](../card/index.md) 与 [layout](../../pages/layout/index.md) 的通用参数。
+本组件是纯视图组件，数据契约见 [types/android/components/feedback.md](../../../../types/android/components/feedback.md)；图标取 [icons](../icons/index.md)，按钮样式取 [card](../card/index.md) 与 [layout](../../pages/layout/index.md) 的通用参数。
 
 ## 一、三类反馈与选择规则
 

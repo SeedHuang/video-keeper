@@ -288,13 +288,17 @@ Android 与 PC 各自独立的账号与门锁策略：密码哈希、生物识�
 [查看详情](security.md)
 
 ### 类型定义
-IP、文件、用户与设置四类数据契约，外加卡片的渲染契约，JSDoc 标准注释；数据层合并后可直接生成 JSON Schema。
+跨端实体（IP、文件、用户与设置）放在根目录，平台专属的组件、视图模型与页面契约放在 `types/android`、`types/pc` 下；JSDoc 标准注释，数据层合并后可直接生成 JSON Schema。
 
 | 文件 | 内容 |
 |---|---|
 | [IP 层](types/ip.md) | 内容类型枚举、维度与标签、IP 基类（PlayableIPBase / VideoIP / SoundIP）、原著与人物、出演关系，以及电影、剧集、季、集、短视频、专辑、歌曲、有声书；剧集与专辑节点也持有导演 / 演播、出演关系与原著 |
 | [文件层](types/file.md) | 文件格式枚举、播放属性、文件基类，以及视频、音轨、音乐/有声书、字幕四类物料 |
 | [用户与设置层](types/user.md) | 门锁延迟枚举、用户、验证状态，以及 Android 端与 PC 端设置 |
-| [卡片层](types/components/card.md) | 卡片栅格与媒体类型、卡片基类与进度层插槽、视频/音频卡与六种变体、紧凑行，以及同步卡 |
+| [Android 类型入口](types/android/index.md) | Android 专属类型的目录与约定 |
+| [卡片层（Android）](types/android/components/card.md) | 卡片栅格与媒体类型、卡片基类与进度层插槽、视频/音频卡与六种变体、紧凑行，以及同步卡 |
+| [通用视图层（Android）](types/android/ui.md) | 分页、范围、排序、动作、分组、播放记录、设置项、同步中心条目、存储行等跨页面读取模型 |
+| [页面契约（Android）](types/android/pages.md) | 首页、媒体首页、聚合与播放详情、记录页、搜索、结果页、登录、配置、同步中心的组合契约 |
+| [PC 类型入口](types/pc/index.md) | PC 专属类型的落点与待建清单；当前只共享根目录实体 |
 
 > 三层不能独立编译：文件层的 `VideoIP` / `SoundIP` 引用 IP 层类型，生成 Schema 或代码前需先合并。
