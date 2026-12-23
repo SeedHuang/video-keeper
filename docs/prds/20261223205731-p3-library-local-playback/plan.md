@@ -56,13 +56,15 @@
 
 **Files**：`apps/pc/src/main/db/migrate.ts`（改）、`apps/pc/src/main/db/migrations/{user,library,sync,crawler}.ts`（建）、`apps/pc/test/db-library.test.ts`（建）
 
-- [ ] 把 `DB_FILES` 改成 `{ file, chain, target }` 四项数组，循环里按库取链与目标版本，删掉全局 `TARGET_VERSION`
-- [ ] `migrations/user.ts` 挪入现 `SCHEMA_V2`（五表），`target = 2`；`migrations/library.ts` 写四表 DDL（列照 spec §3.2），`target = 1`；`sync.ts` / `crawler.ts` 空链 `target = 0`
-- [ ] 迁移前把库复制到 `backup/<db>-v<旧版本>-<时间戳>.db`，只留最近 3 份（按文件名倒序删多余）
-- [ ] 库 `user_version > target` 时抛 `Error('库版本高于程序支持')`，不写任何行
-- [ ] 写 `db-library.test.ts`：四库分链、四表列齐、幂等、备份 3 份、高版本拒绝（测试名含 `TC-B0-01`..`TC-B0-04`）
+- [x] 把 `DB_FILES` 改成 `{ file, chain, target }` 四项数组，循环里按库取链与目标版本，删掉全局 `TARGET_VERSION`
+- [x] `migrations/user.ts` 挪入现 `SCHEMA_V2`（五表），`target = 2`；`migrations/library.ts` 写四表 DDL（列照 spec §3.2），`target = 1`；`sync.ts` / `crawler.ts` 空链 `target = 0`
+- [x] 迁移前把库复制到 `backup/<db>-v<旧版本>-<时间戳>.db`，只留最近 3 份（按文件名倒序删多余）
+- [x] 库 `user_version > target` 时抛 `Error('库版本高于程序支持')`，不写任何行
+- [x] 写 `db-library.test.ts`：四库分链、四表列齐、幂等、备份 3 份、高版本拒绝（测试名含 `TC-B0-01`..`TC-B0-04`）
 
 **验收**：`pnpm --filter @keeper/pc test` → 含 `TC-B0-0*` 全绿；`pnpm check` 末行 `check 全部通过`。
+
+> 落地偏差：`sync.ts` / `crawler.ts` 的 `target` 定为 **1**（只建 `meta`），不是计划原写的 0——P1 的 `db.test.ts` TC-B2-02 断言「四库 `user_version >= 1`」，设 0 会直接红。
 
 ## Task 2: 配置服务与 `/api/config`（B0）
 

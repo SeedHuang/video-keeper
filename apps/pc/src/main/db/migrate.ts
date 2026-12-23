@@ -1,20 +1,34 @@
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DB_FILES, ensureWritableDir, resolveDataRoot } from './paths.ts'
-import { SCHEMA_V2 } from './schema-v2.ts'
-
-const SCHEMA_V1 = `
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-INSERT OR IGNORE INTO meta (key, value) VALUES ('schemaVersion', '1');
-`
-
-const MIGRATIONS: Record<number, string> = { 2: SCHEMA_V2 }
-const TARGET_VERSION = 2
+import { CHAINS } from './migrations/index.ts'
 
 export interface EnsureResult {
   created: string[]
   skipped: string[]
+}
+
+const BACKUP_DIR = 'backup'
+const BACKUP_KEEP = 3
+
+function backupDir(root: string): string {
+  return join(root, BACKUP_DIR)
+}
+
+/** 迁移前把库复制到 backup/<db>-v<旧版本>-<时间戳>.db，只留最近 3 份 */
+function backupDatabase(root: string, file: string, version: number): void {
+  const dir = backupDir(root)
+  mkdirSync(dir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  copyFileSync(join(root, file), join(dir, `${file}-v${version}-${stamp}.db`))
+
+  const mine = readdirSync(dir)
+    .filter((f) => f.startsWith(`${file}-v`))
+    .sort()
+  for (const old of mine.slice(0, Math.max(0, mine.length - BACKUP_KEEP))) {
+    unlinkSync(join(dir, old))
+  }
 }
 
 export function ensureDatabases(root: string): EnsureResult {
@@ -23,6 +37,8 @@ export function ensureDatabases(root: string): EnsureResult {
   const skipped: string[] = []
 
   for (const file of DB_FILES) {
+    const chain = CHAINS[file]
+    if (!chain) throw new Error(`缺少 ${file} 的迁移链`)
     const path = join(root, file)
     const isNew = !existsSync(path)
     let db: DatabaseSync
@@ -33,30 +49,38 @@ export function ensureDatabases(root: string): EnsureResult {
     }
     try {
       db.exec('PRAGMA journal_mode = WAL;')
-      db.exec('BEGIN')
       try {
-        // 每次启动都跑一遍 IF NOT EXISTS / OR IGNORE：既保证幂等，也让「库被占用 / 只读」在写操作上暴露出来
-        db.exec(SCHEMA_V1)
+        // 版本 1 每次启动都重跑：既保证幂等，也让「库被占用 / 只读」在写操作上暴露出来
+        db.exec(chain.steps[1])
         let version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
         if (version < 1) {
           db.exec('PRAGMA user_version = 1')
           version = 1
         }
-        while (version < TARGET_VERSION) {
-          const next = version + 1
-          const sql = MIGRATIONS[next]
-          if (!sql) throw new Error(`缺少版本 ${next} 的迁移脚本`)
-          db.exec(sql)
-          db.exec(`PRAGMA user_version = ${next}`)
-          version = next
+        if (version > chain.target) {
+          throw new Error(`库版本 ${version} 高于程序支持的 ${chain.target}，请升级程序`)
         }
-        db.exec('COMMIT')
+        if (version < chain.target) {
+          if (!isNew) backupDatabase(root, file, version)
+          db.exec('BEGIN')
+          try {
+            while (version < chain.target) {
+              const next = version + 1
+              const sql = chain.steps[next]
+              if (!sql) throw new Error(`缺少版本 ${next} 的迁移脚本`)
+              db.exec(sql)
+              db.exec(`PRAGMA user_version = ${next}`)
+              version = next
+            }
+            db.exec('COMMIT')
+          } catch (err) {
+            db.exec('ROLLBACK')
+            throw err
+          }
+        }
       } catch (err) {
-        db.exec('ROLLBACK')
-        throw err
+        throw new Error(`迁移失败：${path}（${(err as Error).message}）`)
       }
-    } catch (err) {
-      throw new Error(`迁移失败：${path}（${(err as Error).message}）`)
     } finally {
       db.close()
     }

@@ -237,8 +237,8 @@ parseRange(header: string, size: number): { start: number; end: number } | 'unsa
 |---|---|---|---|
 | `user.db` | `db/migrations/user.ts` | 2（沿用 P2 的五表） | `meta`（P2 已在用，不动） |
 | `library.db` | `db/migrations/library.ts` | 1 | `library_meta` |
-| `sync.db` | `db/migrations/sync.ts` | 0（空链，P4 填） | 无 |
-| `crawler.db` | `db/migrations/crawler.ts` | 0（空链，P5 填） | 无 |
+| `sync.db` | `db/migrations/sync.ts` | 1（只建 `meta`，P4 填内容） | 无 |
+| `crawler.db` | `db/migrations/crawler.ts` | 1（只建 `meta`，P5 填内容） | 无 |
 
 `migrate.ts` 的 `DB_FILES` 改成 `{ file, chain, target }` 数组；`user_version` 是版本唯一真相，备份按 `storage-migration.md:35` 落 `backup/<db>-v<旧版本>-<时间戳>.db`，只留 3 份。
 
