@@ -375,6 +375,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS ip_fts USING fts4(ip_id, zh_name, foreign_nam
 
 查询侧三档：中文查询原样 `MATCH`（单字、多字都成立，多字用 `'星 际'` 短语）；全拼先把连续串切成音节再拼短语（`xingjichuanyue` → `pinyin:"xing ji chuan yue"`，`xingji` → `pinyin:"xing ji"*`）；首字母加 `*` 前缀（`xj*`）。所有 MATCH 串参数化并转义 `"`、`*`、`AND`、`NOT`。
 
+> **实测修正（2026-12-24，B0 落地）**：SQLite FTS4 默认 simple 分词把 CJK 字符当分隔符，中文 token 不入索引，`MATCH '星'` 与 `MATCH '星 际'` 恒为空。落地口径：中文检索在 `SearchService` 走主表参数化 `ip_node.zh_name LIKE '%词%'`（`LibraryDao.searchByZhName`），`ip_fts` 承担**拼音 / 首字母 / 外文名**三档；`zh_name` 仍按单字切分入库，结构不变。B0 已用 `tc_b0_08_fts4MatchHits` 固定该行为防回归。
+
 **播放记录两表**
 
 ```sql

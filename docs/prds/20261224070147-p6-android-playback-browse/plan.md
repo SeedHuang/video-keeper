@@ -323,3 +323,15 @@
 | 前置 PRD 出口 | P4 的真机联调（A-01）与 P2 / P3 人工点验未做；P6 的 B3 / B4 人工项建议与那一轮併做 | 未过 | P4 plan 附录 B「人工项」仍属人工；本文件 B0–B2 不依赖这些人工项 | 待填 | 2026-12-24 |
 
 > `current.json` 条目：不适用——本仓无 superpowers 的 `current.json` 机制，进度以本文件勾选状态为准。
+
+---
+
+## 实施进度（2026-12-24）
+
+| Task | 状态 | 落地文件 | 证据 | 备注 |
+|---|---|---|---|---|
+| Task 1（B0） | 完成 | `app/build.gradle.kts`（`media3Version = "1.5.0"` 三构件、`robolectric:4.14.1`、`testOptions.unitTests.isIncludeAndroidResources`、KSP `room.schemaLocation`）；`.../library/db/` 12 个实体 + `LibraryDao` / `ImportDao` / `SearchDao` + `KeeperLibraryDatabase`；`app/src/test/java/com/keeper/library/db/LibrarySchemaTest.kt` | `.\gradlew.bat -I … test` → `BUILD SUCCESSFUL`；`testDebugUnitTest` 报告 `tc_b0_01`..`tc_b0_09` 全部命中，`failures=0` | 媒体库 11 表 + `ip_fts`；`app/schemas/com.keeper.library.db.KeeperLibraryDatabase/1.json` 已生成 |
+| Task 2（B0） | 完成 | `.../playback/{PlaybackDatabase,PlaybackRecordEntity,PlaybackMetaEntity,PlaybackDao}.kt`；`app/src/test/java/com/keeper/playback/PlaybackSchemaTest.kt` | 同一命令 `BUILD SUCCESSFUL`；`tc_b0_04` / `tc_b0_06` / `tc_b0_07` 命中，`failures=0` | `app/schemas/com.keeper.playback.PlaybackDatabase/1.json` 已生成 |
+| Task 3–14 | 未开始 | — | — | B1 起待开工 |
+
+实测两处与原文偏差，已同步：①`@Database` 注解是编译期保留，运行期反射取不到 `exportSchema`，`TC-B0-06` 改按源码文本 + schema JSON 判；②FTS4 默认 simple 分词丢弃 CJK，中文检索改走主表 `zh_name LIKE`（见 spec §3.2 实测修正）。
