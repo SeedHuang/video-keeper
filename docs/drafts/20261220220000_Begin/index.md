@@ -64,6 +64,7 @@
 - 类型中的关联对象是**内嵌**的，因为它是读视图——读的时候用最新数据拼接，冗余只是渲染成本。
 - 读视图只出不进：不拿它回写实体，否则内嵌副本会分叉。
 - 落到关系型存储时，独占数据内嵌、共享实体存 id；分界是「独占还是共享」，不是「表还是 JSON」。
+- **手机上运行时落 SQLite（Room）**：JSON 只作 PC → 手机的传输与校验载体，查询不读 JSON；`ipinfo/data` 按类型分片，导入器只重导变化的分片（详见 [syncCenter/index.md](android/pages/syncCenter/index.md)）。
 - 子类独有字段（目前只有 `Episode.season` / `num`）先按 `contentType` 用类型守卫收窄再读，禁止 `as unknown as` 直接绕过类型检查。
 
 ```typescript
