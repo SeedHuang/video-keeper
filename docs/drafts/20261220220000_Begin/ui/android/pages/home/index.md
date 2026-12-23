@@ -190,5 +190,5 @@ flowchart TD
 | [layout/index.md](../layout/index.md) | 页面骨架、底部导航、Tab 与页面切换动效、按住 / 松开两态 |
 | [Card/index.md](../../components/card/index.md) | 列表卡与播放记录大卡的叠层规则 |
 | [icons/index.md](../../components/icons/index.md) | 6 个类型图标、搜索、排序、筛选的资源名 |
-| [SearchResult/index.md](../SearchResult/index.md) | 六个快捷入口的落地页：空 `query` + `category` 列该类全部 |
+| [SearchResult/index.md](../searchResult/index.md) | 六个快捷入口的落地页：空 `query` + `category` 列该类全部 |
 | [designtoken/index.md](../../designtoken/index.md) | 颜色、尺寸、动效令牌 |

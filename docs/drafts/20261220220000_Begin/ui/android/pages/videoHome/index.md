@@ -16,7 +16,7 @@
 | 轮播区 | 最近上传的 top3（电影 + 季混排，短视频不进） |
 | Tab 条 | 电影 / 剧集 / 短视频 |
 | 列表区 | 当前 Tab 的列表，一行一列 |
-| 底部导航 | 四项中的「视频」为当前项（结构见 layout） |
+| 底部导航 | 五项中的「视频」为当前项（结构见 layout） |
 
 - 标题栏固定不滚动；轮播滚出视口后，Tab 条吸顶在标题栏下沿。
 - 内容区只有一个滚动容器，Tab 条靠吸顶而非另起一块滚动区，避免双层滚动。
@@ -26,7 +26,7 @@
 ## 二、导航栏
 
 - 标题「视频首页」，字号与其它一级页一致；左侧无返回键（Tab 顶层页）。
-- 右侧 `ic_search`：进入搜索页（[Search/index.md](../Search/index.md)），共享轴 X 进入、返回反向。
+- 右侧 `ic_search`：进入搜索页（[Search/index.md](../search/index.md)），共享轴 X 进入、返回反向。
 - **搜索范围传 `category=video`**：进来后只搜电影 / 剧集 / 短视频，历史与建议也只看视频池；不传会把音乐、有声书混进来，与「视频首页」的定位相悖。
 - 范围由本页传给搜索页、搜索页原样带给结果页；结果页清空或返回时回到本页（不是回综合首页）。
 - 标题栏不承载排序、筛选等本页私有动作，保持与首页一致。
@@ -191,7 +191,7 @@ Tab 角标的「上次查看时间」是**本地状态**（与搜索历史同类
 | [album/index.md](../album/index.md) | 点某一季进入的聚合页：该季的集列表、演员与原著 |
 | [card/index.md](../../components/card/index.md) | 视频列表卡、大卡、文件缺失标记 |
 | [list/index.md](../../components/list/index.md) | 分页、去重、一行一列、吸顶与准入要求 |
-| [Search/index.md](../Search/index.md) | 导航栏搜索入口与 `category=video` |
-| [SearchResult/index.md](../SearchResult/index.md) | 搜索结果的类型 chip 与范围 |
+| [Search/index.md](../search/index.md) | 导航栏搜索入口与 `category=video` |
+| [SearchResult/index.md](../searchResult/index.md) | 搜索结果的类型 chip 与范围 |
 | [icons/index.md](../../components/icons/index.md) | `ic_search`、`ic_type_video`、`ic_movie` / `ic_series` / `ic_short` |
 | [designtoken/index.md](../../designtoken/index.md) | 颜色、尺寸、动效令牌 |

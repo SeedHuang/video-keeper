@@ -112,6 +112,7 @@ flowchart TD
 - 删除文件后**移除其基线**，否则下次比对会把「手机少了」当成「手机改过」产生假冲突。
 - 手机上传的文件被 PC 侧删掉时**不移除基线**，只标 `pcMissing`：仍算「手机有、PC 没有」，进待确认，等用户决定重传还是保留。
 - **待确认路径不参与差异**：清单里 `pending` 的路径，下行不拉、上行不传，直到用户处理；避免「删了又回来」或反复被拒。
+- **校验四道**：分块清单 → 块级比对（只重传坏块）→ `fsync` 落盘确认 → 整文件 hash 回执；hash 用 BLAKE3（受限平台退 SHA-256，块降到 512 KiB），另做每周约 1% 的静默损坏巡检。
 
 ## 五、Merge 决策
 
@@ -145,6 +146,8 @@ flowchart TD
 ### 5.4 结果
 
 每次任务给 `mergeSummary`：`accepted` / `keptLocal` / `conflict` / `skipped`。页面只展示数字与冲突入口，不重算。
+
+- 页面计数映射：`accepted` 拆成「新增 / 更新」，`skipped` 原样，失败取 `failureList`，`conflict` 单独展示；四项计数不混用。
 
 ## 六、删除执行
 
@@ -226,8 +229,9 @@ flowchart TD
 | 冲突副本 | 30 天，到期提示后删 |
 | 断点记录 | 7 天 |
 | 失败项 | 不自动删，用户手动清除（confirm） |
-| 删除事件游标 | 随任务账本保留，30 天无同步则重置并全量补拉 |
+| 删除事件游标 | 存 `sync_meta.deletedCursor`，随任务账本保留，30 天无同步则重置并全量补拉 |
 | 待确认清单 | 不自动清理，随任务账本保留；用户处理或对应文件消失后移除 |
+| 日志 | 5 MB 滚动，保留 7 天 |
 | 海报缓存 | 500 MB LRU |
 | 白名单内容与分片 | 永不清理 |
 
@@ -328,15 +332,9 @@ CREATE TABLE sync_pending (
 );
 CREATE INDEX idx_pending_state ON sync_pending(state, event_at DESC);
 
--- 删除事件游标：只一行，id 恒为 1
-CREATE TABLE sync_deleted_cursor (
-  id        INTEGER PRIMARY KEY CHECK (id = 1),
-  cursor_at INTEGER NOT NULL                  -- UTC 毫秒，上一次拉到的位置
-);
-
--- 同步元信息：schema 版本、上次清理时间、offer 退避
+-- 同步元信息：schema 版本、上次清理时间、offer 退避、删除事件游标
 CREATE TABLE sync_meta (
-  key   TEXT PRIMARY KEY,                     -- schemaVersion | lastCleanupAt | offerBackoff:{deviceId}
+  key   TEXT PRIMARY KEY,                     -- schemaVersion | lastCleanupAt | offerBackoff:{deviceId} | deletedCursor
   value TEXT NOT NULL
 );
 ```
@@ -368,9 +366,6 @@ erDiagram
         TEXT path PK
         TEXT kind
     }
-    sync_deleted_cursor {
-        INTEGER id PK
-    }
     sync_meta {
         TEXT key PK
     }
@@ -383,7 +378,7 @@ erDiagram
 - **`sync_task → sync_resume`**：一个任务可有多条断点，任务删除时断点一起删；不建 SQL 外键，靠服务在同一事务里清。
 - **`sync_pending → sync_exclude`**：用户选「删除 / 保留」会写一条排除；选「重新上传」不写。两者都按 `path` 命中，可各自独立存在。
 - **`sync_baseline ↔ sync_exclude`**：同一路径的两种保险——基线判增量，排除判用户意愿；删除文件时移除基线，但不互相级联。
-- **`sync_deleted_cursor` / `sync_meta`**：单行游标与键值元信息，不与任何表关联。
+- **`sync_meta` 独立**：键值元信息，删除事件游标以 `deletedCursor` 键存，不单独建表。
 
 ## 十、异常
 

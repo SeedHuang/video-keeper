@@ -52,6 +52,8 @@
 | 排序 | `recent` = `created_at` 降序；`name` = `zh_name` 拼音升序；`relevance` 仅在搜索用 |
 | 搜索高亮 | 只标 `zh_name` / `foreign_name`，不标副行；拼音命中时高亮原文 |
 | 建议 | 最多 5 条，只取标题与拼音命中，按 `relevance` 同规则排序 |
+| `relevance` 档位 | 标题开头 > 标题包含 > 拼音命中 > 其他字段（人物、标签、剧集 / 专辑名）；同档按 `created_at` 降序 |
+| 搜索字段 | 标题 / 外文 / 拼音走 `ip_fts`；人物、标签、剧集名 / 专辑名走辅助匹配（`cast_pair` / `ip_tag` / `ip_edge`）回表，合并候选后按 IP 去重 |
 | 分页 | `offset/limit`，默认 20；`total` 为当前筛选下的去重总数 |
 
 ## 三、表结构（SQLite / Room）
@@ -123,6 +125,7 @@ CREATE TABLE material (
   id             TEXT PRIMARY KEY,
   kind           TEXT NOT NULL,                -- video | audio | subtitle
   format         TEXT NOT NULL,                -- MP4 / MKV / FLAC / SRT / LRC …
+  name           TEXT NOT NULL,                -- 文件名（不含目录），列表展示用
   path           TEXT NOT NULL UNIQUE,         -- 相对 resource 的路径
   size_bytes     INTEGER NOT NULL,
   duration_ms    INTEGER,                      -- 字幕与歌词为空
@@ -141,7 +144,7 @@ CREATE TABLE material_binding (
   ip_id       TEXT NOT NULL,
   role        TEXT NOT NULL,                   -- primary | track | subtitle | lyric
   ord         INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (material_id, ip_id, role)
+  PRIMARY KEY (material_id)                     -- 一条物料只绑一个 IP（与 types/file.md 一对一一致）
 );
 CREATE INDEX idx_binding_ip ON material_binding(ip_id, role);
 
@@ -221,7 +224,7 @@ erDiagram
 
 - **`ip_edge` 是自引用边表**：`parent_id` 与 `child_id` 都指向 `ip_node`，`relation` 决定语义（`series_season` / `season_episode` / `album_item` / `ip_origin` / `ip_director` / `ip_voicer`），一张表同时覆盖层级与引用。
 - **`cast_pair` 三列都指向 `ip_node`**：`ip_id` 是被标注的 IP，`character_id` 是虚构角色，`actor_id` 是真人；两者至少填一个，AI 作品可只有角色。
-- **`material_binding` 是物料与 IP 的多对多**：`role` 区分 `primary`（主物料）/ `track`（音轨）/ `subtitle`（字幕）/ `lyric`（歌词），同一 IP 可有多条音轨与字幕。
+- **`material_binding` 是物料到 IP 的单向绑定**：一条物料只绑一个 IP（主键 `material_id`），`role` 区分 `primary`（主物料）/ `track`（音轨）/ `subtitle`（字幕）/ `lyric`（歌词）；同一 IP 可有多条音轨与字幕。
 - **`ip_tag` 与 `tag_dimension`** 都是纯连接表：标签挂 IP、标签归属维度，标签与维度不直接互指。
 - **`ip_fts` 不在图里**：FTS5 虚拟表，一行对应一个 `ip_node`（`ip_id UNINDEXED`），由导入器重建，不是外键表。
 - **`search_history` / `library_meta` 独立**：前者是本地搜索历史（`word + scope` 主键），后者是分片版本 / schema 版本，都不与内容表建外键。
@@ -234,7 +237,7 @@ erDiagram
 | 季列表 | `kind='season'`，按 `created_at DESC`；`num` 与 `parent` 剧名拼标题 |
 | 专辑列表 | `kind='album'`，子项 `music` / `audiobook` 至少一条可播 |
 | 聚合页子项 | `ip_edge(parent_id=nodeId, relation='season_episode'/'album_item')` 按 `ord` |
-| 搜索 | `ip_fts MATCH` 取候选 id，再回表过滤范围与可播，按相关度排序 |
+| 搜索 | `ip_fts MATCH` 取标题候选；人物 / 标签 / 剧集名 / 专辑名走 `cast_pair` / `ip_tag` / `ip_edge` 回表，合并候选后按 `relevance` 排序 |
 | 建议 | `ip_fts` 前缀匹配，取 5 条，命中串换算成高亮区间 |
 | 存储按作品 | `material_binding` 按 `ip_id` 聚合 `size_bytes`，勾选删除时下钻到物料 |
 | 存储按文件 | `material` 直接分页，带 `ip_id` 与时长 |

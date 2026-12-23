@@ -225,6 +225,6 @@
 | [home/index.md](../home/index.md) | 「可播」口径、文件缺失的表现 |
 | [videoHome/index.md](../videoHome/index.md) | 剧集列表与轮播，进入本页的入口之一 |
 | [soundHome/index.md](../soundHome/index.md) | 音乐专辑 / 有声书列表与轮播，进入本页的入口之一 |
-| [SearchResult/index.md](../SearchResult/index.md) | 搜索结果里的分组节点，带 `albumId` 进入本页 |
+| [SearchResult/index.md](../searchResult/index.md) | 搜索结果里的分组节点，带 `albumId` 进入本页 |
 | [icons/index.md](../../components/icons/index.md) | `ic_back`、`ic_type_video` / `ic_type_audio`、`ic_chevron` |
 | [designtoken/index.md](../../designtoken/index.md) | 颜色、尺寸、动效令牌 |

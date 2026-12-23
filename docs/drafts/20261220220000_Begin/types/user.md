@@ -65,7 +65,9 @@ interface AndroidSettings {
   /**
    * 是否启用指纹/人脸门锁
    *
-   * @default true
+   * 以配置管理的 `security.biometric` 为准；本字段只表示本机缓存值。
+   *
+   * @default false
    */
   biometricLockEnabled: boolean;
 }

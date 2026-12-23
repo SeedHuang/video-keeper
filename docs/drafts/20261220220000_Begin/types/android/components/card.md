@@ -245,13 +245,14 @@ export interface CompactRow {
 /**
  * 同步任务状态
  *
+ * - `connecting`：连接中（只在同步中心出现，首页卡不渲染）
  * - `running`：进行中（青）
  * - `paused`：已暂停（黄）
  * - `done`：已完成（绿）
  * - `failed`：失败（红）
  * - `canceled`：用户取消（红）
  */
-export type SyncState = "running" | "paused" | "done" | "failed" | "canceled";
+export type SyncState = "connecting" | "running" | "paused" | "done" | "failed" | "canceled";
 
 /**
  * 同步卡上的操作
@@ -295,9 +296,9 @@ export interface SyncCard {
   phaseCount?: 1 | 2;
   /** 目标设备名，如 `DESKTOP-VK` */
   deviceName: string;
-  /** 已传字节（按当前阶段算，与 sync_task.doneBytes 同源） */
+  /** 已传字节（按当前阶段算，与 sync_task.done_bytes 同源） */
   bytesTransferred: number;
-  /** 当前阶段总字节（与 sync_task.totalBytes 同源；不是两阶段之和） */
+  /** 当前阶段总字节（与 sync_task.total_bytes 同源；不是两阶段之和） */
   bytesTotal: number;
   /** 已传文件数（仅辅助计数，不参与进度条） */
   transferred: number;
@@ -323,6 +324,10 @@ export interface SyncCard {
   skippedFiles?: number;
   /** 失败原因（失败时显示） */
   errorMessage?: string;
+  /** 分叉冲突数（来自 mergeSummary，单独展示，不混入四项计数） */
+  conflictFiles?: number;
+  /** 保留本地数（来自 mergeSummary，单独展示） */
+  keptLocalFiles?: number;
   /** 待确认条目数：> 0 时明细行下方显示「N 项待确认」，点击进同步中心 */
   pendingCount?: number;
   /** 该状态下可用的操作，按数组顺序从左到右渲染 */

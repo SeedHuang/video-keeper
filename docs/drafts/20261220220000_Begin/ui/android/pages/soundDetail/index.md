@@ -13,7 +13,7 @@
 | 语音搜索建议 / 结果 | 带 `soundId` 进入并自动播放 |
 | 播放记录 | 带 `soundId` + 续播位置进入 |
 
-- 形参：`soundId`（必填，Music / Audiobook）、可选 `position`。
+- 形参：`soundId`（必填，Music / Audiobook）、可选 `positionMs`（续播毫秒）。
 - 页面形态：二级页面，共享轴 X 进入、返回反向。
 - 进入即播；返回时音乐继续播（不因退出页面停止）。
 

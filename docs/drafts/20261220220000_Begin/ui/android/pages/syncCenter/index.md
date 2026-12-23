@@ -5,7 +5,7 @@
 ## 一、页面与服务的分工
 
 - 服务常驻：页面只是它的视图，切 Tab、进后台、页面卸载都不影响任务；只有关掉 Keeper 或用户停用同步才结束。
-- 服务写 `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude` / `sync_pending` / `sync_deleted_cursor`，本页与同步卡只读。
+- 服务写 `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude` / `sync_pending` / `sync_meta`，本页与同步卡只读。
 - 本页只发命令：`start` / `pause` / `resume` / `cancel` / `retryFailed` / `deleteLocal` / `restoreExcluded` / `resolveConflict` / `resolvePending`；不自己算差异、不自己重试、不自己估剩余时间。
 
 **同步中心是底部导航的一级页面**（五项中的第四项：首页 / 视频 / 音频 / 同步 / 设置），与首页同级：标题栏无返回键、切走再回来保留进度与滚动位置、点击同步卡是切到这个 Tab 而不是再压一层。
@@ -147,7 +147,7 @@
 | 匹配字段（按作品） | 作品名、原名、别名命中该 IP；其下任一物料文件名也命中该 IP |
 | 匹配字段（按文件） | 文件名（`name`），不匹配目录名 |
 | 匹配方式 | 大小写不敏感；空格分隔多词取 AND；中文按字匹配，不做分词 |
-| 拼音 | 按作品视图复用 `fts_ip`：标题原文 + 全拼 + 首字母，敲 `xjcy` 也能命中「星际穿越」 |
+| 拼音 | 按作品视图复用 `ip_fts`：标题原文 + 全拼 + 首字母，敲 `xjcy` 也能命中「星际穿越」 |
 | 触发 | 输入 200 ms 防抖；1 字符即搜；右侧 × 一键清空并回全量 |
 | 高亮 | 命中片段在行内标青，不另开摘要行 |
 | 无结果 | 整块换空态「没有匹配的文件」+「清空搜索与筛选」，不显示空列表骨架 |
@@ -187,30 +187,32 @@
 
 ```sql
 -- 按作品视图：搜索词 + chips，一次聚合出 IP 行
-SELECT m.ipId, COUNT(*) AS files, SUM(m.sizeBytes) AS bytes
-  FROM media_file m
- WHERE m.kind IN ('subtitles')                      -- chip 决定，全部时为三类
-   AND m.syncState = 'synced'                       -- 没落全的物料不列
-   AND (m.ipId IN (SELECT ipId FROM fts_ip WHERE fts_ip MATCH ?)  -- 作品名 / 拼音
-        OR m.name LIKE '%' || ? || '%')             -- 文件名
- GROUP BY m.ipId
+SELECT b.ip_id, COUNT(*) AS files, SUM(m.size_bytes) AS bytes
+  FROM material m
+  JOIN material_binding b ON b.material_id = m.id
+ WHERE m.kind IN ('subtitle')                        -- chip 决定，全部时为三类
+   AND m.sync_state = 'synced'                       -- 没落全的物料不列
+   AND (b.ip_id IN (SELECT ip_id FROM ip_fts WHERE ip_fts MATCH ?)  -- 作品名 / 拼音
+        OR m.name LIKE '%' || ? || '%')              -- 文件名
+ GROUP BY b.ip_id
  ORDER BY bytes DESC
  LIMIT 30 OFFSET ?;
 ```
 
 ```sql
 -- 按文件视图：直接查物料
-SELECT id, ipId, name, kind, sizeBytes, durationMs
-  FROM media_file
- WHERE kind IN ('video','audio','subtitles')
-   AND syncState = 'synced'
-   AND name LIKE '%' || ? || '%'
- ORDER BY sizeBytes DESC
+SELECT m.id, b.ip_id, m.name, m.kind, m.size_bytes, m.duration_ms
+  FROM material m
+  JOIN material_binding b ON b.material_id = m.id
+ WHERE m.kind IN ('video','audio','subtitle')
+   AND m.sync_state = 'synced'
+   AND m.name LIKE '%' || ? || '%'
+ ORDER BY m.size_bytes DESC
  LIMIT 50 OFFSET ?;
 ```
 
-- `idx_media_ip(ipId, kind)` 覆盖聚合与 chips；文件名模糊匹配走 `LIKE` 全扫，物料量级在万级可接受，再大就加 `name` 前缀索引。
-- `syncState != 'synced'` 的物料不进列表：还没落全的文件没有可释放的空间。
+- `idx_binding_ip(ip_id, role)` 覆盖聚合与 chips，`idx_material_kind(kind, sync_state)` 覆盖类型过滤；文件名模糊匹配走 `LIKE` 全扫，物料量级在万级可接受，再大就加 `name` 前缀索引。
+- `sync_state != 'synced'` 的物料不进列表：还没落全的文件没有可释放的空间。
 
 **状态保持**
 
@@ -301,12 +303,13 @@ UI 只读这一份快照，字段全部来自服务：
 | 字段 | 用途 |
 |---|---|
 | `taskId` | 一个任务一个 id；换任务时 UI 整体重渲染，不拼接旧进度 |
-| `state` | 空闲 / 连接中 / 进行中 / 暂停 / 失败 / 完成 / 取消 |
+| `state` | 连接中 / 进行中 / 暂停 / 失败 / 完成 / 取消；无任务记录时显示「空闲」（派生状态，不是 `state` 值） |
 | `phase` + `phaseCount` | 阶段 1/2 下行、2/2 上行；单向时 1/1 |
 | `bytesDone` / `bytesTotal` | **当前阶段**的字节，不累加两阶段 |
 | `currentFile` | 进行中显示的文件名 |
 | `speedBps` / `remainingMs` | 服务算好的值，UI 不自己估 |
 | `failedCount` + 失败列表 | 计数与明细 |
+| `conflict` / `keptLocal` | 分叉冲突与保留本地数，单独展示，不混入四项计数 |
 | `pauseReason` | manual / wifiLost / killed |
 | `lastSyncedAt` | 空闲时的「上次同步」 |
 | `checkpoint` | 断点位置，供「继续」展示 |
@@ -323,10 +326,12 @@ UI 只发命令，不直接改数据：
 | `retryFailed` | 本页失败列表、卡上「重试」 | 只重试失败项，成功项不重传 |
 | `restoreExcluded` | 非同步列表「恢复同步」 | 写排除清单状态，下一次同步生效 |
 | `deleteLocal` | 存储管理删除 | 删文件 + 写排除记录，整体由一个命令完成 |
+| `resolveConflict` | 配置管理页 · 分叉选基线 | 选定后清分叉标记；已落选副本不回滚 |
+| `resolvePending(path, choice)` | 同步中心 · 待确认列表 | 同一条目重复处置以首次结果为准，已处理的不再出现 |
 
 ### 硬边界
 
-- UI **不写** `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude` / `sync_pending` / `sync_deleted_cursor`，这些只由服务写。
+- UI **不写** `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude` / `sync_pending` / `sync_meta`，这些只由服务写。
 - UI **不算**差异、不算 hash、不算剩余时间、不做重试策略——算出来必然和服务对不上。
 - UI **不做进度插值**：进度条宽度过渡只是 CSS 240ms，数字必须是服务给的百分比，不播「假进度」。
 - UI **不因离开而暂停**：页面卸载、切 Tab、进程退到后台都不影响任务；只有关掉 Keeper 或用户停用同步才结束（见第一节）。
@@ -391,12 +396,12 @@ flowchart LR
 | 冲突处理 | 保留较新，旧的改名留档，不静默删除 |
 | 进度粒度 | 按**字节**，不按文件数 |
 | 断点续传 | **支持，两级持久化**：文件级记已传字节、任务级记清单；恢复前向电脑端核对已接收长度，应用被杀或断电后仍可续 |
-| 完整性校验 | **四道**：分块清单 → 块级比对（只重传坏块）→ fsync 落盘确认 → 端到端整文件 hash 回执；回执通过才置 `synced` |
-| 哈希算法 | **BLAKE3**（受限平台退 SHA-256，块降到 512 KiB）；另做每周约 1% 的静默损坏巡检 |
+| 完整性校验 | 见同步服务「四、差异与基线」的「校验四道」 |
+| 哈希算法 | 见同步服务「四、差异与基线」（BLAKE3 / 受限平台 SHA-256 / 每周约 1% 巡检） |
 | 是否引入现成同步内核 | **不整体引入**；块级增量、分块清单、冲突留档的机制照 rsync / Syncthing 的成熟做法，实现自建 |
 | 双向判定依据 | 两端各存**同步基线**（路径→hash），以基线判断是否被改；每个文件回执通过即提交该文件的基线 |
 | 服务形态 | **常驻前台服务**：页面挂载与否都执行；只有关掉 Keeper 或用户停用才结束；进程被杀按 `START_STICKY` 恢复 |
-| 垃圾清除 | 分片临时文件 / 冲突副本 / 断点 / 日志分别有 7 天、30 天、7 天、7 天的保留期；只清自己产生的中间产物，不删白名单内的正式内容 |
+| 垃圾清除 | 见同步服务「七、清理」（临时文件 7 天 / 冲突副本 30 天 / 断点 7 天 / 日志 7 天）；只清中间产物，不删白名单内容 |
 | 同步卡职责 | 只订阅状态，不自己传输 |
 
 ## 八、与其它文档的关系

@@ -12,7 +12,7 @@ UI 层
 └─ 门锁页
 ────────────────────────────
 业务层
-├─ 媒体库扫描（目录 → 物料记录）
+├─ 本地物料校验（文件 → sync_state）
 ├─ 播放控制（媒体会话、通知栏、音频焦点）
 ├─ 音轨与字幕选择
 ├─ 歌词引擎
@@ -37,7 +37,7 @@ UI 层
 
 | 组件 | 负责什么 | 不负责 |
 |---|---|---|
-| MediaLibraryScanner | 扫描三个目录，识别格式与时长，算 hash，生成物料记录 | 不解析 IP 信息 |
+| MediaLibraryScanner | 校验本地物料是否存在、算 hash、回写 `sync_state` | 不生成 IP、不解析业务元数据 |
 | IPBinder | 把物料记录绑定到终端 IP（VideoIP / SoundIP） | 不读文件内容 |
 | PlaybackService | 封装 ExoPlayer，处理媒体会话、通知栏、音频焦点、后台播放 | 不做界面 |
 | TrackSelector | 列出当前 IP 下可用的音轨物料，切换音轨 | 不管理文件 |

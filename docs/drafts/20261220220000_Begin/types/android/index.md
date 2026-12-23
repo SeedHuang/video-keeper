@@ -10,7 +10,7 @@ Android 客户端专属的读取模型。跨端实体不在本目录重复定义
 | [components/icon.md](components/icon.md) | 图标使用契约：尺寸档、颜色态、`IconVM` |
 | [components/navigation.md](components/navigation.md) | 底部导航与标题栏：`BottomNavItemVM` / `TopBarVM` |
 | [ui.md](ui.md) | 通用视图层：分页、范围、排序、动作、分组、播放记录、设置项、同步中心条目、存储行 |
-| [pages.md](pages.md) | 页面契约：布局骨架、首页、媒体首页、聚合详情、播放详情、记录页、搜索、结果页、登录、配置、同步中心（12 个页面全覆盖） |
+| [pages.md](pages.md) | 页面契约：覆盖 `ui/android/pages` 下 13 个页面目录（含布局与记录页） |
 
 共享实体在上一层，两端共用：
 

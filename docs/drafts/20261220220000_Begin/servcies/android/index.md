@@ -7,8 +7,8 @@ Android 端有五个服务，边界按**职责**切，不按页面切：
 | [用户服务](user/index.md) | 会话、绑定、准入结论 | `auth_session` / `bound_device` / `auth_attempt` / `auth_grant` / `auth_meta` | PC 用户服务 |
 | [配置服务](config/index.md) | 配置快照、本机覆盖、安全开关、浏览态 | `config_snapshot` / `config_override` / `security_flag` / `ui_state` / `config_meta` | 无 |
 | [媒体库服务](library/index.md) | IP / 物料入库、查询、搜索、存储管理 | `ip_node` / `ip_edge` / `cast_pair` / `tag` / `dimension` / `tag_dimension` / `ip_tag` / `material` / `material_binding` / `search_history` / `library_meta` / `ip_fts` | 读 `playback_record` |
-| [播放记录服务](playback/index.md) | 进度、恢复点、待上传队列 | `playback_record` / `playback_outbox` / `playback_meta` | 读 `material` |
-| [同步服务](sync/index.md) | 任务、分片导入、差异、merge、删除 | `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude` / `sync_pending` / `sync_deleted_cursor` / `sync_meta` | 用户 / 配置 / 媒体库 / 播放记录 / PC 同步 |
+| [播放记录服务](playback/index.md) | 进度、恢复点、待上传标记 | `playback_record` / `playback_meta` | 读 `material` |
+| [同步服务](sync/index.md) | 任务、分片导入、差异、merge、删除 | `sync_task` / `sync_baseline` / `sync_resume` / `sync_exclude` / `sync_pending` / `sync_meta` | 用户 / 配置 / 媒体库 / 播放记录 / PC 同步 |
 
 ## 服务关系
 
@@ -79,7 +79,7 @@ sequenceDiagram
 ```
 
 - 顺序不能换：先准入、再取策略、再算差异；进度上传在阶段 2，失败不回滚已完成文件。
-- 任一服务失败只影响自己那块：用户拒绝 → 任务不开始；库导入失败 → 保留旧库；进度失败 → 留在 `playback_outbox` 重试。
+- 任一服务失败只影响自己那块：用户拒绝 → 任务不开始；库导入失败 → 保留旧库；进度失败 → 保持 `dirty` 标记重试。
 
 ## 与其它文档
 

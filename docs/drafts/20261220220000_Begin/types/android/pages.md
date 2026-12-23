@@ -346,8 +346,8 @@ interface SyncCenterPageData {
   };
   /** 任务卡；无任务记录时缺省 */
   task?: SyncCard;
-  /** 本次任务计数（与任务卡同源） */
-  counts?: { added: number; updated: number; skipped: number; failed: number };
+  /** 本次任务计数（与任务卡同源；conflict / keptLocal 来自 mergeSummary，不混入四项） */
+  counts?: { added: number; updated: number; skipped: number; failed: number; conflict: number; keptLocal: number };
   /** 上次同步时间，UTC 毫秒 */
   lastSyncedAt?: number;
   /** 待确认条目：电脑删除 / 拒收 */
