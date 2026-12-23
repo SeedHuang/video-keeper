@@ -238,6 +238,19 @@
 
 ---
 
+## 实施进度（2026-12-24）
+
+| Task | 状态 | 提交 | 证据 |
+|---|---|---|---|
+| 1 `sync.db` v2 + 三表 + 错误码 19 键 | 完成 | `2b0ee13` | `sync-db.test.ts` 4 条绿 |
+| 2 SHA-256 / 512 KiB / hash 缓存 / 来源 meta | 完成 | `ae22cc7` | `hash.test.ts` 6 条绿 |
+| 3–9 manifest、Range、断点上传、commit、拒收、删除事件、合并 | 完成 | `0f9fdee` | `sync-routes.test.ts` 15 条绿 |
+| 14 PC 同步与设备页 | 完成 | 见 Task 14 提交 | `sync-pages.test.ts` 5 条绿；对照 preview 仍属人工 |
+| 10–13 Android 同步内核（纯逻辑层） | 部分完成 | 见对应提交 | `SyncCoreTest.kt` 12 条绿；**Room 六表实体与 DAO 未建**，等依赖可从镜像拉齐后补 |
+| 15 Android 同步中心页 | 未开始 | — | 依赖 Compose 依赖与 Room 实体 |
+
+> 偏差：Android 的 Room 与 Compose 依赖需要联网从 Maven 镜像拉取，本轮只落了可全 JVM 单测的纯逻辑层（状态机、阶段、差异、基线、断点、merge、待确认、排除与进度合并）；六表实体、DAO 与同步中心页面留到依赖可用时补，判据与用例不动。
+
 ## 附录 A 用例认领表
 
 | TC | 验收命令 | 实现 / 执行 Task |
