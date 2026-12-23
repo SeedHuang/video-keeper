@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 首次运行与登录（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #08080f; }
+  body { color: var(--text); font-family: var(--font); line-height: 1.5; padding: 28px 20px 60px; position: relative; }
+  body::after { content: ''; position: fixed; inset: 0; z-index: 80; pointer-events: none; background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.014) 3px 4px); }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+
+  .page { max-width: 1160px; margin: 0 auto; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 6px; }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.5); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin: 8px 0 18px; max-width: 860px; }
+  .sub b { color: var(--text); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 11.5px; color: var(--text-3); border: 1px solid var(--line); background: var(--container); padding: 10px 12px; margin-bottom: 16px; clip-path: var(--clip-sm); }
+  .ctl { font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer; background: transparent; border: 1px solid var(--line); padding: 5px 10px; clip-path: var(--clip-sm); }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+  .ctl.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  .app { width: 1100px; max-width: 100%; height: 760px; background: var(--bg); border: 1px solid var(--line); clip-path: var(--cyber-clip); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .titlebar { height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #0b0b13; border-bottom: 1px solid var(--line); }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10.5px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .titlebar .right { margin-left: auto; font-size: 10px; color: var(--text-3); }
+
+  .stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 30px; position: relative; }
+  .card { width: 720px; max-width: 100%; background: var(--elevated); border: 1px solid var(--line); clip-path: var(--cyber-clip); padding: 28px 32px 24px; position: relative; }
+  .brand { font-size: 11px; letter-spacing: .28em; color: var(--text-3); text-transform: uppercase; text-align: center; }
+  .brand b { color: var(--cyan); }
+  .card h2 { font-size: 19px; font-weight: 600; margin-top: 14px; text-align: center; }
+  .card .lead { font-size: 11.5px; color: var(--text-3); text-align: center; margin-top: 5px; line-height: 1.7; }
+
+  .steps { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 20px 0 6px; }
+  .steps .s { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 10px; color: var(--text-3); border: 1px solid var(--line); }
+  .steps .s.done { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .steps .s.now { color: #0b0b12; background: var(--cyan); border-color: var(--cyan); }
+  .steps .l { width: 26px; height: 1px; background: var(--line); }
+  .steps .l.done { background: var(--line-cyan); }
+  .step-label { text-align: center; font-size: 10.5px; color: var(--text-3); font-family: var(--mono); margin-bottom: 18px; }
+
+  .field { margin-top: 14px; }
+  .field label { display: block; font-size: 11px; color: var(--text-3); letter-spacing: .04em; margin-bottom: 5px; }
+  .input { display: flex; align-items: center; gap: 8px; background: #0d0d15; border: 1px solid var(--line); padding: 8px 10px; clip-path: var(--clip-sm); }
+  .input input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 12.5px; }
+  .input input::placeholder { color: var(--text-3); }
+  .input .btn { border: 0; padding: 2px 6px; }
+  .hintline { font-size: 10.5px; color: var(--text-3); margin-top: 5px; line-height: 1.7; }
+  .hintline b { color: var(--yellow); font-weight: 500; }
+
+  .row2 { display: flex; gap: 12px; }
+  .row2 .field { flex: 1; }
+  .error { display: none; margin-top: 14px; border: 1px solid var(--line-red); background: rgba(247,80,73,.08); padding: 8px 12px; font-size: 11.5px; color: var(--text-2); }
+  .error.show { display: block; }
+  .error b { color: var(--red); }
+
+  .qr-wrap { display: flex; gap: 22px; align-items: center; justify-content: center; margin-top: 18px; }
+  .qr { width: 150px; height: 150px; background: #fff; padding: 7px; display: grid; grid-template-columns: repeat(21, 1fr); grid-template-rows: repeat(21, 1fr); gap: 1px; }
+  .qr i { display: block; }
+  .qr i.b { background: #0b0b12; }
+  .code-side { font-size: 11.5px; color: var(--text-2); }
+  .code-side .cc { font-family: var(--mono); font-size: 26px; color: var(--cyan); letter-spacing: .18em; margin: 4px 0 6px; }
+  .code-side .t { color: var(--text-3); font-size: 10.5px; line-height: 1.8; max-width: 230px; }
+
+  .summary { margin-top: 18px; border: 1px solid var(--line); }
+  .summary .r { display: flex; gap: 12px; padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 12px; }
+  .summary .r:last-child { border-bottom: 0; }
+  .summary .k { width: 88px; color: var(--text-3); }
+  .summary .v { color: var(--text-2); font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+
+  .acts { display: flex; justify-content: space-between; gap: 10px; margin-top: 22px; }
+  .acts .right { margin-left: auto; display: flex; gap: 8px; }
+  .btn { font: inherit; font-size: 12px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 7px 14px; clip-path: var(--clip-sm); }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.ghost { color: var(--text-2); }
+  .btn.sm { padding: 5px 10px; font-size: 11px; }
+  .btn[disabled] { opacity: .4; cursor: not-allowed; }
+
+  /* 登录 */
+  .login-grid { display: flex; gap: 26px; margin-top: 18px; align-items: flex-start; }
+  .login-col { flex: 1; }
+  .divider { width: 1px; align-self: stretch; background: var(--line); }
+  .qr-mini { width: 118px; height: 118px; background: #fff; padding: 6px; display: grid; grid-template-columns: repeat(21, 1fr); grid-template-rows: repeat(21, 1fr); gap: 1px; margin: 0 auto; }
+  .qr-mini i.b { background: #0b0b12; }
+  .locked { display: none; margin-top: 14px; border: 1px solid rgba(240,181,55,.4); background: rgba(240,181,55,.08); padding: 10px 12px; font-size: 11.5px; color: var(--text-2); }
+  .locked.show { display: block; }
+  .locked b { color: var(--yellow); font-family: var(--mono); }
+  .hidden { display: none !important; }
+
+  .toast { position: absolute; right: 20px; bottom: 20px; background: rgba(26,26,38,.92); border-left: 2px solid var(--green); padding: 10px 16px; font-size: 12px; clip-path: var(--clip-sm); opacity: 0; transform: translateY(8px); transition: opacity 160ms, transform 160ms; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">UI / PC / 首次运行与登录</div>
+  <h1>FIRST RUN <em>&amp; SIGN IN</em></h1>
+  <p class="sub">
+    首次运行四步：选目录 → 建管理员 → 配对手机 → 完成；之后每次启动走登录。<b>PC 是账号权威</b>，注册只在这里发生。
+  </p>
+
+  <div class="controls">
+    <span>引导</span>
+    <button class="ctl on" data-step="1">1 目录</button>
+    <button class="ctl" data-step="2">2 账号</button>
+    <button class="ctl" data-step="3">3 配对</button>
+    <button class="ctl" data-step="4">4 完成</button>
+    <span style="width:1px;height:18px;background:var(--line)"></span>
+    <span>登录</span>
+    <button class="ctl" id="btn-login">密码 / 扫码</button>
+    <button class="ctl" id="btn-locked">锁定</button>
+    <button class="ctl" id="btn-error">错误提示</button>
+    <button class="ctl" id="btn-reset">复位</button>
+  </div>
+
+  <div class="app">
+    <div class="titlebar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="appname">VIDEO KEEPER · SETUP</div>
+      <div class="right">未登录</div>
+    </div>
+
+    <div class="stage">
+      <!-- 引导卡 -->
+      <div class="card" id="onboard">
+        <div class="brand">VIDEO <b>KEEPER</b></div>
+        <h2 id="ob-title">选择资源目录</h2>
+        <p class="lead" id="ob-lead">resource 只存你自己的媒体与字幕，不上传、不经过服务器。</p>
+
+        <div class="steps" id="steps">
+          <span class="s now">1</span><span class="l"></span>
+          <span class="s">2</span><span class="l"></span>
+          <span class="s">3</span><span class="l"></span>
+          <span class="s">4</span>
+        </div>
+        <div class="step-label" id="step-label">步骤 1 / 4</div>
+
+        <!-- 步骤 1 -->
+        <div id="pane-1">
+          <div class="field">
+            <label>目录路径</label>
+            <div class="input">
+              <input value="D:\Media\video-keeper" readonly>
+              <button class="btn sm ghost">浏览…</button>
+            </div>
+            <div class="hintline">校验：绝对路径、存在、可写、不在安装目录内、不是磁盘根、不是用户主目录本身。</div>
+          </div>
+          <div class="acts">
+            <div class="right">
+              <button class="btn ghost">新建目录</button>
+              <button class="btn primary" data-goto="2">下一步</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 步骤 2 -->
+        <div id="pane-2" class="hidden">
+          <div class="field">
+            <label>用户名</label>
+            <div class="input"><input value="admin"></div>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label>密码</label>
+              <div class="input"><input type="password" value="••••••••"></div>
+            </div>
+            <div class="field">
+              <label>确认密码</label>
+              <div class="input"><input type="password" value="••••••••"></div>
+            </div>
+          </div>
+          <div class="hintline">至少 8 位、含字母与数字、不得与用户名相同。密码只存哈希，不下发手机。</div>
+          <div class="acts">
+            <button class="btn ghost" data-goto="1">上一步</button>
+            <div class="right"><button class="btn primary" data-goto="3">创建并继续</button></div>
+          </div>
+        </div>
+
+        <!-- 步骤 3 -->
+        <div id="pane-3" class="hidden">
+          <div class="qr-wrap">
+            <div class="qr" id="qr1"></div>
+            <div class="code-side">
+              <div>核对码</div>
+              <div class="cc">47</div>
+              <div class="t">手机扫码后确认核对码一致。<br>二维码不含密码与 token，2 分钟过期，仅一次。</div>
+            </div>
+          </div>
+          <div class="acts">
+            <button class="btn ghost" data-goto="2">上一步</button>
+            <div class="right">
+              <button class="btn ghost" data-goto="4">稍后再配</button>
+              <button class="btn primary" data-goto="4">完成配对</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 步骤 4 -->
+        <div id="pane-4" class="hidden">
+          <div class="summary">
+            <div class="r"><span class="k">资源目录</span><span class="v">D:\Media\video-keeper</span></div>
+            <div class="r"><span class="k">管理员</span><span class="v">admin · ACC-7F3A</span></div>
+            <div class="r"><span class="k">已绑定手机</span><span class="v">Pixel 8（稍后可再加）</span></div>
+          </div>
+          <div class="hintline">完成后进入概览。要在别的电脑登录，去「同步与设备」生成扫码登录二维码。</div>
+          <div class="acts">
+            <button class="btn ghost" data-goto="3">上一步</button>
+            <div class="right"><button class="btn primary" id="enter">进入 Keeper</button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 登录卡 -->
+      <div class="card hidden" id="login">
+        <div class="brand">VIDEO <b>KEEPER</b></div>
+        <h2>登录</h2>
+        <p class="lead">密码登录，或用已登录的手机扫码授权这台电脑。</p>
+
+        <div class="error" id="login-error"><b>登录已过期。</b>请重新登录，登录后回到之前的页面。</div>
+        <div class="locked" id="login-locked">尝试过多，请在 <b>04:38</b> 后重试。锁定期间扫码登录同样不可用。</div>
+
+        <div class="login-grid">
+          <div class="login-col">
+            <div class="field">
+              <label>用户名</label>
+              <div class="input"><input value="admin"></div>
+            </div>
+            <div class="field">
+              <label>密码</label>
+              <div class="input"><input type="password" placeholder="输入密码"></div>
+            </div>
+            <div class="acts">
+              <div class="right"><button class="btn primary" style="width:100%">登录</button></div>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <div class="login-col" style="text-align:center">
+            <div class="qr-mini" id="qr2"></div>
+            <div class="hintline" style="margin-top:10px">手机扫码 → 确认核对码 <b style="color:var(--cyan)">81</b><br>手机侧「授权 PC 登录」默认关闭。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast">已进入 Keeper</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  /* 二维码（演示图案） */
+  function drawQR(el, seed0) {
+    const N = 21;
+    let seed = seed0;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const cell = document.createElement('i');
+        let on = rnd() > 0.52;
+        const corner = (cx, cy) => x >= cx && x < cx + 7 && y >= cy && y < cy + 7;
+        if (corner(0, 0) || corner(N - 7, 0) || corner(0, N - 7)) {
+          const outer = corner(0, 0) ? (x < 1 || x > 5 || y < 1 || y > 5)
+            : corner(N - 7, 0) ? (x < N - 6 || x > N - 2 || y < 1 || y > 5)
+            : (x < 1 || x > 5 || y < N - 6 || y > N - 2);
+          const inner = corner(0, 0) ? (x >= 2 && x <= 4 && y >= 2 && y <= 4)
+            : corner(N - 7, 0) ? (x >= N - 5 && x <= N - 3 && y >= 2 && y <= 4)
+            : (x >= 2 && x <= 4 && y >= N - 5 && y <= N - 3);
+          on = outer || inner;
+        }
+        if (on) cell.className = 'b';
+        el.appendChild(cell);
+      }
+    }
+  }
+  drawQR($('#qr1'), 47); drawQR($('#qr2'), 81);
+
+  const titles = {
+    1: ['选择资源目录', 'resource 只存你自己的媒体与字幕，不上传、不经过服务器。'],
+    2: ['创建管理员', '账号只能在 PC 创建；手机没有注册入口。'],
+    3: ['配对手机', '用手机扫码绑定这台电脑；也可以稍后再配。'],
+    4: ['完成', '确认摘要，进入 Keeper。']
+  };
+
+  function setStep(n) {
+    for (let i = 1; i <= 4; i++) $('#pane-' + i).classList.toggle('hidden', i !== n);
+    $('#ob-title').textContent = titles[n][0];
+    $('#ob-lead').textContent = titles[n][1];
+    $('#step-label').textContent = '步骤 ' + n + ' / 4';
+    $$('#steps .s').forEach((el, i) => {
+      el.className = 's' + (i + 1 < n ? ' done' : i + 1 === n ? ' now' : '');
+    });
+    $$('#steps .l').forEach((el, i) => el.classList.toggle('done', i + 1 < n));
+    $$('.controls [data-step]').forEach(b => b.classList.toggle('on', b.dataset.step === String(n)));
+  }
+  $$('[data-step]').forEach(b => b.addEventListener('click', () => {
+    $('#login').classList.add('hidden'); $('#onboard').classList.remove('hidden');
+    setStep(Number(b.dataset.step));
+  }));
+  $$('[data-goto]').forEach(b => b.addEventListener('click', () => setStep(Number(b.dataset.goto))));
+  $('#enter').addEventListener('click', () => {
+    const t = $('#toast'); t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2000);
+  });
+
+  /* 登录与状态 */
+  $('#btn-login').addEventListener('click', () => {
+    $('#onboard').classList.add('hidden'); $('#login').classList.remove('hidden');
+    $('#login-error').classList.remove('show'); $('#login-locked').classList.remove('show');
+  });
+  $('#btn-locked').addEventListener('click', () => {
+    $('#onboard').classList.add('hidden'); $('#login').classList.remove('hidden');
+    $('#login-locked').classList.add('show'); $('#login-error').classList.remove('show');
+  });
+  $('#btn-error').addEventListener('click', () => {
+    $('#onboard').classList.add('hidden'); $('#login').classList.remove('hidden');
+    $('#login-error').classList.add('show'); $('#login-locked').classList.remove('show');
+  });
+  $('#btn-reset').addEventListener('click', () => {
+    $('#login').classList.add('hidden'); $('#onboard').classList.remove('hidden');
+    $('#login-error').classList.remove('show'); $('#login-locked').classList.remove('show');
+    setStep(1);
+  });
+
+  setStep(1);
+</script>
+</body>
+</html>

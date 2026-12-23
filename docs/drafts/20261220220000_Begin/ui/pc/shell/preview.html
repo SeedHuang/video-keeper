@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 壳层与托盘（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --overlay: rgba(6,6,12,.72);
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { font-family: var(--font); color: var(--text); background: #06060c; overflow: hidden; }
+
+  /* 桌面 */
+  .desktop {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(900px 600px at 18% 12%, rgba(94,246,255,.08), transparent 60%),
+      radial-gradient(800px 500px at 82% 78%, rgba(247,80,73,.07), transparent 60%),
+      linear-gradient(160deg, #090911 0%, #0d0d18 45%, #08080f 100%);
+  }
+  .desktop::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+  .desktop .brandmark {
+    position: absolute; left: 28px; bottom: 70px; font-family: var(--mono); font-size: 10px;
+    letter-spacing: .3em; color: rgba(255,255,255,.18); text-transform: uppercase;
+  }
+
+  /* 演示控制条 */
+  .demo {
+    position: fixed; top: 14px; left: 14px; z-index: 200;
+    display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    background: rgba(14,14,23,.86); border: 1px solid var(--line); padding: 8px 10px;
+    clip-path: var(--clip-sm); font-size: 11px; color: var(--text-3);
+  }
+  .demo b { color: var(--text-3); font-weight: 500; }
+  .ctl {
+    font: inherit; font-size: 11px; color: var(--text-2); cursor: pointer;
+    background: transparent; border: 1px solid var(--line); padding: 4px 9px; clip-path: var(--clip-sm);
+  }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+  .ctl.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  /* 应用窗口 */
+  .app {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 1040px; height: 660px; background: var(--bg);
+    border: 1px solid var(--line); clip-path: var(--cyber-clip);
+    box-shadow: 0 40px 100px rgba(0,0,0,.75);
+    display: flex; flex-direction: column; overflow: hidden; z-index: 20;
+    transition: opacity 180ms, transform 180ms;
+  }
+  .app.hide { opacity: 0; transform: translate(-50%, -46%) scale(.98); pointer-events: none; }
+  .titlebar { height: 34px; flex: 0 0 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; background: #0b0b13; border-bottom: 1px solid var(--line); }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .winbtns { margin-left: auto; display: flex; }
+  .winbtns button {
+    width: 38px; height: 34px; border: 0; background: transparent; color: var(--text-3);
+    font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .winbtns button:hover { background: rgba(255,255,255,.06); color: var(--text); }
+  .winbtns button.close:hover { background: var(--red); color: #0b0b12; }
+
+  .shell { flex: 1; display: flex; min-height: 0; }
+  .sidebar { width: 186px; flex: 0 0 186px; background: #101018; border-right: 1px solid var(--line); padding: 12px 9px; display: flex; flex-direction: column; gap: 3px; }
+  .brand { font-size: 10px; letter-spacing: .2em; color: var(--text-3); padding: 2px 8px 10px; }
+  .brand b { color: var(--cyan); }
+  .nav { display: flex; align-items: center; gap: 9px; padding: 8px 9px; font-size: 12px; color: var(--text-2); }
+  .nav .ic { width: 16px; text-align: center; color: var(--text-3); font-size: 12px; }
+  .nav.active { background: var(--cyan-soft); color: var(--text); }
+  .nav.active .ic { color: var(--cyan); }
+  .nav .badge { margin-left: auto; font-size: 9.5px; color: var(--yellow); border: 1px solid rgba(240,181,55,.4); padding: 0 4px; font-family: var(--mono); }
+  .nav .run { margin-left: auto; width: 5px; height: 5px; background: var(--cyan); animation: breathe 1.8s infinite; }
+  @keyframes breathe { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+  .side-foot { margin-top: auto; font-size: 9.5px; color: var(--text-3); padding: 6px; line-height: 1.7; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .topbar { height: 54px; flex: 0 0 54px; display: flex; align-items: center; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--container); }
+  .topbar h2 { font-size: 15px; font-weight: 600; }
+  .topbar .meta { font-size: 10px; color: var(--text-3); font-family: var(--mono); margin-top: 1px; }
+  .content { flex: 1; overflow: auto; padding: 16px 18px; }
+  .cards { display: flex; gap: 10px; }
+  .card { flex: 1; background: var(--elevated); border: 1px solid var(--line); padding: 12px 14px; clip-path: var(--clip-sm); }
+  .card .k { font-size: 10px; letter-spacing: .1em; color: var(--text-3); text-transform: uppercase; }
+  .card .v { font-size: 20px; font-family: var(--mono); margin-top: 2px; }
+  .card.cyan .v { color: var(--cyan); }
+  .card.yellow .v { color: var(--yellow); }
+  .panel { margin-top: 14px; background: var(--elevated); border: 1px solid var(--line); clip-path: var(--clip-sm); }
+  .panel h3 { font-size: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .row { display: flex; justify-content: space-between; padding: 9px 14px; border-bottom: 1px solid rgba(255,255,255,.04); font-size: 12px; color: var(--text-2); }
+  .row:last-child { border-bottom: 0; }
+  .row span:last-child { font-family: var(--mono); color: var(--text-3); font-size: 11px; }
+  .app-exited { display: none; position: absolute; inset: 0; z-index: 10; align-items: center; justify-content: center; flex-direction: column; gap: 8px; color: var(--text-3); }
+  .app-exited.show { display: flex; }
+  .app-exited b { color: var(--text-2); font-weight: 500; }
+
+  /* 任务栏 */
+  .taskbar {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 44px; z-index: 120;
+    background: rgba(10,10,18,.92); border-top: 1px solid var(--line);
+    display: flex; align-items: center; padding: 0 14px; font-size: 11px; color: var(--text-3);
+  }
+  .taskbar .left { display: flex; gap: 10px; align-items: center; }
+  .tb-app { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); color: var(--cyan); font-size: 12px; }
+  .taskbar .right { margin-left: auto; display: flex; gap: 12px; align-items: center; font-family: var(--mono); }
+  .tray { width: 30px; height: 28px; display: flex; align-items: center; justify-content: center; position: relative; cursor: pointer; border: 1px solid transparent; }
+  .tray:hover { border-color: var(--line); background: rgba(255,255,255,.04); }
+  .tray .glyph { width: 12px; height: 12px; border: 1px solid var(--cyan); transform: rotate(45deg); position: relative; }
+  .tray .glyph::after { content: ''; position: absolute; inset: 3px; background: var(--cyan); opacity: .6; }
+  .tray .att { position: absolute; top: 3px; right: 4px; width: 5px; height: 5px; background: var(--yellow); }
+  .tray .att.hide { display: none; }
+
+  /* 托盘菜单 */
+  .traymenu {
+    position: fixed; right: 10px; bottom: 50px; width: 246px; z-index: 150;
+    background: #14141f; border: 1px solid var(--line-cyan); clip-path: var(--clip-sm);
+    padding: 6px; display: none; box-shadow: 0 18px 40px rgba(0,0,0,.6);
+  }
+  .traymenu.show { display: block; }
+  .traymenu .mi { padding: 7px 10px; font-size: 11.5px; color: var(--text-2); cursor: pointer; }
+  .traymenu .mi:hover { background: rgba(255,255,255,.05); color: var(--text); }
+  .traymenu .mi.state { color: var(--text-3); font-size: 10.5px; cursor: default; font-family: var(--mono); }
+  .traymenu .mi.state:hover { background: transparent; }
+  .traymenu .sep { height: 1px; background: var(--line); margin: 5px 4px; }
+  .traymenu .mi.danger { color: var(--red); }
+
+  /* 气泡提示 */
+  .balloon {
+    position: fixed; right: 14px; bottom: 54px; width: 290px; z-index: 160;
+    background: #1a1a26; border: 1px solid var(--line); padding: 12px 14px;
+    clip-path: var(--clip-sm); opacity: 0; transform: translateY(8px); transition: opacity 160ms, transform 160ms;
+    pointer-events: none;
+  }
+  .balloon.show { opacity: 1; transform: translateY(0); }
+  .balloon .t { font-size: 11.5px; color: var(--text); margin-bottom: 4px; }
+  .balloon .b { font-size: 10.5px; color: var(--text-3); line-height: 1.6; }
+
+  /* Windows 通知 */
+  .notify-wrap { position: fixed; right: 16px; bottom: 58px; z-index: 140; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+  .toast {
+    width: 330px; background: rgba(28,28,38,.96); border: 1px solid var(--line);
+    border-left: 3px solid var(--cyan); padding: 12px 14px; clip-path: var(--clip-sm);
+    box-shadow: 0 18px 40px rgba(0,0,0,.55);
+    opacity: 0; transform: translateX(16px); transition: opacity 200ms, transform 200ms;
+    cursor: pointer;
+  }
+  .toast.show { opacity: 1; transform: translateX(0); }
+  .toast.fail { border-left-color: var(--red); }
+  .toast.done { border-left-color: var(--green); }
+  .toast .appname2 { font-size: 9px; letter-spacing: .16em; color: var(--text-3); text-transform: uppercase; }
+  .toast .t { font-size: 12px; color: var(--text); margin-top: 3px; }
+  .toast .b { font-size: 10.5px; color: var(--text-3); margin-top: 3px; line-height: 1.6; }
+  .toast .time { font-size: 9px; color: var(--text-3); margin-top: 6px; font-family: var(--mono); }
+
+  /* 退出弹窗 */
+  .modal { position: fixed; inset: 0; z-index: 180; background: var(--overlay); display: none; align-items: center; justify-content: center; }
+  .modal.show { display: flex; }
+  .dialog { width: 400px; background: var(--elevated); border: 1px solid var(--line-cyan); clip-path: var(--cyber-clip); padding: 20px; }
+  .dialog h3 { font-size: 14px; margin-bottom: 8px; }
+  .dialog p { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+  .dialog p b { color: var(--cyan); }
+  .dialog .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+  .btn { font: inherit; font-size: 11.5px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 6px 12px; clip-path: var(--clip-sm); }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.danger { color: var(--red); border-color: var(--line-red); }
+  .btn.ghost { color: var(--text-3); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="desktop">
+  <div class="brandmark">VIDEO KEEPER · DESKTOP SHELL</div>
+</div>
+
+<div class="demo">
+  <b>演示</b>
+  <button class="ctl" id="btn-close">点窗口 X</button>
+  <button class="ctl" id="btn-menu">托盘菜单</button>
+  <button class="ctl" id="btn-sync-done">同步完成通知</button>
+  <button class="ctl" id="btn-sync-fail">同步失败通知</button>
+  <button class="ctl" id="btn-crawl-done">抓取完成通知</button>
+  <button class="ctl" id="btn-crawl-fail">抓取失败通知</button>
+  <button class="ctl on" id="btn-perm">通知已开启</button>
+  <button class="ctl" id="btn-reset">复位</button>
+</div>
+
+<!-- 应用窗口 -->
+<div class="app" id="app">
+  <div class="titlebar">
+    <div class="dots"><i></i><i></i><i></i></div>
+    <div class="appname">VIDEO KEEPER · DESKTOP</div>
+    <div class="winbtns">
+      <button title="最小化">—</button>
+      <button title="最大化">▢</button>
+      <button class="close" id="win-close" title="关闭（收起到托盘）">✕</button>
+    </div>
+  </div>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">VIDEO <b>KEEPER</b></div>
+      <div class="nav active"><span class="ic">◈</span><span>概览</span></div>
+      <div class="nav"><span class="ic">▤</span><span>资源</span></div>
+      <div class="nav"><span class="ic">⌁</span><span>抓取</span><span class="badge">3</span></div>
+      <div class="nav"><span class="ic">⇄</span><span>同步</span><span class="run"></span></div>
+      <div class="nav"><span class="ic">⚙</span><span>设置</span></div>
+      <div class="side-foot"><b>DESKTOP-VK</b><br>监听 8848 · 手机 1 台在线</div>
+    </aside>
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h2 id="page-title">概览</h2>
+          <div class="meta">点窗口 X 只会收起，退出请右键托盘</div>
+        </div>
+      </div>
+      <div class="content">
+        <div class="cards">
+          <div class="card cyan"><div class="k">作品</div><div class="v">1,284</div></div>
+          <div class="card"><div class="k">文件</div><div class="v">3,902</div></div>
+          <div class="card"><div class="k">已用</div><div class="v">2.41 TB</div></div>
+          <div class="card yellow"><div class="k">待确认</div><div class="v">12</div></div>
+        </div>
+        <div class="panel">
+          <h3>最近活动</h3>
+          <div class="row"><span>抓取任务 · 示例电影站</span><span>68 / 120</span></div>
+          <div class="row"><span>同步 · Pixel 8</span><span>1 分钟前</span></div>
+          <div class="row"><span>字幕 · 沙丘 2</span><span>14:12</span></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<div class="app-exited" id="exited">
+  <b>Keeper 已退出</b>
+  <span>点右下角托盘图标不能恢复；重新启动应用才会回到这里。</span>
+</div>
+
+<!-- 任务栏 -->
+<div class="taskbar">
+  <div class="left">
+    <div class="tb-app">◈</div>
+    <span id="tb-state">Keeper 运行中</span>
+  </div>
+  <div class="right">
+    <span>14:38</span>
+    <span>2026-12-23</span>
+    <div class="tray" id="tray" title="右键打开托盘菜单">
+      <div class="glyph"></div>
+      <span class="att" id="tray-att"></span>
+    </div>
+  </div>
+</div>
+
+<!-- 托盘菜单 -->
+<div class="traymenu" id="traymenu">
+  <div class="mi" data-act="open">打开 Keeper</div>
+  <div class="sep"></div>
+  <div class="mi state">同步：监听中 · 8848</div>
+  <div class="mi state">抓取：1 个运行中 · 2 个排队</div>
+  <div class="sep"></div>
+  <div class="mi" data-act="pause">暂停全部抓取</div>
+  <div class="mi" data-act="settings">设置…</div>
+  <div class="sep"></div>
+  <div class="mi danger" data-act="exit">退出</div>
+</div>
+
+<!-- 托盘气泡 -->
+<div class="balloon" id="balloon">
+  <div class="t">Keeper 仍在后台运行</div>
+  <div class="b">窗口已收起到托盘。右键托盘图标 → 退出，才会真正结束进程。</div>
+</div>
+
+<!-- 通知 -->
+<div class="notify-wrap" id="notify-wrap"></div>
+
+<!-- 退出确认 -->
+<div class="modal" id="exit-modal">
+  <div class="dialog">
+    <h3>还有 1 个抓取任务未完成</h3>
+    <p>关闭 Keeper 会停止抓取；已完成的数据已保存，未完成任务下次启动可继续。</p>
+    <div class="btns">
+      <button class="btn ghost" id="ex-continue">继续抓取</button>
+      <button class="btn primary" id="ex-pause">暂停并退出</button>
+      <button class="btn danger" id="ex-force">强制退出</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  let appRunning = true;
+  let notifyOn = true;
+  let hideBalloonT = null;
+
+  /* 窗口关闭 = 收起 */
+  $('#win-close').addEventListener('click', () => {
+    $('#app').classList.add('hide');
+    $('#tb-state').textContent = 'Keeper 在托盘中运行';
+    const b = $('#balloon');
+    b.classList.add('show');
+    clearTimeout(hideBalloonT);
+    hideBalloonT = setTimeout(() => b.classList.remove('show'), 3200);
+  });
+
+  /* 托盘菜单 */
+  $('#tray').addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (!appRunning) return;
+    $('#traymenu').classList.add('show');
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#traymenu') && !e.target.closest('#tray')) $('#traymenu').classList.remove('show');
+  });
+  $$('#traymenu .mi[data-act]').forEach(mi => mi.addEventListener('click', () => {
+    const act = mi.dataset.act;
+    $('#traymenu').classList.remove('show');
+    if (act === 'open') {
+      $('#app').classList.remove('hide');
+      $('#tb-state').textContent = 'Keeper 运行中';
+    } else if (act === 'settings') {
+      $('#app').classList.remove('hide');
+      $('#page-title').textContent = '设置';
+      $('#tb-state').textContent = 'Keeper 运行中';
+    } else if (act === 'pause') {
+      mi.textContent = '已暂停全部抓取';
+      mi.classList.add('state');
+    } else if (act === 'exit') {
+      $('#exit-modal').classList.add('show');
+    }
+  }));
+
+  /* 退出 */
+  $('#ex-continue').addEventListener('click', () => $('#exit-modal').classList.remove('show'));
+  ['ex-pause', 'ex-force'].forEach(id => $('#' + id).addEventListener('click', () => {
+    $('#exit-modal').classList.remove('show');
+    appRunning = false;
+    $('#app').classList.add('hide');
+    $('#exited').classList.add('show');
+    $('#tb-state').textContent = 'Keeper 已退出';
+    $('#tray-att').classList.add('hide');
+    $('#notify-wrap').innerHTML = '';
+  }));
+
+  /* 通知 */
+  const KIND = {
+    syncDone: { source: 'sync', result: 'done', title: '同步完成', body: '新增 12 · 更新 3 · 冲突 0', route: '同步与设备' },
+    syncFail: { source: 'sync', result: 'failed', title: '同步失败', body: '校验失败：2 个文件 hash 不一致', route: '同步与设备' },
+    crawlDone: { source: 'crawl', result: 'done', title: '抓取完成 · 示例电影站', body: '产生 120 条结果，待确认', route: '抓取与待确认' },
+    crawlFail: { source: 'crawl', result: 'failed', title: '抓取失败 · 剧集补全', body: '选择器超时：.season-list 无匹配', route: '抓取与待确认' }
+  };
+  function notify(kind) {
+    if (!notifyOn) return;
+    const k = KIND[kind];
+    const el = document.createElement('div');
+    el.className = 'toast ' + (k.result === 'done' ? 'done' : 'fail');
+    el.innerHTML = '<div class="appname2">VIDEO KEEPER · ' + (k.source === 'sync' ? '同步' : '抓取') + '</div>'
+      + '<div class="t">' + k.title + '</div>'
+      + '<div class="b">' + k.body + '</div>'
+      + '<div class="time">现在</div>';
+    $('#notify-wrap').appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    el.addEventListener('click', () => {
+      $('#app').classList.remove('hide');
+      $('#page-title').textContent = k.route;
+      $('#tb-state').textContent = 'Keeper 运行中';
+      el.classList.remove('show');
+      setTimeout(() => el.remove(), 220);
+    });
+    setTimeout(() => {
+      el.classList.remove('show');
+      setTimeout(() => el.remove(), 220);
+    }, 5000);
+  }
+  $('#btn-sync-done').addEventListener('click', () => notify('syncDone'));
+  $('#btn-sync-fail').addEventListener('click', () => notify('syncFail'));
+  $('#btn-crawl-done').addEventListener('click', () => notify('crawlDone'));
+  $('#btn-crawl-fail').addEventListener('click', () => notify('crawlFail'));
+  $('#btn-perm').addEventListener('click', () => {
+    notifyOn = !notifyOn;
+    $('#btn-perm').classList.toggle('on', notifyOn);
+    $('#btn-perm').textContent = notifyOn ? '通知已开启' : '通知已关闭';
+  });
+  $('#btn-close').addEventListener('click', () => $('#win-close').click());
+  $('#btn-menu').addEventListener('click', () => $('#traymenu').classList.add('show'));
+
+  $('#btn-reset').addEventListener('click', () => {
+    appRunning = true; notifyOn = true;
+    $('#app').classList.remove('hide');
+    $('#exited').classList.remove('show');
+    $('#exit-modal').classList.remove('show');
+    $('#traymenu').classList.remove('show');
+    $('#balloon').classList.remove('show');
+    $('#tb-state').textContent = 'Keeper 运行中';
+    $('#page-title').textContent = '概览';
+    $('#btn-perm').classList.add('on');
+    $('#btn-perm').textContent = '通知已开启';
+    $('#tray-att').classList.remove('hide');
+    $('#notify-wrap').innerHTML = '';
+    $$('#traymenu .mi[data-act="pause"]').forEach(m => { m.textContent = '暂停全部抓取'; m.classList.remove('state'); });
+  });
+</script>
+</body>
+</html>

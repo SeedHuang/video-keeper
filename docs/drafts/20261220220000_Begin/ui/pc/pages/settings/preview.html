@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 设置（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --overlay: rgba(6,6,12,.72);
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #08080f; }
+  body { color: var(--text); font-family: var(--font); line-height: 1.5; padding: 28px 20px 60px; position: relative; }
+  body::after { content: ''; position: fixed; inset: 0; z-index: 80; pointer-events: none; background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.014) 3px 4px); }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+
+  .page { max-width: 1420px; margin: 0 auto; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 6px; }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.5); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin: 8px 0 18px; max-width: 920px; }
+  .sub b { color: var(--text); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 11.5px; color: var(--text-3); border: 1px solid var(--line); background: var(--container); padding: 10px 12px; margin-bottom: 16px; clip-path: var(--clip-sm); }
+  .controls span.sep { width: 1px; height: 18px; background: var(--line); }
+  .ctl { font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer; background: transparent; border: 1px solid var(--line); padding: 5px 10px; clip-path: var(--clip-sm); }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+  .ctl.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  .app { width: 1380px; max-width: 100%; height: 820px; background: var(--bg); border: 1px solid var(--line); clip-path: var(--cyber-clip); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .titlebar { height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #0b0b13; border-bottom: 1px solid var(--line); }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10.5px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .titlebar .right { margin-left: auto; display: flex; gap: 14px; font-size: 10px; color: var(--text-3); }
+
+  .shell { flex: 1; display: flex; min-height: 0; }
+  .sidebar { width: 208px; flex: 0 0 208px; background: #101018; border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .brand { font-size: 11px; letter-spacing: .2em; color: var(--text-3); padding: 4px 8px 12px; }
+  .brand b { color: var(--cyan); font-weight: 600; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 9px 10px; font-size: 12.5px; color: var(--text-2); position: relative; }
+  .nav .ic { width: 18px; text-align: center; color: var(--text-3); font-size: 13px; }
+  .nav:hover { background: rgba(255,255,255,.03); }
+  .nav.active { background: var(--cyan-soft); color: var(--text); }
+  .nav.active .ic { color: var(--cyan); }
+  .nav.active::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--cyan); }
+  .nav .badge { margin-left: auto; font-size: 10px; color: var(--yellow); border: 1px solid rgba(240,181,55,.4); padding: 0 5px; font-family: var(--mono); }
+  .side-foot { margin-top: auto; font-size: 10px; color: var(--text-3); padding: 8px; line-height: 1.7; }
+  .side-foot b { color: var(--text-2); font-weight: 500; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  .topbar { height: 62px; flex: 0 0 62px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--container); }
+  .topbar h2 { font-size: 16px; font-weight: 600; }
+  .topbar .meta { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); margin-top: 1px; }
+  .top-actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn { font: inherit; font-size: 12px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 7px 13px; clip-path: var(--clip-sm); display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.danger { color: var(--red); border-color: var(--line-red); }
+  .btn.ghost { color: var(--text-2); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; }
+
+  .scroll { flex: 1; overflow: auto; padding: 6px 20px 40px; }
+  .group { margin-top: 16px; border: 1px solid var(--line); background: var(--elevated); clip-path: var(--clip-sm); }
+  .group > h3 {
+    font-size: 11px; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; color: var(--text-2);
+    padding: 10px 16px; border-bottom: 1px solid var(--line); background: rgba(255,255,255,.02);
+  }
+  .row { display: flex; align-items: center; gap: 18px; padding: 11px 16px; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .row:last-child { border-bottom: 0; }
+  .row .txt { flex: 1; min-width: 0; }
+  .row .t { font-size: 12.5px; color: var(--text); }
+  .row .d { font-size: 10.5px; color: var(--text-3); margin-top: 2px; line-height: 1.6; }
+  .row .d b { color: var(--yellow); font-weight: 500; }
+  .row .side { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+
+  .switch { width: 34px; height: 18px; border: 1px solid var(--line); background: #0d0d15; position: relative; cursor: pointer; }
+  .switch i { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; background: var(--text-3); transition: left 120ms, background 120ms; }
+  .switch.on { border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .switch.on i { left: 18px; background: var(--cyan); }
+  .sel { font: inherit; font-size: 11.5px; color: var(--text); background: #0d0d15; border: 1px solid var(--line); padding: 4px 8px; clip-path: var(--clip-sm); }
+  .ro { font-family: var(--mono); font-size: 11px; color: var(--text-3); border: 1px dashed var(--line); padding: 3px 8px; }
+  .ro.red { color: var(--red); border-color: var(--line-red); }
+  .tag { font-size: 9.5px; padding: 1px 5px; border: 1px solid var(--line); color: var(--text-3); }
+  .tag.cyan { color: var(--cyan); border-color: var(--line-cyan); }
+  .tag.yellow { color: var(--yellow); border-color: rgba(240,181,55,.4); }
+  .secret { display: flex; align-items: center; gap: 8px; }
+  .secret .state { font-family: var(--mono); font-size: 11px; color: var(--green); }
+  .secret .state.off { color: var(--yellow); }
+
+  .toast { position: absolute; right: 20px; bottom: 20px; z-index: 60; background: rgba(26,26,38,.92); border-left: 2px solid var(--green); padding: 10px 16px; font-size: 12px; clip-path: var(--clip-sm); opacity: 0; transform: translateY(8px); transition: opacity 160ms, transform 160ms; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .modal { position: absolute; inset: 0; z-index: 70; background: var(--overlay); display: none; align-items: center; justify-content: center; }
+  .modal.show { display: flex; }
+  .dialog { width: 400px; background: var(--elevated); border: 1px solid var(--line-cyan); clip-path: var(--cyber-clip); padding: 20px; }
+  .dialog.danger { border-color: var(--line-red); }
+  .dialog h3 { font-size: 14px; margin-bottom: 8px; }
+  .dialog p { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+  .dialog p b { color: var(--red); }
+  .dialog input { width: 100%; margin-top: 12px; background: #0d0d15; border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 12px; padding: 7px 10px; outline: 0; }
+  .dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">UI / PC / 设置</div>
+  <h1>SETTINGS <em>/ RULES</em></h1>
+  <p class="sub">
+    逐项即时保存，没有全局「保存」按钮。同步策略是<b>下发基线</b>，手机可在本机覆盖；密钥只显示「已配置」，永不回显。
+  </p>
+
+  <div class="controls">
+    <span>状态</span>
+    <button class="ctl on" id="btn-secret">密钥已配置</button>
+    <button class="ctl" id="btn-change-root">更改目录确认</button>
+    <button class="ctl" id="btn-account">删除账号</button>
+    <button class="ctl" id="btn-reset">复位</button>
+  </div>
+
+  <div class="app">
+    <div class="titlebar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="appname">VIDEO KEEPER · DESKTOP</div>
+      <div class="right"><span>SETTINGS</span><span>v0.1.0</span></div>
+    </div>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">VIDEO <b>KEEPER</b></div>
+        <div class="nav"><span class="ic">◈</span><span>概览</span></div>
+        <div class="nav"><span class="ic">▤</span><span>资源</span></div>
+        <div class="nav"><span class="ic">⌁</span><span>抓取</span><span class="badge">12</span></div>
+        <div class="nav"><span class="ic">⇄</span><span>同步</span></div>
+        <div class="nav active"><span class="ic">⚙</span><span>设置</span></div>
+        <div class="side-foot"><b>DESKTOP-VK</b><br>配置版本 42 · 已登录</div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div>
+            <h2>设置</h2>
+            <div class="meta">配置版本 42 · 逐项保存</div>
+          </div>
+          <div class="top-actions">
+            <button class="btn ghost">导出诊断</button>
+          </div>
+        </div>
+
+        <div class="scroll">
+          <!-- 资源目录 -->
+          <div class="group">
+            <h3>资源目录</h3>
+            <div class="row">
+              <div class="txt">
+                <div class="t">资源目录</div>
+                <div class="d">所有媒体、字幕与分片都在这里；不上传、不经过服务器。</div>
+              </div>
+              <div class="side">
+                <span class="ro">D:\Media\video-keeper</span>
+                <button class="btn sm ghost">打开</button>
+                <button class="btn sm" id="change-root">更改目录</button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">目录状态</div>
+                <div class="d">可写 · 磁盘 4 TB · 可用 1.59 TB</div>
+              </div>
+              <div class="side"><span class="ro">正常</span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">白名单</div>
+                <div class="d">固定项：改了会让手机收不到，或收到脏目录。</div>
+              </div>
+              <div class="side"><span class="ro">media/ · ipinfo/ · config</span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">重建索引</div>
+                <div class="d">重新探测全部文件并生成分片；期间列表可能短暂为空。</div>
+              </div>
+              <div class="side"><button class="btn sm ghost" data-confirm="rebuild">重建索引</button></div>
+            </div>
+          </div>
+
+          <!-- 网络与端口 -->
+          <div class="group">
+            <h3>网络与端口</h3>
+            <div class="row">
+              <div class="txt">
+                <div class="t">监听</div>
+                <div class="d">关闭后手机无法连接；已有文件与绑定不受影响。</div>
+              </div>
+              <div class="side"><span class="switch on" data-toggle="监听"><i></i></span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">实际端口</div>
+                <div class="d">由系统分配，<b>重启会变</b>；不提供固定端口。</div>
+              </div>
+              <div class="side"><span class="ro">8848</span><button class="btn sm ghost" data-copy>复制地址</button></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">Windows 防火墙</div>
+                <div class="d">未放行时局域网设备无法连接，表现为一直超时。</div>
+              </div>
+              <div class="side"><span class="ro red">未放行</span><button class="btn sm ghost">打开设置</button></div>
+            </div>
+          </div>
+
+          <!-- 同步策略 -->
+          <div class="group">
+            <h3>同步策略 · 下发基线</h3>
+            <div class="row">
+              <div class="txt">
+                <div class="t">同步方向</div>
+                <div class="d">仅下行适合「电脑是唯一内容源」。</div>
+              </div>
+              <div class="side"><span class="tag cyan">手机可覆盖</span>
+                <select class="sel"><option>双向</option><option>仅下行</option></select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">自动同步</div>
+                <div class="d">手机按自己的间隔执行；这里只是基线。</div>
+              </div>
+              <div class="side"><span class="tag cyan">手机可覆盖</span><span class="switch on" data-toggle="自动同步"><i></i></span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">同步间隔</div>
+                <div class="d">到点由手机发起，PC 只回应。</div>
+              </div>
+              <div class="side"><span class="tag cyan">手机可覆盖</span>
+                <select class="sel"><option>15 分钟</option><option selected>30 分钟</option><option>60 分钟</option><option>180 分钟</option></select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">仅充电时同步</div>
+                <div class="d">省电优先；手动同步不受此限制。</div>
+              </div>
+              <div class="side"><span class="tag cyan">手机可覆盖</span><span class="switch" data-toggle="仅充电同步"><i></i></span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">冲突策略</div>
+                <div class="d">分片分叉时保留两份，等用户在手机上选。</div>
+              </div>
+              <div class="side"><span class="tag cyan">手机可覆盖</span>
+                <select class="sel"><option selected>保留两份</option><option>自动取新</option></select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">分块大小 / hash 算法</div>
+                <div class="d">固定项：改动会让已有断点与基线失效。</div>
+              </div>
+              <div class="side"><span class="ro">1 MiB · BLAKE3</span></div>
+            </div>
+          </div>
+
+          <!-- 抓取与字幕 -->
+          <div class="group">
+            <h3>抓取与字幕</h3>
+            <div class="row">
+              <div class="txt">
+                <div class="t">字幕源 token</div>
+                <div class="d">加密保存在本机，不进配置文件、不下发手机、不写日志。</div>
+              </div>
+              <div class="side">
+                <span class="secret"><span class="state" id="secret-state">已配置 ••••</span></span>
+                <button class="btn sm ghost" id="secret-edit">替换</button>
+                <button class="btn sm ghost" id="secret-clear">清除</button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">配额上限</div>
+                <div class="d">搜索、详情、下载共用同一额度；按账号面板实际值，不可改。</div>
+              </div>
+              <div class="side"><span class="ro">5 次/分钟</span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">抓取服务</div>
+                <div class="d">独立 sidecar；关闭主程序时按三选一处理未完成任务。</div>
+              </div>
+              <div class="side"><span class="ro">运行中 · v0.1.0</span><button class="btn sm ghost">重启</button></div>
+            </div>
+          </div>
+
+          <!-- 通知 -->
+          <div class="group">
+            <h3>通知</h3>
+            <div class="row">
+              <div class="txt">
+                <div class="t">同步结果通知</div>
+                <div class="d">完成与失败共用；只在手机上报结束后发一次。</div>
+              </div>
+              <div class="side"><span class="switch on" data-toggle="同步结果通知"><i></i></span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">抓取结果通知</div>
+                <div class="d">完成与失败共用；同状态 5 秒内合并为一条。</div>
+              </div>
+              <div class="side"><span class="switch on" data-toggle="抓取结果通知"><i></i></span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">系统通知权限</div>
+                <div class="d">被系统关闭时应用无法绕过，只在这里显示状态。</div>
+              </div>
+              <div class="side"><span class="ro red">未开启</span><button class="btn sm ghost">打开系统设置</button></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">专注助手</div>
+                <div class="d">被拦截时通知会静默，不重试、不报错。</div>
+              </div>
+              <div class="side"><span class="ro">未启用</span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">测试通知</div>
+                <div class="d">发一条固定文案；5 秒内没出现就去系统设置检查。</div>
+              </div>
+              <div class="side"><button class="btn sm ghost" id="test-notify">发送测试</button></div>
+            </div>
+          </div>
+
+          <!-- 账号与安全 -->
+          <div class="group">
+            <h3>账号与安全</h3>
+            <div class="row">
+              <div class="txt">
+                <div class="t">当前账号</div>
+                <div class="d">账号是账号权威：注册、密码、二维码与绑定都在这台电脑。</div>
+              </div>
+              <div class="side"><span class="ro">admin · ACC-7F3A</span></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">登录失败阈值</div>
+                <div class="d">连续失败达到次数后锁定；只影响之后的尝试。</div>
+              </div>
+              <div class="side"><select class="sel"><option>3 次</option><option selected>5 次</option><option>10 次</option></select></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">锁定时长</div>
+                <div class="d">锁定期内拒绝密码与扫码登录。</div>
+              </div>
+              <div class="side"><select class="sel"><option>1 分钟</option><option selected>5 分钟</option><option>15 分钟</option></select></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">修改密码</div>
+                <div class="d">需要当前密码；成功后吊销其它会话。</div>
+              </div>
+              <div class="side"><button class="btn sm ghost" data-confirm="password">修改密码</button></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">退出所有设备</div>
+                <div class="d">手机会转成需要重新登录；绑定关系保留。</div>
+              </div>
+              <div class="side"><button class="btn sm danger" data-confirm="logoutAll">退出所有设备</button></div>
+            </div>
+            <div class="row">
+              <div class="txt">
+                <div class="t">删除账号</div>
+                <div class="d">删除账号与绑定；<b>手机本地文件不动</b>，不提供找回。</div>
+              </div>
+              <div class="side"><button class="btn sm danger" id="delete-account">删除账号</button></div>
+            </div>
+          </div>
+
+          <!-- 关于 -->
+          <div class="group">
+            <h3>关于</h3>
+            <div class="row">
+              <div class="txt"><div class="t">桌面端版本</div><div class="d">构建时间 2026-12-20 18:04</div></div>
+              <div class="side"><span class="ro">0.1.0</span></div>
+            </div>
+            <div class="row">
+              <div class="txt"><div class="t">抓取 sidecar</div><div class="d">与桌面端分开打包与升级。</div></div>
+              <div class="side"><span class="ro">0.1.0</span></div>
+            </div>
+            <div class="row">
+              <div class="txt"><div class="t">本地库 schema</div><div class="d">升级前自动备份，失败回滚。</div></div>
+              <div class="side"><span class="ro">v7</span></div>
+            </div>
+            <div class="row">
+              <div class="txt"><div class="t">导出诊断</div><div class="d">日志 + 脱敏配置 + 版本；<b>剔除密钥文件</b>。</div></div>
+              <div class="side"><button class="btn sm ghost" data-confirm="diag">导出</button></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 弹窗 -->
+        <div class="modal" id="modal">
+          <div class="dialog" id="dialog">
+            <h3 id="dlg-title">确认</h3>
+            <p id="dlg-body">…</p>
+            <input id="dlg-input" class="hidden" placeholder="输入当前密码或用户名">
+            <div class="btns">
+              <button class="btn sm ghost" id="dlg-cancel">取消</button>
+              <button class="btn sm primary" id="dlg-ok">确认</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast">已保存</div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  function toast(text) {
+    const t = $('#toast');
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  /* 开关即时保存 */
+  $$('[data-toggle]').forEach(sw => sw.addEventListener('click', () => {
+    sw.classList.toggle('on');
+    toast((sw.classList.contains('on') ? '已开启 · ' : '已关闭 · ') + sw.dataset.toggle);
+  }));
+
+  /* 下拉即时保存 */
+  $$('select.sel').forEach(s => s.addEventListener('change', () => toast('已保存 · 配置版本 +1')));
+
+  /* 弹窗 */
+  let pending = null;
+  function openDialog(kind) {
+    pending = kind;
+    const dlg = $('#dialog');
+    const title = $('#dlg-title'), body = $('#dlg-body'), input = $('#dlg-input'), ok = $('#dlg-ok');
+    dlg.classList.toggle('danger', ['root', 'account', 'logoutAll'].includes(kind));
+    ok.className = 'btn sm ' + (['root', 'account', 'logoutAll'].includes(kind) ? 'danger' : 'primary');
+    input.classList.add('hidden');
+    if (kind === 'root') {
+      title.textContent = '更改资源目录？';
+      body.innerHTML = '会先停止同步与抓取，<b>不迁移旧目录内容，也不删除旧目录</b>。手机下次同步会按新目录重新比对。';
+      ok.textContent = '选择新目录';
+    } else if (kind === 'account') {
+      title.textContent = '删除账号？';
+      body.innerHTML = '账号与绑定会被删除，<b>手机本地文件与记录保留</b>。没有邮箱或短信找回。';
+      ok.textContent = '删除账号';
+      input.classList.remove('hidden');
+      input.placeholder = '输入用户名以确认';
+    } else if (kind === 'logoutAll') {
+      title.textContent = '退出所有设备？';
+      body.innerHTML = '手机会转成需要重新登录；<b>绑定关系保留</b>，不会删除任何文件。';
+      ok.textContent = '全部退出';
+    } else if (kind === 'rebuild') {
+      title.textContent = '重建索引？';
+      body.innerHTML = '会重新探测全部文件并生成分片，期间列表可能短暂为空。<b>不会删除文件</b>。';
+      ok.textContent = '开始重建';
+    } else if (kind === 'password') {
+      title.textContent = '修改密码';
+      body.innerHTML = '需要验证当前密码；成功后<b>其它会话全部失效</b>。';
+      input.classList.remove('hidden');
+      input.placeholder = '当前密码';
+      ok.textContent = '下一步';
+    } else if (kind === 'diag') {
+      title.textContent = '导出诊断包？';
+      body.innerHTML = '包含日志、脱敏配置与版本信息，<b>不含密钥文件</b>。导出前会显示体积与保存路径。';
+      ok.textContent = '选择位置';
+    }
+    $('#modal').classList.add('show');
+  }
+  $$('[data-confirm]').forEach(b => b.addEventListener('click', () => openDialog(b.dataset.confirm)));
+  $('#change-root').addEventListener('click', () => openDialog('root'));
+  $('#btn-change-root').addEventListener('click', () => openDialog('root'));
+  $('#delete-account').addEventListener('click', () => openDialog('account'));
+  $('#btn-account').addEventListener('click', () => openDialog('account'));
+
+  $('#dlg-cancel').addEventListener('click', () => $('#modal').classList.remove('show'));
+  $('#dlg-ok').addEventListener('click', () => {
+    $('#modal').classList.remove('show');
+    toast(pending === 'account' ? '账号已删除，手机本地文件保留' : pending === 'root' ? '已切换目录，正在重新扫描' : '已保存');
+  });
+
+  /* 密钥 */
+  $('#btn-secret').addEventListener('click', () => {
+    const on = !$('#btn-secret').classList.contains('on');
+    $('#btn-secret').classList.toggle('on', on);
+    const st = $('#secret-state');
+    st.textContent = on ? '已配置 ••••' : '未配置';
+    st.classList.toggle('off', !on);
+    toast(on ? '已配置字幕源 token' : '已清除 token，字幕功能已禁用');
+  });
+  $('#secret-edit').addEventListener('click', () => {
+    const st = $('#secret-state');
+    st.textContent = '已配置 ••••';
+    st.classList.remove('off');
+    $('#btn-secret').classList.add('on');
+    toast('已保存 token（不回显）');
+  });
+  $('#secret-clear').addEventListener('click', () => {
+    const st = $('#secret-state');
+    st.textContent = '未配置';
+    st.classList.add('off');
+    $('#btn-secret').classList.remove('on');
+    toast('已清除 token，已有字幕文件保留');
+  });
+
+  /* 复制地址 */
+  $$('[data-copy]').forEach(b => b.addEventListener('click', () => toast('已复制 192.168.1.23:8848')));
+  $('#test-notify').addEventListener('click', () => {
+    if (window.Notification && Notification.permission === 'granted') {
+      new Notification('VIDEO KEEPER', { body: '这是一条测试通知' });
+    }
+    toast('已发送测试通知；没出现请检查系统设置');
+  });
+
+  /* 复位 */
+  $('#btn-reset').addEventListener('click', () => {
+    $('#modal').classList.remove('show');
+    $('#btn-secret').classList.add('on');
+    const st = $('#secret-state');
+    st.textContent = '已配置 ••••';
+    st.classList.remove('off');
+    $$('.switch').forEach(sw => sw.classList.add('on'));
+    toast('已复位演示状态');
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') $('#modal').classList.remove('show');
+  });
+</script>
+</body>
+</html>

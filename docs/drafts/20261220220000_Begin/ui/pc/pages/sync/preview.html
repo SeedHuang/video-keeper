@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 同步与设备（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --overlay: rgba(6,6,12,.72);
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #08080f; }
+  body { color: var(--text); font-family: var(--font); line-height: 1.5; padding: 28px 20px 60px; position: relative; }
+  body::after {
+    content: ''; position: fixed; inset: 0; z-index: 80; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.014) 3px 4px);
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+
+  .page { max-width: 1420px; margin: 0 auto; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 6px; }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.5); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin: 8px 0 18px; max-width: 920px; }
+  .sub b { color: var(--text); }
+
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 11.5px; color: var(--text-3);
+    border: 1px solid var(--line); background: var(--container); padding: 10px 12px; margin-bottom: 16px; clip-path: var(--clip-sm);
+  }
+  .controls span.sep { width: 1px; height: 18px; background: var(--line); }
+  .ctl { font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer; background: transparent; border: 1px solid var(--line); padding: 5px 10px; clip-path: var(--clip-sm); }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+  .ctl.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  .app { width: 1380px; max-width: 100%; height: 820px; background: var(--bg); border: 1px solid var(--line); clip-path: var(--cyber-clip); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .titlebar { height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #0b0b13; border-bottom: 1px solid var(--line); }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10.5px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .titlebar .right { margin-left: auto; display: flex; gap: 14px; font-size: 10px; color: var(--text-3); }
+
+  .shell { flex: 1; display: flex; min-height: 0; }
+  .sidebar { width: 208px; flex: 0 0 208px; background: #101018; border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .brand { font-size: 11px; letter-spacing: .2em; color: var(--text-3); padding: 4px 8px 12px; }
+  .brand b { color: var(--cyan); font-weight: 600; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 9px 10px; font-size: 12.5px; color: var(--text-2); position: relative; }
+  .nav .ic { width: 18px; text-align: center; color: var(--text-3); font-size: 13px; }
+  .nav:hover { background: rgba(255,255,255,.03); }
+  .nav.active { background: var(--cyan-soft); color: var(--text); }
+  .nav.active .ic { color: var(--cyan); }
+  .nav.active::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--cyan); }
+  .nav .badge { margin-left: auto; font-size: 10px; color: var(--yellow); border: 1px solid rgba(240,181,55,.4); padding: 0 5px; font-family: var(--mono); }
+  .side-foot { margin-top: auto; font-size: 10px; color: var(--text-3); padding: 8px; line-height: 1.7; }
+  .side-foot b { color: var(--text-2); font-weight: 500; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  #body { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+
+  .topbar { height: 62px; flex: 0 0 62px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--container); }
+  .topbar h2 { font-size: 16px; font-weight: 600; }
+  .topbar .meta { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); margin-top: 1px; }
+  .top-actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn { font: inherit; font-size: 12px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 7px 13px; clip-path: var(--clip-sm); display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.danger { color: var(--red); border-color: var(--line-red); }
+  .btn.ghost { color: var(--text-2); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; }
+  .btn[disabled] { opacity: .4; cursor: not-allowed; }
+
+  .notice { display: none; align-items: center; gap: 10px; padding: 9px 20px; font-size: 12px; background: rgba(240,181,55,.08); border-bottom: 1px solid rgba(240,181,55,.35); color: var(--text-2); }
+  .notice.show { display: flex; }
+  .notice b { color: var(--yellow); }
+  .notice .btn { margin-left: auto; }
+  .notice.red { background: rgba(247,80,73,.08); border-bottom-color: var(--line-red); }
+  .notice.red b { color: var(--red); }
+
+  .statusrow { display: flex; gap: 10px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); }
+  .stat { flex: 1; background: var(--elevated); border: 1px solid var(--line); padding: 10px 14px; clip-path: var(--clip-sm); }
+  .stat .label { font-size: 10.5px; letter-spacing: .1em; color: var(--text-3); text-transform: uppercase; }
+  .stat .value { font-size: 18px; font-weight: 600; font-family: var(--mono); margin-top: 2px; display: flex; align-items: center; gap: 8px; }
+  .stat .hint { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .stat.cyan .value { color: var(--cyan); text-shadow: 0 0 14px rgba(94,246,255,.25); }
+  .stat.off .value { color: var(--text-3); }
+  .dot { display: inline-block; width: 6px; height: 6px; background: var(--text-3); }
+  .dot.on { background: var(--green); box-shadow: 0 0 8px rgba(29,237,131,.7); }
+  .dot.off { background: var(--red); }
+
+  .columns { display: flex; gap: 14px; padding: 14px 20px; align-items: flex-start; }
+  .col-left { flex: 1; min-width: 0; }
+  .col-right { width: 360px; flex: 0 0 360px; }
+  .panel { background: var(--elevated); border: 1px solid var(--line); clip-path: var(--clip-sm); }
+  .panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .panel-head h3 { font-size: 12.5px; font-weight: 600; }
+  .panel-head .count { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .panel-head .right { margin-left: auto; display: flex; gap: 8px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th { text-align: left; font-size: 10px; letter-spacing: .1em; color: var(--text-3); text-transform: uppercase; font-weight: 500; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,.05); color: var(--text-2); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: rgba(255,255,255,.025); }
+  .name { color: var(--text); font-weight: 500; }
+  .meta { color: var(--text-3); font-size: 11px; font-family: var(--mono); margin-top: 1px; }
+  .badge { display: inline-block; font-size: 9.5px; letter-spacing: .06em; padding: 1px 5px; border: 1px solid var(--line); color: var(--text-3); }
+  .badge.green { color: var(--green); border-color: rgba(29,237,131,.4); }
+  .badge.yellow { color: var(--yellow); border-color: rgba(240,181,55,.4); }
+  .badge.red { color: var(--red); border-color: var(--line-red); }
+  .badge.cyan { color: var(--cyan); border-color: var(--line-cyan); }
+  .ops { display: flex; gap: 6px; justify-content: flex-end; }
+  .linkbtn { font: inherit; font-size: 11px; color: var(--text-3); background: transparent; border: 0; cursor: pointer; padding: 2px 4px; }
+  .linkbtn:hover { color: var(--cyan); }
+  .linkbtn.danger:hover { color: var(--red); }
+
+  /* 配对卡 */
+  .seg { display: flex; border-bottom: 1px solid var(--line); }
+  .seg button { flex: 1; font: inherit; font-size: 11.5px; color: var(--text-3); background: transparent; border: 0; padding: 9px 4px; cursor: pointer; border-bottom: 2px solid transparent; }
+  .seg button.on { color: var(--text); border-bottom-color: var(--cyan); }
+  .pair-body { padding: 16px; text-align: center; }
+  .qr { width: 168px; height: 168px; margin: 0 auto; background: #fff; padding: 8px; display: grid; grid-template-columns: repeat(21, 1fr); grid-template-rows: repeat(21, 1fr); gap: 1px; }
+  .qr i { display: block; background: transparent; }
+  .qr i.b { background: #0b0b12; }
+  .checkcode { margin-top: 14px; font-size: 12px; color: var(--text-2); }
+  .checkcode b { font-family: var(--mono); font-size: 18px; color: var(--cyan); letter-spacing: .2em; margin-left: 8px; }
+  .countdown { margin-top: 6px; font-size: 11px; color: var(--text-3); font-family: var(--mono); }
+  .pair-body .hintline { margin-top: 10px; font-size: 10.5px; color: var(--text-3); line-height: 1.7; }
+  .pair-body .acts { margin-top: 14px; display: flex; gap: 8px; justify-content: center; }
+  .paircode { display: none; padding: 22px 16px; text-align: center; }
+  .paircode.show { display: block; }
+  .paircode .num { font-family: var(--mono); font-size: 34px; letter-spacing: .28em; color: var(--cyan); text-shadow: 0 0 20px rgba(94,246,255,.35); }
+  .paircode p { margin-top: 10px; font-size: 10.5px; color: var(--text-3); line-height: 1.7; }
+
+  /* 拒收 */
+  .rejected { margin: 0 20px 20px; }
+  .rejected table { font-size: 12px; }
+  .rejected .path { font-family: var(--mono); font-size: 11px; color: var(--text-2); word-break: break-all; }
+
+  /* 失败摘要 */
+  .fails { margin: 0 20px 16px; font-size: 11.5px; color: var(--text-3); display: flex; gap: 14px; flex-wrap: wrap; }
+  .fails b { color: var(--yellow); font-weight: 500; }
+
+  /* 覆盖层 */
+  .toast { position: absolute; right: 20px; bottom: 20px; z-index: 60; background: rgba(26,26,38,.92); border-left: 2px solid var(--green); padding: 10px 16px; font-size: 12px; clip-path: var(--clip-sm); opacity: 0; transform: translateY(8px); transition: opacity 160ms, transform 160ms; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .modal { position: absolute; inset: 0; z-index: 70; background: var(--overlay); display: none; align-items: center; justify-content: center; }
+  .modal.show { display: flex; }
+  .dialog { width: 390px; background: var(--elevated); border: 1px solid var(--line-red); clip-path: var(--cyber-clip); padding: 20px; }
+  .dialog h3 { font-size: 14px; margin-bottom: 8px; }
+  .dialog p { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+  .dialog p b { color: var(--red); }
+  .dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+  /* 未登录 */
+  .gate { position: absolute; inset: 0; z-index: 30; background: var(--bg); display: none; align-items: center; justify-content: center; }
+  .gate.show { display: flex; }
+  .gate-card { text-align: center; max-width: 430px; }
+  .gate-card .big { font-size: 30px; color: var(--cyan); margin-bottom: 10px; }
+  .gate-card h3 { font-size: 15px; margin-bottom: 8px; }
+  .gate-card p { font-size: 12px; color: var(--text-3); line-height: 1.8; }
+  .gate-card .acts { margin-top: 16px; display: flex; gap: 8px; justify-content: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">UI / PC / 同步与设备</div>
+  <h1>SYNC <em>&amp; DEVICES</em></h1>
+  <p class="sub">
+    PC 只回答「我在听、手机能连上、谁被绑定、我拒收了什么」。<b>任务进度在手机侧</b>，这里不镜像、也不提供「开始同步」。
+  </p>
+
+  <div class="controls">
+    <span>状态</span>
+    <button class="ctl" id="btn-gate">未登录</button>
+    <button class="ctl" id="btn-firewall">防火墙未放行</button>
+    <button class="ctl" id="btn-listening">关闭监听</button>
+    <button class="ctl" id="btn-paircode">切换配对码</button>
+    <button class="ctl" id="btn-unbind">解绑确认</button>
+    <button class="ctl" id="btn-reset">复位</button>
+  </div>
+
+  <div class="app">
+    <div class="titlebar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="appname">VIDEO KEEPER · DESKTOP</div>
+      <div class="right"><span>LISTEN : 8848</span><span>v0.1.0</span></div>
+    </div>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">VIDEO <b>KEEPER</b></div>
+        <div class="nav"><span class="ic">◈</span><span>概览</span></div>
+        <div class="nav"><span class="ic">▤</span><span>资源</span></div>
+        <div class="nav"><span class="ic">⌁</span><span>抓取</span><span class="badge">12</span></div>
+        <div class="nav active"><span class="ic">⇄</span><span>同步</span></div>
+        <div class="nav"><span class="ic">⚙</span><span>设置</span></div>
+        <div class="side-foot"><b>DESKTOP-VK</b><br>已绑定 2 台 · 在线 1 台</div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div>
+            <h2>同步与设备</h2>
+            <div class="meta">DESKTOP-VK · 8848 · 会话 28 天后到期</div>
+          </div>
+          <div class="top-actions">
+            <button class="btn ghost" id="btn-copy">复制地址</button>
+            <button class="btn">重启监听</button>
+          </div>
+        </div>
+
+        <div class="notice" id="firewall">
+          <b>Windows 防火墙未放行。</b>局域网里的手机无法连接这台电脑，同步会一直失败。
+          <button class="btn sm">打开防火墙设置</button>
+        </div>
+
+        <div id="body">
+          <div class="statusrow">
+            <div class="stat cyan" id="stat-listen">
+              <div class="label">监听</div>
+              <div class="value"><span class="dot on"></span><span id="port-text">127.0.0.1:8848</span></div>
+              <div class="hint">端口由系统分配，重启会变</div>
+            </div>
+            <div class="stat">
+              <div class="label">手机</div>
+              <div class="value">1 / 2 在线</div>
+              <div class="hint">同账号同时只允许一台在线</div>
+            </div>
+            <div class="stat">
+              <div class="label">本机标识</div>
+              <div class="value" style="font-size:14px">VK-7F3A</div>
+              <div class="hint">DESKTOP-VK · Windows 11</div>
+            </div>
+            <div class="stat">
+              <div class="label">最近请求</div>
+              <div class="value" style="font-size:14px">14:32:08</div>
+              <div class="hint">offer 已接受 · 12 秒前</div>
+            </div>
+          </div>
+
+          <div class="columns">
+            <div class="col-left">
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>已绑定手机</h3>
+                  <span class="count">2</span>
+                  <div class="right"><button class="btn sm ghost">刷新</button></div>
+                </div>
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:34%">设备</th>
+                      <th style="width:16%">状态</th>
+                      <th style="width:18%">最后在线</th>
+                      <th style="width:16%">绑定时间</th>
+                      <th style="width:16%"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><div class="name">Pixel 8</div><div class="meta">Android 15 · SM-7F3A</div></td>
+                      <td><span class="badge green">在线</span></td>
+                      <td>刚刚</td>
+                      <td>11-02</td>
+                      <td><div class="ops"><button class="linkbtn">暂停</button><button class="linkbtn danger" data-unbind>解绑</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><div class="name">Xiaomi 14</div><div class="meta">Android 14 · VK-2C91</div></td>
+                      <td><span class="badge yellow">已暂停</span></td>
+                      <td>3 天前</td>
+                      <td>09-18</td>
+                      <td><div class="ops"><button class="linkbtn">继续</button><button class="linkbtn danger" data-unbind>解绑</button></div></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="col-right">
+              <div class="panel">
+                <div class="seg">
+                  <button class="on" data-pair="add">添加手机</button>
+                  <button data-pair="login">扫码登录</button>
+                  <button data-pair="code">配对码</button>
+                </div>
+
+                <div class="pair-body" id="pair-qr">
+                  <div class="qr" id="qr"></div>
+                  <div class="checkcode">核对码<b id="checkcode">47</b></div>
+                  <div class="countdown" id="countdown">01:58 后过期 · 仅一次</div>
+                  <div class="hintline">二维码只证明这台电脑允许尝试，不含密码与 token。<br>手机确认页的核对码需与这里一致。</div>
+                  <div class="acts">
+                    <button class="btn sm ghost">重新生成</button>
+                  </div>
+                </div>
+
+                <div class="paircode" id="pair-code">
+                  <div class="num">629 481</div>
+                  <p>手机在「添加电脑」里手动输入这 6 位数字。<br>5 分钟内有效，连续输错 5 次作废。</p>
+                  <div class="acts">
+                    <button class="btn sm ghost">重新生成</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel rejected">
+            <div class="panel-head">
+              <h3>拒收记录</h3>
+              <span class="count">2</span>
+              <div class="right"><button class="btn sm ghost">查看全部</button></div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:52%">路径</th>
+                  <th style="width:12%">大小</th>
+                  <th style="width:16%">来源手机</th>
+                  <th style="width:12%">拒收时间</th>
+                  <th style="width:8%"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><div class="path">video/extras/bloopers.mkv</div></td>
+                  <td>184 MB</td>
+                  <td>Pixel 8</td>
+                  <td>12-21 18:40</td>
+                  <td><div class="ops"><button class="linkbtn" data-restore>解除</button></div></td>
+                </tr>
+                <tr>
+                  <td><div class="path">subtitles/Interstellar.zh.ass</div></td>
+                  <td>1.2 MB</td>
+                  <td>Xiaomi 14</td>
+                  <td>12-19 09:12</td>
+                  <td><div class="ops"><button class="linkbtn" data-restore>解除</button></div></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="fails">
+            <span>最近失败：</span>
+            <span><b>1</b> 次「手机端版本过旧」· 12-22 20:11</span>
+            <span><b>0</b> 次校验失败</span>
+          </div>
+        </div>
+
+        <!-- 未登录 -->
+        <div class="gate" id="gate">
+          <div class="gate-card">
+            <div class="big">◈</div>
+            <h3>先登录，才能配对手机</h3>
+            <p>账号是账号权威：注册、密码、二维码与绑定都在这里发生。<br>未登录时不会监听局域网，也不会显示设备清单。</p>
+            <div class="acts">
+              <button class="btn primary">登录</button>
+              <button class="btn ghost">注册管理员</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 解绑确认 -->
+        <div class="modal" id="modal">
+          <div class="dialog">
+            <h3>解绑这台手机？</h3>
+            <p>解绑后双端生效：这台手机不再同步，但<b>本地文件与播放记录都会保留</b>。重新配对需要再扫一次二维码。</p>
+            <div class="btns">
+              <button class="btn sm ghost" id="modal-cancel">取消</button>
+              <button class="btn sm danger" id="modal-ok">解绑</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast">已复制局域网地址 192.168.1.23:8848</div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  /* 生成一张确定性的二维码样式图（仅演示，不是真码） */
+  (function buildQR() {
+    const qr = $('#qr');
+    const N = 21;
+    let seed = 47;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const cell = document.createElement('i');
+        let on = rnd() > 0.52;
+        // 三个定位角
+        const corner = (cx, cy) => x >= cx && x < cx + 7 && y >= cy && y < cy + 7;
+        if (corner(0, 0) || corner(N - 7, 0) || corner(0, N - 7)) {
+          const inOuter = corner(0, 0) ? (x < 1 || x > 5 || y < 1 || y > 5)
+            : corner(N - 7, 0) ? (x < N - 6 || x > N - 2 || y < 1 || y > 5)
+            : (x < 1 || x > 5 || y < N - 6 || y > N - 2);
+          const inner = corner(0, 0)
+            ? (x >= 2 && x <= 4 && y >= 2 && y <= 4)
+            : corner(N - 7, 0)
+              ? (x >= N - 5 && x <= N - 3 && y >= 2 && y <= 4)
+              : (x >= 2 && x <= 4 && y >= N - 5 && y <= N - 3);
+          on = inOuter || inner;
+        }
+        if (on) cell.className = 'b';
+        qr.appendChild(cell);
+      }
+    }
+  })();
+
+  /* 配对方式切换 */
+  $$('[data-pair]').forEach(b => b.addEventListener('click', () => {
+    const kind = b.dataset.pair;
+    $$('[data-pair]').forEach(x => x.classList.toggle('on', x === b));
+    $('#pair-qr').style.display = kind === 'code' ? 'none' : 'block';
+    $('#pair-code').classList.toggle('show', kind === 'code');
+    if (kind === 'login') {
+      $('#checkcode').textContent = '81';
+      $('#countdown').textContent = '01:58 后过期 · 授权 PC 登录';
+    } else if (kind === 'add') {
+      $('#checkcode').textContent = '47';
+      $('#countdown').textContent = '01:58 后过期 · 仅一次';
+    }
+  }));
+
+  /* 未登录 / 防火墙 / 监听关闭 */
+  $('#btn-gate').addEventListener('click', () => $('#gate').classList.toggle('show'));
+  $('#btn-firewall').addEventListener('click', () => $('#firewall').classList.toggle('show'));
+  $('#btn-listening').addEventListener('click', () => {
+    const off = !$('#stat-listen').classList.contains('off');
+    $('#stat-listen').classList.toggle('off', off);
+    $('#stat-listen').querySelector('.label').textContent = off ? '监听（已关闭）' : '监听';
+    $('#stat-listen').querySelector('.dot').className = 'dot ' + (off ? 'off' : 'on');
+    $('#port-text').textContent = off ? '未监听' : '127.0.0.1:8848';
+    $('#body').style.opacity = off ? '.45' : '1';
+    $('#body').style.pointerEvents = off ? 'none' : 'auto';
+  });
+  $('#btn-paircode').addEventListener('click', () => $('[data-pair="code"]').click());
+
+  /* 解绑确认 */
+  $$('[data-unbind]').forEach(b => b.addEventListener('click', () => $('#modal').classList.add('show')));
+  $('#modal-cancel').addEventListener('click', () => $('#modal').classList.remove('show'));
+  $('#modal-ok').addEventListener('click', () => {
+    $('#modal').classList.remove('show');
+    showToast('已解绑，手机本地文件保留');
+  });
+
+  /* 复制 / 解除拒收 */
+  function showToast(text) {
+    const t = $('#toast');
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(showToast.t);
+    showToast.t = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+  $('#btn-copy').addEventListener('click', () => showToast('已复制局域网地址 192.168.1.23:8848'));
+  $$('[data-restore]').forEach(b => b.addEventListener('click', () => {
+    b.closest('tr').style.opacity = '.35';
+    b.textContent = '已解除';
+    b.disabled = true;
+    showToast('已解除，手机下次同步会重新上传');
+  }));
+
+  /* 复位 */
+  $('#btn-reset').addEventListener('click', () => {
+    $('#gate').classList.remove('show');
+    $('#firewall').classList.remove('show');
+    $('#modal').classList.remove('show');
+    $('#body').style.opacity = '1';
+    $('#body').style.pointerEvents = 'auto';
+    $('#stat-listen').classList.remove('off');
+    $('#stat-listen').querySelector('.label').textContent = '监听';
+    $('#stat-listen').querySelector('.dot').className = 'dot on';
+    $('#port-text').textContent = '127.0.0.1:8848';
+    $('[data-pair="add"]').click();
+    $$('[data-restore]').forEach(b => { b.disabled = false; b.textContent = '解除'; b.closest('tr').style.opacity = '1'; });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('#modal').classList.contains('show')) $('#modal').classList.remove('show');
+  });
+</script>
+</body>
+</html>

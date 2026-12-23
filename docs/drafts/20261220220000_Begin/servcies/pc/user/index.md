@@ -130,7 +130,110 @@ flowchart TD
 - 密码失败 5 次锁 1 分钟、10 次锁 5 分钟；锁定期拒绝扫码登录。
 - 配对码、`nonce` 落短期表，用后即删；防重放校验时间戳 30 秒窗口。
 
-## 九、异常
+## 九、表结构（SQLite）
+
+库文件：`%USERPROFILE%\.video-keeper\user.db`。只存哈希、公钥与会话摘要，不含可复用凭据；因此文件本身不加密，边界见 [security.md](../../../security.md)。
+
+```sql
+-- 账号：全系统唯一 admin
+CREATE TABLE auth_account (
+  id            TEXT PRIMARY KEY,              -- accountId
+  username      TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,                 -- scrypt / PBKDF2 编码串（算法 + 盐 + 迭代）
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+
+-- 会话：PC 与手机分开记，token 只存哈希
+CREATE TABLE auth_session (
+  id           TEXT PRIMARY KEY,
+  account_id   TEXT NOT NULL,
+  device_id    TEXT,                           -- 手机会话必填；PC 本机会话为 NULL
+  kind         TEXT NOT NULL,                  -- pc | phone
+  token_hash   TEXT NOT NULL,                  -- SHA-256，不存原文
+  created_at   INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL,               -- 30 天滑动
+  revoked_at   INTEGER                         -- 非空即失效
+);
+CREATE INDEX idx_session_account ON auth_session(account_id, kind, revoked_at);
+
+-- 绑定：一台手机可以绑多台电脑，本表按手机 deviceId 一行
+CREATE TABLE bound_device (
+  device_id    TEXT PRIMARY KEY,
+  account_id   TEXT NOT NULL,
+  name         TEXT NOT NULL,                  -- 手机名，配对时写入
+  public_key   TEXT NOT NULL,                  -- 设备公钥，请求签名校验用
+  suspended    INTEGER NOT NULL DEFAULT 0,     -- 1 = 暂停同步，绑定保留
+  created_at   INTEGER NOT NULL,
+  last_seen_at INTEGER
+);
+CREATE INDEX idx_bound_account ON bound_device(account_id, last_seen_at DESC);
+
+-- 一次性许可：添加手机 / 扫码登录 / 配对码
+CREATE TABLE auth_grant (
+  nonce        TEXT PRIMARY KEY,
+  account_id   TEXT NOT NULL,
+  kind         TEXT NOT NULL,                  -- addPhone | pcLogin | pairCode
+  device_id    TEXT,
+  check_code   TEXT,                           -- 2 位核对码；pairCode 为空
+  pair_code    TEXT,                           -- 6 位配对码；其余为空
+  expires_at   INTEGER NOT NULL,
+  used_at      INTEGER,
+  created_at   INTEGER NOT NULL
+);
+
+-- 失败计数：按账号或来源分别计
+CREATE TABLE auth_attempt (
+  scope          TEXT NOT NULL,               -- account | network
+  key            TEXT NOT NULL,               -- accountId 或 ip:port
+  failures       INTEGER NOT NULL DEFAULT 0,
+  locked_until   INTEGER,
+  last_failed_at INTEGER,
+  PRIMARY KEY (scope, key)
+);
+
+-- 元信息：schema 版本、上次清理时间
+CREATE TABLE auth_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+```
+
+### 9.1 表关系
+
+```mermaid
+erDiagram
+    auth_account ||--o{ auth_session : "account_id"
+    auth_account ||--o{ bound_device : "account_id"
+    auth_account ||--o{ auth_grant : "account_id"
+    auth_attempt {
+        TEXT scope PK
+        TEXT key PK
+        INTEGER failures
+    }
+    auth_meta {
+        TEXT key PK
+        TEXT value
+    }
+```
+
+- **会话只存哈希**：`token_hash` 泄露不能直接冒充；校验时对 incoming token 做同样哈希后比对。
+- **绑定与登录分开**：`bound_device` 只决定「哪些电脑能同步」；登出或暂停不删绑定。
+- **许可一次性**：`used_at` 非空即作废；过期或已用都拒绝，不刷新。
+- **失败计数不随会话清除**：改密或登录成功后会重置对应 `scope + key` 的 `failures`，但不删表。
+- **删号**：删 `auth_account` 后级联清 `auth_session` / `bound_device` / `auth_grant`；`resource` 文件不动。
+
+### 9.2 清理
+
+| 数据 | 保留 |
+|---|---|
+| 已过期或被吊销的会话 | 30 天，便于排查「为什么被登出」 |
+| 已用 / 过期的许可 | 24 小时 |
+| 失败计数 | 30 天无失败后清零 |
+| 元信息 | 永久 |
+
+## 十、异常
 
 | 场景 | 处理 |
 |---|---|
@@ -142,7 +245,7 @@ flowchart TD
 | 同账号第二台手机登录 | 吊销前一台手机会话，返回新会话；旧手机收到 `E_SESSION_REPLACED`，只断同步不删数据 |
 | 密码泄露 | 改密即吊销全部会话；可在设备列表下线手机 |
 
-## 十、与其它文档
+## 十一、与其它文档
 
 | 文档 | 关系 |
 |---|---|

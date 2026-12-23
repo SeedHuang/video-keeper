@@ -64,7 +64,7 @@
 - 类型中的关联对象是**内嵌**的，因为它是读视图——读的时候用最新数据拼接，冗余只是渲染成本。
 - 读视图只出不进：不拿它回写实体，否则内嵌副本会分叉。
 - 落到关系型存储时，独占数据内嵌、共享实体存 id；分界是「独占还是共享」，不是「表还是 JSON」。
-- **手机上运行时落 SQLite（Room）**：JSON 只作 PC → 手机的传输与校验载体，查询不读 JSON；`ipinfo/data` 按类型分片，导入器只重导变化的分片（详见 [syncCenter/index.md](android/pages/syncCenter/index.md)）。
+- **手机上运行时落 SQLite（Room）**：JSON 只作 PC → 手机的传输与校验载体，查询不读 JSON；`ipinfo/data` 按类型分片，导入器只重导变化的分片（详见 [syncCenter/index.md](ui/android/pages/syncCenter/index.md)）。
 - 子类独有字段（目前只有 `Episode.season` / `num`）先按 `contentType` 用类型守卫收窄再读，禁止 `as unknown as` 直接绕过类型检查。
 
 ```typescript
@@ -260,15 +260,15 @@ classDiagram
 ### 视频播放（Android App）
 支持主流视频格式与编码，杜比音效与 HDR，4K / 1080p / 720p 60 帧，双击与手势控制，声轨切换，在线与本地字幕。
 
-[查看详情](android/video.md)
+[查看详情](ui/android/video.md)
 
 ### 音乐播放（Android App）
 支持 wav / mp3 / flac 等无损格式，播放特效与封面切换，在线与本地歌词，杜比增强，拖拽调整进度与查看歌词。
 
-[查看详情](android/music.md)
+[查看详情](ui/android/music.md)
 
 ### 数据传输
-Windows 与 Android 经 Wi-Fi 单向或双向同步，默认增量；仅允许 `video/`、`audio/`、`subtitles/` 三个目录。
+Windows 与 Android 经 Wi-Fi 单向或双向同步，默认增量；白名单为 `media/{video,audio,subtitles}`、`ipinfo/{images,data}`、`config`，其余路径一律不传。
 
 [查看详情](data-transfer.md)
 
@@ -283,7 +283,7 @@ resource 目录选择、双端全量/增量同步、端口与防火墙策略；�
 [查看详情](data-source.md)
 
 ### 安全
-Android 与 PC 各自独立的账号与门锁策略：密码哈希、生物识别、后台重验证档位、存储保护与威胁边界。
+PC 是账号权威，手机只登录与扫码授权；密码哈希、生物识别门锁、会话、绑定、二维码与传输威胁边界各有一份说明。
 
 [查看详情](security.md)
 
@@ -294,11 +294,28 @@ Android 与 PC 各自独立的账号与门锁策略：密码哈希、生物识�
 |---|---|
 | [IP 层](types/ip.md) | 内容类型枚举、维度与标签、IP 基类（PlayableIPBase / VideoIP / SoundIP）、原著与人物、出演关系，以及电影、剧集、季、集、短视频、专辑、歌曲、有声书；剧集与专辑节点也持有导演 / 演播、出演关系与原著 |
 | [文件层](types/file.md) | 文件格式枚举、播放属性、文件基类，以及视频、音轨、音乐/有声书、字幕四类物料 |
-| [用户与设置层](types/user.md) | 门锁延迟枚举、用户、验证状态，以及 Android 端与 PC 端设置 |
-| [Android 类型入口](types/android/index.md) | Android 专属类型的目录与约定 |
+| [用户与设置层](types/user.md) | 门锁延迟枚举、用户、验证状态，以及 Android 端与 PC 端设置（含通知开关） |
+| [跨端视图基元](types/ui.md) | 分页、动作、分组、空错态、设置项、存储行、设备行、失败项、Toast 与 Dialog：两端唯一一份 |
+| [Android 类型入口](types/android/index.md) | Android 专属类型的目录与约定，通用基元引用 `types/ui.md` |
 | [卡片层（Android）](types/android/components/card.md) | 卡片栅格与媒体类型、卡片基类与进度层插槽、视频/音频卡与六种变体、紧凑行，以及同步卡 |
-| [通用视图层（Android）](types/android/ui.md) | 分页、范围、排序、动作、分组、播放记录、设置项、同步中心条目、存储行等跨页面读取模型 |
+| [通用视图层（Android）](types/android/ui.md) | Android 专属：播放分类、播放记录与回卷、同步待确认、搜索建议 |
 | [页面契约（Android）](types/android/pages.md) | 首页、媒体首页、聚合与播放详情、记录页、搜索、结果页、登录、配置、同步中心的组合契约 |
-| [PC 类型入口](types/pc/index.md) | PC 专属类型的落点与待建清单；当前只共享根目录实体 |
+| [PC 类型入口](types/pc/index.md) | 资源库、抓取与字幕、同步状态、配对、通知、壳层状态 |
+| [页面契约（PC）](types/pc/pages.md) | 概览、资源管理、抓取与待确认、配方库、同步与设备、设置、首次运行与登录 |
+| [组件契约（PC）](types/pc/components/navigation.md) | 侧栏、标题条、表格、面板、抽屉、反馈与进度 |
 
 > 三层不能独立编译：文件层的 `VideoIP` / `SoundIP` 引用 IP 层类型，生成 Schema 或代码前需先合并。
+
+## 服务与页面
+
+| 入口 | 内容 |
+|---|---|
+| [Android 服务总览](servcies/android/index.md) | 用户 / 配置 / 媒体库 / 播放记录 / 同步五个服务 |
+| [PC 服务总览](servcies/pc/index.md) | 用户 / 配置 / 资源库 / 同步 / 抓取五个服务 |
+| [Android 页面总览](ui/android/index.md) | 手机页面骨架与页面清单 |
+| [PC 页面总览](ui/pc/index.md) | 侧栏、页面清单、跨页规则；[预览索引](ui/pc/index.html) 可直接点开 |
+| [壳层与托盘](ui/pc/shell/index.md) | 关闭即收起、托盘退出、同步与抓取的系统通知 |
+| [安装与分发](distribution.md) | 安装版 / 绿色版、AppUserModelID、sidecar 打包、升级与卸载 |
+| [数据与迁移](storage-migration.md) | 本地库归属、备份、schema 升级与分片版本 |
+| [日志与诊断](logging.md) | 日志位置、脱敏清单、诊断包 |
+| [错误码](errors.md) | 全项目错误码、HTTP 状态、文案与重试约定 |

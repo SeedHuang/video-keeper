@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 抓取与待确认（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --overlay: rgba(6, 6, 12, 0.72);
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1); --yellow-soft: rgba(240,181,55,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #08080f; }
+  body { color: var(--text); font-family: var(--font); line-height: 1.5; padding: 28px 20px 60px; position: relative; }
+  body::after {
+    content: ''; position: fixed; inset: 0; z-index: 80; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.014) 3px 4px);
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--red); }
+
+  .page { max-width: 1420px; margin: 0 auto; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 6px; }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.5); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin: 8px 0 18px; max-width: 920px; }
+  .sub b { color: var(--text); }
+
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    font-size: 11.5px; color: var(--text-3);
+    border: 1px solid var(--line); background: var(--container);
+    padding: 10px 12px; margin-bottom: 16px; clip-path: var(--clip-sm);
+  }
+  .controls span.sep { width: 1px; height: 18px; background: var(--line); }
+  .ctl {
+    font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer;
+    background: transparent; border: 1px solid var(--line); padding: 5px 10px; clip-path: var(--clip-sm);
+  }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+  .ctl.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  .app {
+    width: 1380px; max-width: 100%; height: 820px; background: var(--bg);
+    border: 1px solid var(--line); clip-path: var(--cyber-clip);
+    box-shadow: 0 30px 80px rgba(0,0,0,.7);
+    display: flex; flex-direction: column; overflow: hidden; position: relative;
+  }
+  .titlebar {
+    height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; background: #0b0b13; border-bottom: 1px solid var(--line);
+  }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10.5px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .titlebar .right { margin-left: auto; display: flex; gap: 14px; font-size: 10px; color: var(--text-3); letter-spacing: .08em; }
+
+  .shell { flex: 1; display: flex; min-height: 0; }
+  .sidebar { width: 208px; flex: 0 0 208px; background: #101018; border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .brand { font-size: 11px; letter-spacing: .2em; color: var(--text-3); padding: 4px 8px 12px; }
+  .brand b { color: var(--cyan); font-weight: 600; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 9px 10px; font-size: 12.5px; color: var(--text-2); cursor: default; position: relative; }
+  .nav .ic { width: 18px; text-align: center; color: var(--text-3); font-size: 13px; }
+  .nav:hover { background: rgba(255,255,255,.03); }
+  .nav.active { background: var(--cyan-soft); color: var(--text); }
+  .nav.active .ic { color: var(--cyan); }
+  .nav.active::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--cyan); }
+  .nav .badge { margin-left: auto; font-size: 10px; color: var(--yellow); border: 1px solid rgba(240,181,55,.4); padding: 0 5px; font-family: var(--mono); }
+  .nav .run { margin-left: auto; width: 6px; height: 6px; background: var(--cyan); animation: breathe 1.8s infinite; }
+  @keyframes breathe { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+  .side-foot { margin-top: auto; font-size: 10px; color: var(--text-3); padding: 8px; line-height: 1.7; }
+  .side-foot b { color: var(--text-2); font-weight: 500; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  #panels { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #panels > section { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .topbar { height: 62px; flex: 0 0 62px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--container); }
+  .topbar h2 { font-size: 16px; font-weight: 600; }
+  .topbar .meta { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); margin-top: 1px; }
+  .top-actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn {
+    font: inherit; font-size: 12px; cursor: pointer; color: var(--text);
+    background: transparent; border: 1px solid var(--line); padding: 7px 13px; clip-path: var(--clip-sm);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.danger { color: var(--red); border-color: var(--line-red); }
+  .btn.ghost { color: var(--text-2); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; }
+  .btn[disabled] { opacity: .4; cursor: not-allowed; }
+
+  .notice {
+    display: none; align-items: center; gap: 10px; padding: 9px 20px; font-size: 12px;
+    background: rgba(247,80,73,.08); border-bottom: 1px solid var(--line-red); color: var(--text-2);
+  }
+  .notice.show { display: flex; }
+  .notice b { color: var(--red); }
+  .notice .btn { margin-left: auto; }
+
+  .tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--line); background: var(--container); }
+  .tab {
+    font: inherit; font-size: 12.5px; color: var(--text-3); background: transparent; border: 0;
+    padding: 8px 14px 10px; cursor: pointer; border-bottom: 2px solid transparent; position: relative;
+  }
+  .tab b { font-family: var(--mono); font-weight: 500; margin-left: 5px; color: var(--text-3); font-size: 11px; }
+  .tab.on { color: var(--text); border-bottom-color: var(--cyan); }
+  .tab.on b { color: var(--cyan); }
+
+  .quota {
+    display: none; align-items: center; gap: 12px; padding: 9px 20px;
+    border-bottom: 1px solid var(--line); background: rgba(26,26,38,.6); font-size: 11.5px; color: var(--text-2);
+  }
+  .quota.show { display: flex; }
+  .quota .pill { font-family: var(--mono); color: var(--cyan); border: 1px solid var(--line-cyan); padding: 1px 6px; }
+  .quota.warn .pill { color: var(--yellow); border-color: rgba(240,181,55,.45); }
+  .quota .reset { color: var(--text-3); font-family: var(--mono); }
+  .quota .grow { margin-left: auto; }
+
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+  .chips { display: flex; gap: 6px; }
+  .chip { font: inherit; font-size: 11.5px; color: var(--text-2); background: transparent; border: 1px solid var(--line); padding: 5px 10px; cursor: pointer; clip-path: var(--clip-sm); }
+  .chip b { font-family: var(--mono); font-weight: 500; color: var(--text-3); margin-left: 4px; }
+  .chip.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .chip.on b { color: var(--cyan); }
+  .toolbar .right { margin-left: auto; display: flex; gap: 8px; }
+
+  .tablewrap { flex: 1; overflow: auto; padding: 0 20px 70px; position: relative; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th {
+    position: sticky; top: 0; z-index: 2; text-align: left; font-size: 10.5px;
+    letter-spacing: .1em; color: var(--text-3); text-transform: uppercase; font-weight: 500;
+    padding: 10px; background: var(--bg); border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  thead th.num, tbody td.num { text-align: right; font-family: var(--mono); }
+  tbody td { padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,.05); color: var(--text-2); vertical-align: middle; }
+  tbody tr:hover { background: rgba(255,255,255,.025); }
+  tbody tr.sel { background: rgba(94,246,255,.06); }
+  .name { color: var(--text); font-weight: 500; }
+  .meta { color: var(--text-3); font-size: 11px; font-family: var(--mono); margin-top: 1px; word-break: break-all; }
+  .badge { display: inline-block; font-size: 9.5px; letter-spacing: .06em; padding: 1px 5px; border: 1px solid var(--line); color: var(--text-3); margin-right: 4px; }
+  .badge.cyan { color: var(--cyan); border-color: var(--line-cyan); }
+  .badge.green { color: var(--green); border-color: rgba(29,237,131,.4); }
+  .badge.yellow { color: var(--yellow); border-color: rgba(240,181,55,.4); }
+  .badge.red { color: var(--red); border-color: var(--line-red); }
+  .dot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: 1px; background: var(--text-3); }
+  .dot.run { background: var(--cyan); animation: breathe 1.4s infinite; }
+  .dot.pause { background: var(--yellow); }
+  .dot.fail { background: var(--red); }
+  .dot.done { background: var(--green); }
+  .bar { width: 120px; height: 3px; background: rgba(255,255,255,.08); margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: var(--cyan); }
+  .bar.y i { background: var(--yellow); }
+  .ops { display: flex; gap: 6px; justify-content: flex-end; }
+  .icon-btn { width: 26px; height: 24px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--line); color: var(--text-3); cursor: pointer; font-size: 11px; }
+  .icon-btn:hover { color: var(--cyan); border-color: var(--line-cyan); }
+  .icon-btn.danger:hover { color: var(--red); border-color: var(--line-red); }
+  .check { width: 13px; height: 13px; accent-color: #5EF6FF; vertical-align: -2px; }
+
+  .selbar {
+    position: absolute; left: 20px; right: 20px; bottom: 14px; z-index: 5;
+    display: none; align-items: center; gap: 12px; background: #12121c;
+    border: 1px solid var(--line-cyan); padding: 9px 14px; clip-path: var(--clip-sm);
+    box-shadow: 0 12px 30px rgba(0,0,0,.5); font-size: 12px;
+  }
+  .selbar.show { display: flex; }
+  .selbar b { color: var(--cyan); font-family: var(--mono); }
+  .selbar .grow { margin-left: auto; display: flex; gap: 8px; }
+
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 440px; z-index: 20;
+    background: #12121b; border-left: 1px solid var(--line-cyan);
+    display: none; flex-direction: column; box-shadow: -24px 0 48px rgba(0,0,0,.55);
+  }
+  .drawer.show { display: flex; }
+  .drawer-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; gap: 10px; }
+  .drawer-head h3 { font-size: 14px; font-weight: 600; }
+  .drawer-head .s { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+  .drawer-body { flex: 1; overflow: auto; padding: 14px 16px; }
+  .dsec { margin-bottom: 16px; }
+  .dsec h4 { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); font-weight: 500; margin-bottom: 8px; }
+  .kv { display: grid; grid-template-columns: 88px 1fr; gap: 6px 10px; font-size: 11.5px; }
+  .kv dt { color: var(--text-3); }
+  .kv dd { color: var(--text-2); font-family: var(--mono); word-break: break-all; }
+  .diff { border: 1px solid var(--line); padding: 8px 10px; font-size: 11.5px; }
+  .diff div { display: flex; gap: 8px; padding: 2px 0; }
+  .diff span:first-child { width: 64px; color: var(--text-3); }
+  .diff .old { color: var(--text-3); text-decoration: line-through; }
+  .diff .new { color: var(--cyan); }
+  .drawer-foot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 10.5px; letter-spacing: .06em; color: var(--text-3); text-transform: uppercase; margin-bottom: 5px; }
+  .inp { display: flex; align-items: center; gap: 8px; background: #0d0d15; border: 1px solid var(--line); padding: 7px 10px; clip-path: var(--clip-sm); }
+  .inp input, .inp select { flex: 1; width: 100%; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 12px; }
+  .inp input::placeholder { color: var(--text-3); }
+  .inp select option { background: #16161f; }
+  .fhint { font-size: 10.5px; color: var(--text-3); margin-top: 5px; line-height: 1.6; }
+  .fhint b { color: var(--yellow); font-weight: 500; }
+  .vbox { display: none; border: 1px solid var(--line); background: #0f0f18; padding: 10px 12px; font-size: 11.5px; color: var(--text-2); line-height: 1.7; }
+  .vbox.show { display: block; }
+  .vbox.ok { border-color: rgba(29,237,131,.4); }
+  .vbox.bad { border-color: var(--line-red); }
+  .vbox .vt { font-weight: 600; margin-bottom: 4px; }
+  .vbox.ok .vt { color: var(--green); }
+  .vbox.bad .vt { color: var(--red); }
+  .vbox ul { margin: 4px 0 0 16px; color: var(--text-3); }
+  .drawer.disabled .drawer-foot .btn.primary { opacity: .4; cursor: not-allowed; }
+
+  .toast {
+    position: absolute; right: 20px; bottom: 20px; z-index: 60; background: rgba(26,26,38,.92);
+    border-left: 2px solid var(--green); padding: 10px 16px; font-size: 12px; color: var(--text);
+    clip-path: var(--clip-sm); opacity: 0; transform: translateY(8px);
+    transition: opacity 160ms, transform 160ms; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .modal { position: absolute; inset: 0; z-index: 70; background: var(--overlay); display: none; align-items: center; justify-content: center; }
+  .modal.show { display: flex; }
+  .dialog { width: 400px; background: var(--elevated); border: 1px solid var(--line-cyan); clip-path: var(--cyber-clip); padding: 20px; }
+  .dialog.warn { border-color: var(--line-red); }
+  .dialog h3 { font-size: 14px; margin-bottom: 8px; }
+  .dialog p { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+  .dialog p b { color: var(--cyan); }
+  .dialog.warn p b { color: var(--red); }
+  .dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+  .gate { display: none; flex: 1; align-items: center; justify-content: center; }
+  .gate.show { display: flex; }
+  .gate-card { text-align: center; max-width: 440px; }
+  .gate-card .big { font-size: 30px; color: var(--yellow); margin-bottom: 10px; }
+  .gate-card h3 { font-size: 15px; margin-bottom: 8px; }
+  .gate-card p { font-size: 12px; color: var(--text-3); line-height: 1.8; }
+  .gate-card .acts { margin-top: 16px; display: flex; gap: 8px; justify-content: center; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">UI / PC / 抓取与待确认</div>
+  <h1>CRAWL <em>&amp; REVIEW</em></h1>
+  <p class="sub">
+    三个 Tab：任务、待确认结果、字幕。<b>确认只标记状态</b>，合并与分片重建由资源库异步完成；字幕受配额硬约束。
+  </p>
+
+  <div class="controls">
+    <span>Tab</span>
+    <button class="ctl on" data-tab="jobs">任务</button>
+    <button class="ctl" data-tab="results">待确认</button>
+    <button class="ctl" data-tab="subs">字幕</button>
+    <span class="sep"></span>
+    <span>状态</span>
+    <button class="ctl" id="btn-notice">sidecar 未启动</button>
+    <button class="ctl" id="btn-quota">配额耗尽</button>
+    <button class="ctl" id="btn-gate">token 未配置</button>
+    <button class="ctl" id="btn-drawer">打开结果抽屉</button>
+    <button class="ctl" id="btn-reset">复位</button>
+  </div>
+
+  <div class="app">
+    <div class="titlebar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="appname">VIDEO KEEPER · DESKTOP</div>
+      <div class="right"><span>CRAWLER : 127.0.0.1</span><span>v0.1.0</span></div>
+    </div>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">VIDEO <b>KEEPER</b></div>
+        <div class="nav"><span class="ic">◈</span><span>概览</span></div>
+        <div class="nav"><span class="ic">▤</span><span>资源</span></div>
+        <div class="nav active"><span class="ic">⌁</span><span>抓取</span><span class="badge">12</span></div>
+        <div class="nav"><span class="ic">⇄</span><span>同步</span><span class="run"></span></div>
+        <div class="nav"><span class="ic">⚙</span><span>设置</span></div>
+        <div class="side-foot">
+          <b>assrt 已连接</b><br>
+          配额 5 次/分钟 · 手机 1 台在线
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div>
+            <h2>抓取与待确认</h2>
+            <div class="meta">sidecar 运行中 · 队列 3 · 待确认 12</div>
+          </div>
+          <div class="top-actions">
+            <button class="btn ghost">刷新</button>
+            <button class="btn primary" id="btn-new">＋ 新建抓取</button>
+          </div>
+        </div>
+
+        <div class="notice" id="notice">
+          <b>抓取服务未启动。</b>列表为只读，无法新建或重试任务。
+          <button class="btn sm">启动抓取服务</button>
+        </div>
+
+        <div class="tabs">
+          <button class="tab on" data-tab="jobs">任务<b>3</b></button>
+          <button class="tab" data-tab="results">待确认<b>12</b></button>
+          <button class="tab" data-tab="subs">字幕<b>24</b></button>
+          <button class="tab" onclick="location.href='../recipes/preview.html'">配方库<b>3</b></button>
+        </div>
+
+        <div class="quota" id="quota">
+          <span>字幕配额</span>
+          <span class="pill" id="quota-pill">剩余 4 / 5 次/分钟</span>
+          <span class="reset" id="quota-reset">00:42 后重置</span>
+          <span class="grow" style="color:var(--text-3)">assrt · token 已配置</span>
+        </div>
+
+        <div id="panels">
+          <!-- 任务 -->
+          <section id="tab-jobs">
+            <div class="toolbar">
+              <div class="chips">
+                <button class="chip on">全部<b>3</b></button>
+                <button class="chip">运行中<b>1</b></button>
+                <button class="chip">失败<b>1</b></button>
+                <button class="chip">已完成<b>1</b></button>
+              </div>
+              <div class="right"><button class="btn sm ghost">全部暂停</button></div>
+            </div>
+            <div class="tablewrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:34%">任务</th>
+                    <th style="width:18%">进度</th>
+                    <th style="width:13%">状态</th>
+                    <th style="width:14%">创建时间</th>
+                    <th style="width:21%"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <div class="name">示例电影站 · 2026 新片</div>
+                      <div class="meta">https://example.com/movies?page=1</div>
+                    </td>
+                    <td>
+                      <div>68 / 120</div>
+                      <div class="bar"><i style="width:57%"></i></div>
+                    </td>
+                    <td><span class="dot run"></span>运行中</td>
+                    <td>12-23 14:02</td>
+                    <td><div class="ops"><button class="icon-btn" title="暂停">❚❚</button><button class="icon-btn" title="详情">⋯</button></div></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="name">纪录片索引</div>
+                      <div class="meta">https://example.org/docs?cursor=4f2a</div>
+                    </td>
+                    <td>
+                      <div>40 / 40</div>
+                      <div class="bar y"><i style="width:100%"></i></div>
+                    </td>
+                    <td><span class="dot pause"></span>已暂停（退出时保存）</td>
+                    <td>12-23 09:18</td>
+                    <td><div class="ops"><button class="icon-btn" title="继续">▶</button><button class="icon-btn" title="取消">✕</button></div></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="name">剧集补全 · 第三季</div>
+                      <div class="meta">https://example.net/tv/s03</div>
+                    </td>
+                    <td>
+                      <div>12 / 24</div>
+                      <div class="bar"><i style="width:50%"></i></div>
+                    </td>
+                    <td><span class="dot fail"></span>失败 · 选择器超时</td>
+                    <td>12-22 21:40</td>
+                    <td><div class="ops"><button class="icon-btn" title="重试">↻</button><button class="icon-btn" title="详情">⋯</button></div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 待确认 -->
+          <section id="tab-results" class="hidden">
+            <div class="toolbar">
+              <div class="chips">
+                <button class="chip on">待确认<b>9</b></button>
+                <button class="chip">已匹配<b>3</b></button>
+                <button class="chip">已确认<b>0</b></button>
+                <button class="chip">已忽略<b>1</b></button>
+              </div>
+              <div class="right"><button class="btn sm primary">批量确认</button></div>
+            </div>
+            <div class="tablewrap" id="results-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:34px"><input class="check" type="checkbox" id="all-res"></th>
+                    <th style="width:26%">候选标题</th>
+                    <th style="width:20%">匹配作品</th>
+                    <th style="width:12%">置信度</th>
+                    <th style="width:12%">状态</th>
+                    <th style="width:14%">来源</th>
+                    <th style="width:12%"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr data-name="沙丘 2">
+                    <td><input class="check row" type="checkbox"></td>
+                    <td><div class="name">沙丘 2</div><div class="meta">Dune: Part Two · 2024</div></td>
+                    <td>沙丘 2<span class="meta" style="display:block">movies/Dune.Part.Two.2024</span></td>
+                    <td><span class="badge green">96%</span></td>
+                    <td><span class="badge cyan">待确认</span></td>
+                    <td>示例电影站<span class="meta" style="display:block">12-23 14:10</span></td>
+                    <td><div class="ops"><button class="icon-btn" title="确认">✓</button><button class="icon-btn" title="忽略">✕</button></div></td>
+                  </tr>
+                  <tr data-name="幕府将军">
+                    <td><input class="check row" type="checkbox"></td>
+                    <td><div class="name">幕府将军 · 第一季</div><div class="meta">Shōgun S01 · 2024</div></td>
+                    <td>幕府将军 S01<span class="meta" style="display:block">tv/Shogun.S01</span></td>
+                    <td><span class="badge green">88%</span></td>
+                    <td><span class="badge cyan">待确认</span></td>
+                    <td>剧集库<span class="meta" style="display:block">12-23 13:22</span></td>
+                    <td><div class="ops"><button class="icon-btn" title="确认">✓</button><button class="icon-btn" title="忽略">✕</button></div></td>
+                  </tr>
+                  <tr data-name="花絮合集">
+                    <td><input class="check row" type="checkbox"></td>
+                    <td><div class="name">花絮合集</div><div class="meta">Bloopers · 2023</div></td>
+                    <td>—<span class="meta" style="display:block">未匹配</span></td>
+                    <td><span class="badge yellow">52%</span></td>
+                    <td><span class="badge">待确认</span></td>
+                    <td>示例电影站<span class="meta" style="display:block">12-22 20:01</span></td>
+                    <td><div class="ops"><button class="icon-btn" title="指定作品">⇢</button><button class="icon-btn" title="忽略">✕</button></div></td>
+                  </tr>
+                  <tr data-name="爱死机">
+                    <td><input class="check row" type="checkbox"></td>
+                    <td><div class="name">爱，死亡和机器人 · 第三季</div><div class="meta">Love, Death &amp; Robots S03</div></td>
+                    <td>爱死机 S03<span class="meta" style="display:block">tv/Love.Death.Robots.S03</span></td>
+                    <td><span class="badge red">31%</span></td>
+                    <td><span class="badge">待确认</span></td>
+                    <td>剧集库<span class="meta" style="display:block">12-22 18:44</span></td>
+                    <td><div class="ops"><button class="icon-btn" title="确认">✓</button><button class="icon-btn" title="忽略">✕</button></div></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="selbar" id="selbar">
+                <span>已选 <b id="selcount">0</b> 项</span>
+                <div class="grow">
+                  <button class="btn sm ghost">忽略</button>
+                  <button class="btn sm primary" id="btn-batch">批量确认</button>
+                  <button class="btn sm" id="btn-clear">取消</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 字幕 -->
+          <section id="tab-subs" class="hidden">
+            <div class="toolbar">
+              <div class="chips">
+                <button class="chip on">全部<b>24</b></button>
+                <button class="chip">未找到<b>6</b></button>
+                <button class="chip">失败<b>2</b></button>
+                <button class="chip">已完成<b>16</b></button>
+              </div>
+              <div class="right"><button class="btn sm ghost">批量补字幕</button></div>
+            </div>
+            <div class="tablewrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:30%">作品</th>
+                    <th style="width:24%">查询</th>
+                    <th style="width:14%">状态</th>
+                    <th style="width:8%">尝试</th>
+                    <th style="width:12%">更新时间</th>
+                    <th style="width:12%"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><div class="name">沙丘 2</div><div class="meta">电影 · 2024</div></td>
+                    <td>沙丘 2 2024</td>
+                    <td><span class="badge green">已绑定</span></td>
+                    <td class="num">1</td>
+                    <td>12-23 14:12</td>
+                    <td><div class="ops"><button class="icon-btn" title="查看候选">⋯</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="name">幕府将军 · 第一季</div><div class="meta">剧集 · 2024</div></td>
+                    <td>Shogun S01E01</td>
+                    <td><span class="badge yellow">未找到</span></td>
+                    <td class="num">2</td>
+                    <td>12-23 13:30</td>
+                    <td><div class="ops"><button class="icon-btn" title="重试">↻</button><button class="icon-btn" title="候选">⋯</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="name">爱，死亡和机器人 · 第三季</div><div class="meta">剧集 · 2022</div></td>
+                    <td>Love Death Robots S03</td>
+                    <td><span class="badge red">失败</span></td>
+                    <td class="num">3</td>
+                    <td>12-22 19:05</td>
+                    <td><div class="ops"><button class="icon-btn" title="重试">↻</button><button class="icon-btn" title="日志">⋯</button></div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="gate" id="gate">
+              <div class="gate-card">
+                <div class="big">⌁</div>
+                <h3>字幕源还没有配置</h3>
+                <p>填好 assrt 的 token 才能搜索字幕。配额按 token 与 IP 共享，已内置限速，不会把额度打满。</p>
+                <div class="acts">
+                  <button class="btn primary">去设置填写 token</button>
+                  <button class="btn ghost">查看配额说明</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 抽屉：结果详情 -->
+        <aside class="drawer" id="drawer">
+          <div class="drawer-head">
+            <div>
+              <h3>沙丘 2</h3>
+              <div class="s">Dune: Part Two · 2024 · 示例电影站</div>
+            </div>
+            <button class="icon-btn" id="drawer-close" style="margin-left:auto">✕</button>
+          </div>
+          <div class="drawer-body">
+            <div class="dsec">
+              <h4>匹配依据</h4>
+              <dl class="kv">
+                <dt>命中方式</dt><dd>标题 + 年份</dd>
+                <dt>本地作品</dt><dd>movies/Dune.Part.Two.2024.2160p.mkv</dd>
+                <dt>置信度</dt><dd>96%</dd>
+                <dt>来源</dt><dd>https://example.com/movie/dune-2</dd>
+              </dl>
+            </div>
+            <div class="dsec">
+              <h4>与本地差异</h4>
+              <div class="diff">
+                <div><span>标题</span><span class="old">沙丘2</span><span class="new">沙丘 2</span></div>
+                <div><span>简介</span><span class="old">（空）</span><span class="new">保罗·厄崔迪加入弗雷曼人…</span></div>
+                <div><span>标签</span><span class="old">科幻</span><span class="new">科幻 / 冒险</span></div>
+              </div>
+            </div>
+            <div class="dsec">
+              <h4>原始响应</h4>
+              <dl class="kv">
+                <dt>抓取时间</dt><dd>12-23 14:10</dd>
+                <dt>引擎</dt><dd>browser · Playwright</dd>
+                <dt>配方</dt><dd>example-movie-site v3</dd>
+              </dl>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn sm ghost" id="drawer-ignore">忽略</button>
+            <button class="btn sm primary" id="drawer-confirm">确认并合并</button>
+          </div>
+        </aside>
+
+        <!-- 抽屉：新建抓取 -->
+        <aside class="drawer" id="new-drawer" style="width:460px;z-index:26">
+          <div class="drawer-head">
+            <div>
+              <h3>新建抓取</h3>
+              <div class="s">选配方 → 填入口 → 干跑 → 提交</div>
+            </div>
+            <button class="icon-btn" id="new-close" style="margin-left:auto">✕</button>
+          </div>
+          <div class="drawer-body">
+            <div class="field">
+              <label>配方</label>
+              <div class="inp">
+                <select id="f-source">
+                  <option value="example-movie">示例电影站 · browser</option>
+                  <option value="tv-library">剧集库 · http</option>
+                  <option value="doc-index">纪录片索引 · browser</option>
+                </select>
+              </div>
+              <div class="fhint">只列启用的配方；站点匹配：<b>example.com/movie/*</b></div>
+            </div>
+
+            <div class="field">
+              <label>入口 URL</label>
+              <div class="inp">
+                <input id="f-url" placeholder="https://example.com/movies?page=1">
+              </div>
+              <div class="fhint">必须是 http / https；与配方不匹配时只提示，不硬拦。</div>
+            </div>
+
+            <div class="field">
+              <label>覆盖参数（可选）</label>
+              <div class="inp"><span style="color:var(--text-3);font-size:11px">最大页数</span><input id="f-maxpage" type="number" min="1" placeholder="配方默认 50"></div>
+              <div class="fhint">键来自配方允许覆盖的字段，不提供自由输入。</div>
+            </div>
+
+            <div class="field">
+              <button class="btn sm" id="v-run">干跑校验</button>
+              <div class="vbox" id="v-box" style="margin-top:10px">
+                <div class="vt" id="v-title"></div>
+                <div id="v-detail"></div>
+              </div>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn sm ghost" id="new-cancel">取消</button>
+            <button class="btn sm primary" id="new-submit" disabled style="margin-left:auto">开始抓取</button>
+          </div>
+        </aside>
+
+        <!-- 弹窗：批量确认 -->
+        <div class="modal" id="modal">
+          <div class="dialog">
+            <h3>确认 3 条结果并合并？</h3>
+            <p>确认后会把字段写入本地作品，并触发 <b>ipinfo 分片重建</b>。低置信度条目需逐条确认。</p>
+            <div class="btns">
+              <button class="btn sm ghost" id="modal-cancel">取消</button>
+              <button class="btn sm primary" id="modal-ok">确认合并</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast">已确认 3 条，正在重建分片</div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  /* Tab 切换 */
+  function setTab(tab) {
+    ['jobs', 'results', 'subs'].forEach(t => {
+      const sec = $('#tab-' + t);
+      if (sec) sec.classList.toggle('hidden', t !== tab);
+    });
+    $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    $$('.controls .ctl[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    $('#quota').classList.toggle('show', tab === 'subs');
+    if (tab !== 'subs') $('#gate').classList.remove('show');
+  }
+  $$('[data-tab]').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+  /* 勾选与批量确认 */
+  function updateSelection() {
+    const checks = $$('#tab-results tbody .check');
+    const picked = checks.filter(c => c.checked);
+    checks.forEach(c => c.closest('tr').classList.toggle('sel', c.checked));
+    $('#selbar').classList.toggle('show', picked.length > 0);
+    $('#selcount').textContent = picked.length;
+  }
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'all-res') {
+      $$('#tab-results tbody .check').forEach(c => c.checked = e.target.checked);
+    }
+    if (e.target.classList.contains('check')) updateSelection();
+  });
+  $('#btn-clear').addEventListener('click', () => {
+    $$('#tab-results tbody .check').forEach(c => c.checked = false);
+    updateSelection();
+  });
+
+  /* 抽屉 */
+  function openDrawer() { $('#new-drawer').classList.remove('show'); $('#drawer').classList.add('show'); }
+  function closeDrawer() { $('#drawer').classList.remove('show'); }
+  $('#btn-drawer').addEventListener('click', openDrawer);
+  $('#drawer-close').addEventListener('click', closeDrawer);
+  $$('#tab-results tbody tr').forEach(tr => tr.addEventListener('dblclick', openDrawer));
+
+  /* 确认弹窗与提示 */
+  function openModal() { $('#modal').classList.add('show'); }
+  function closeModal() { $('#modal').classList.remove('show'); }
+  $('#btn-batch').addEventListener('click', openModal);
+  $('#drawer-confirm').addEventListener('click', openModal);
+  $('#modal-cancel').addEventListener('click', closeModal);
+  $('#modal-ok').addEventListener('click', () => {
+    closeModal(); closeDrawer();
+    const t = $('#toast');
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2400);
+  });
+
+  /* 状态演示 */
+  $('#btn-notice').addEventListener('click', () => $('#notice').classList.toggle('show'));
+  $('#btn-quota').addEventListener('click', () => {
+    const on = !$('#quota').classList.contains('warn');
+    $('#quota').classList.toggle('warn', on);
+    $('#quota-pill').textContent = on ? '剩余 0 / 5 次/分钟' : '剩余 4 / 5 次/分钟';
+    $('#quota-reset').textContent = on ? '00:42 后重置 · 重试已禁用' : '00:42 后重置';
+    $$('#tab-subs .btn').forEach(b => { if (b.textContent.trim() === '批量补字幕') b.disabled = on; });
+  });
+  $('#btn-gate').addEventListener('click', () => {
+    setTab('subs');
+    $('#gate').classList.toggle('show');
+    $$('#tab-subs .toolbar, #tab-subs .tablewrap').forEach(el => el.classList.toggle('hidden', $('#gate').classList.contains('show')));
+  });
+  $('#btn-reset').addEventListener('click', () => {
+    setTab('jobs');
+    $('#notice').classList.remove('show');
+    $('#quota').classList.remove('warn');
+    $('#quota-pill').textContent = '剩余 4 / 5 次/分钟';
+    $('#quota-reset').textContent = '00:42 后重置';
+    $('#gate').classList.remove('show');
+    $$('#tab-subs .toolbar, #tab-subs .tablewrap').forEach(el => el.classList.remove('hidden'));
+    closeDrawer(); closeModal();
+    $$('#tab-results tbody .check').forEach(c => c.checked = false);
+    updateSelection();
+  });
+
+  /* ---------- 新建抓取 ---------- */
+  let validated = false;
+  let validating = false;
+
+  function openNew() {
+    closeDrawer();
+    $('#new-drawer').classList.add('show');
+    resetDraft();
+  }
+  function closeNew() { $('#new-drawer').classList.remove('show'); }
+  function resetDraft() {
+    validated = false; validating = false;
+    $('#f-url').value = '';
+    $('#f-maxpage').value = '';
+    $('#v-box').className = 'vbox';
+    $('#v-title').textContent = '';
+    $('#v-detail').textContent = '';
+    $('#new-submit').disabled = true;
+    $('#new-submit').textContent = '开始抓取';
+  }
+  function invalidate() {
+    validated = false;
+    $('#v-box').className = 'vbox';
+    $('#v-title').textContent = '';
+    $('#v-detail').textContent = '';
+    $('#new-submit').disabled = !$('#f-url').value.trim();
+    $('#new-submit').textContent = '开始抓取（未校验）';
+  }
+  ['f-url', 'f-source', 'f-maxpage'].forEach(id => {
+    const el = $('#' + id);
+    el.addEventListener('input', invalidate);
+    el.addEventListener('change', invalidate);
+  });
+
+  $('#btn-new').addEventListener('click', openNew);
+  $('#new-close').addEventListener('click', closeNew);
+  $('#new-cancel').addEventListener('click', closeNew);
+
+  $('#v-run').addEventListener('click', () => {
+    if (validating) return;
+    const url = $('#f-url').value.trim();
+    const box = $('#v-box');
+    if (!url) {
+      box.className = 'vbox show bad';
+      $('#v-title').textContent = '校验未通过';
+      $('#v-detail').innerHTML = '<ul><li>入口 URL 不能为空</li></ul>';
+      return;
+    }
+    if (!/^https?:\/\//i.test(url)) {
+      box.className = 'vbox show bad';
+      $('#v-title').textContent = '校验未通过';
+      $('#v-detail').innerHTML = '<ul><li>URL 必须以 http:// 或 https:// 开头</li></ul>';
+      return;
+    }
+    validating = true;
+    $('#v-run').disabled = true;
+    $('#v-run').textContent = '校验中…';
+    box.className = 'vbox show';
+    $('#v-title').textContent = '正在干跑…';
+    $('#v-detail').textContent = '抓取首页并检查选择器，不产生结果。';
+    setTimeout(() => {
+      validating = false;
+      $('#v-run').disabled = false;
+      $('#v-run').textContent = '重新干跑';
+      if (url.includes('bad')) {
+        box.className = 'vbox show bad';
+        $('#v-title').textContent = '校验未通过';
+        $('#v-detail').innerHTML = '<ul><li>字段 title：选择器 .movie-title 无匹配</li><li>分页：未找到 next 选择器</li></ul>';
+        validated = false;
+        $('#new-submit').disabled = true;
+      } else {
+        box.className = 'vbox show ok';
+        $('#v-title').textContent = '校验通过';
+        $('#v-detail').textContent = '预估条目 120 条 · 字段完整 · 分页可落检查点';
+        validated = true;
+        $('#new-submit').disabled = false;
+        $('#new-submit').textContent = '开始抓取';
+      }
+    }, 650);
+  });
+
+  $('#new-submit').addEventListener('click', () => {
+    const url = $('#f-url').value.trim();
+    if (!url) return;
+    const source = $('#f-source').selectedOptions[0].textContent.split(' · ')[0];
+    const tbody = document.querySelector('#tab-jobs tbody');
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td><div class="name">' + source + '</div><div class="meta">' + url + '</div></td>'
+      + '<td><div>0 / —</div><div class="bar"><i style="width:2%"></i></div></td>'
+      + '<td><span class="dot run"></span>排队中</td>'
+      + '<td>刚刚</td>'
+      + '<td><div class="ops"><button class="icon-btn" title="取消">✕</button><button class="icon-btn" title="详情">⋯</button></div></td>';
+    tbody.insertBefore(tr, tbody.firstElementChild);
+    closeNew();
+    const t = $('#toast');
+    t.textContent = validated ? '已创建任务，排队中' : '已创建任务（未校验），失败可能在中途暴露';
+    t.classList.add('show');
+    clearTimeout(showToastT);
+    showToastT = setTimeout(() => t.classList.remove('show'), 2600);
+  });
+  let showToastT = null;
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if ($('#modal').classList.contains('show')) return closeModal();
+      if ($('#new-drawer').classList.contains('show')) return closeNew();
+      if ($('#drawer').classList.contains('show')) return closeDrawer();
+    }
+  });
+</script>
+</body>
+</html>

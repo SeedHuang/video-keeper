@@ -238,7 +238,7 @@ SELECT m.id, b.ip_id, m.name, m.kind, m.size_bytes, m.duration_ms
 
 ### 列表形态（紧凑行）
 
-文件列表与聚合列表都用**紧凑行**，规格与 [Card 预览 05 紧凑行](../../components/card/preivew.html) 一致，落表形态同 [album](../album/preview.html) / [videoDetail](../videoDetail/preview.html) 的紧凑行：
+文件列表与聚合列表都用**紧凑行**，规格与 [Card 预览 05 紧凑行](../../components/card/preview.html) 一致，落表形态同 [album](../album/preview.html) / [videoDetail](../videoDetail/preview.html) 的紧凑行：
 
 | 项 | 规格 |
 |---|---|

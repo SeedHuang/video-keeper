@@ -48,7 +48,7 @@ crawler sidecar（Node/TS + Crawlee + Playwright）
 
 | 操作 | 行为 |
 |---|---|
-| 点窗口 X | 默认**收起到托盘**，任务继续；可在设置里改成「关闭即退出」 |
+| 点窗口 X | **收起到托盘**，任务继续；不提供「关闭即退出」，退出只能走托盘右键 |
 | 托盘 / 菜单「退出」 | 检查 `running + queued`：为 0 直接退出；> 0 弹窗 |
 | 系统关机 / 注销 | 不保证弹窗；任务表持久化，下次启动恢复 |
 
@@ -94,13 +94,31 @@ sequenceDiagram
 3. Windows 下 `child.kill()` 不一定能杀掉 Playwright 子进程，需要 `taskkill /PID <pid> /T /F` 兜底。
 4. 任何时候被强杀，任务表中的 `running` 都会在下次启动转为 `interrupted`，不假装成功。
 
+### 2.4 完成与失败通知
+
+sidecar 在任务进入 `done` / `failed` 时发一条事件，Electron 主进程转成 Windows 通知；通知失败不影响任务状态。
+
+| 事件 | 通知标题 | 正文 |
+|---|---|---|
+| `job.finished` + `done` | 抓取完成 · 配方名 | 本次产生 N 条结果，待确认 |
+| `job.finished` + `failed` | 抓取失败 · 配方名 | 失败原因（截断 60 字） |
+
+- **合并**：5 秒窗口内同状态的多条任务合成一条「N 个抓取任务完成 / 失败」，不逐条轰炸。
+- **点击**：聚焦窗口并跳抓取页，定位到对应任务；不直接确认或删除任何结果。
+- 暂停、取消、强制退出不通知：这些是用户主动行为。
+- 通知权限被系统关闭时静默降级，只在设置页状态里体现，不弹二次提示。
+
 ## 三、对外 API
 
 | 接口 | 作用 |
 |---|---|
 | `GET /health` | 存活与版本；Electron 启动握手用 |
-| `POST /sources/validate` | 干跑配方，校验选择器与字段是否完整 |
-| `POST /jobs` | 创建任务：`sourceId`、入口 URL、可选覆盖参数 |
+| `GET /sources` | 可用配方清单：`id`、`name`、`engine`、`enabled`、`match`、`version`；新建抓取与配方库共用 |
+| `POST /sources` | 新建配方：YAML / JSON 正文 + `enabled`；`id` 重复返回 409，成功后 `version = 1` |
+| `PUT /sources/:id` | 更新配方：校验通过才写，`version + 1`；运行中任务仍用创建时的快照 |
+| `DELETE /sources/:id` | 删除配方：被运行中任务引用不阻止，任务用快照跑完 |
+| `POST /sources/validate` | 干跑：`{ sourceId?, yaml?, url, overrides? }` → `{ ok, itemCount?, samples?, fieldErrors, selectorErrors, recipeErrors }`；不落库 |
+| `POST /jobs` | 创建任务：`{ sourceId, url, overrides?, draftId }`；校验过期返回 422，同一 `sourceId + url` 幂等 |
 | `GET /jobs?state=running,queued` | 退出前统计未完成任务 |
 | `GET /jobs/:id` | 进度、当前 URL、失败原因 |
 | `POST /jobs/:id/pause` / `resume` / `cancel` | 单任务控制 |
@@ -113,6 +131,8 @@ sequenceDiagram
 
 - 只监听 `127.0.0.1`；每次启动生成新 token，Electron 通过 `Authorization` 传入。
 - 任务创建幂等：同一 `sourceId + url` 在 `queued/running` 时返回已有任务，不重复抓。
+- **干跑不是必填步骤**：`POST /jobs` 只要求 `sourceId` 与 `url`；`draftId` 用于把「刚刚干跑通过」的结果绑定到这次提交，过期（10 分钟）返回 422，防止配方改过还拿旧结论提交。
+- **配方版本快照**：任务创建时把 `recipe_json` 与 `version` 一并写入任务；之后改配方只影响新任务，运行中的任务不换配方。
 
 ## 四、表结构（SQLite / Room）
 
@@ -122,6 +142,7 @@ CREATE TABLE crawl_source (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
   recipe_json TEXT NOT NULL,               -- YAML/JSON 的规范化结果
+  version     INTEGER NOT NULL DEFAULT 1,  -- 每次保存 +1
   enabled     INTEGER NOT NULL DEFAULT 1,
   updated_at  INTEGER NOT NULL
 );
@@ -130,6 +151,7 @@ CREATE TABLE crawl_source (
 CREATE TABLE crawl_job (
   id              TEXT PRIMARY KEY,
   source_id       TEXT NOT NULL,
+  source_version  INTEGER NOT NULL,        -- 创建时的配方版本；运行中不受编辑影响
   state           TEXT NOT NULL,           -- queued | running | paused | done | failed | interrupted | canceled
   entry_url       TEXT NOT NULL,
   total_items     INTEGER,
@@ -240,6 +262,21 @@ rate: { concurrency: 2, delayMs: 800 }
 | 归一化 | 只映射到项目类型，不直接生成库表 |
 | 失败 | 单条目失败不终止任务；连续失败超阈值暂停任务 |
 | 来源 | 每条结果带 `source_url`、抓取时间、引擎、置信度 |
+
+### 5.1 内置模板
+
+配方库新建时可从模板起步；模板只给结构，不含真实站点与选择器。
+
+| 模板 | 适用 | 关键点 |
+|---|---|---|
+| `generic-list` | 普通列表页 | `page` 分页、css 取字段、最少必填 |
+| `json-api` | 有公开 JSON API | `from: api`、路径映射、不启浏览器 |
+| `jsonld-page` | 详情页带结构化数据 | 列表 css、字段 `from: jsonld` |
+| `cursor-list` | 无限滚动 / 游标 | `cursor` 分页、必须有终止条件 |
+
+- 内置示例 `example-movie-site` 只指向 `example.com`，**不预置真实影视站**。
+- 「从模板新建」生成草稿后仍要试跑与保存；模板不替用户验证站点。
+- 模板随应用升级，不覆盖用户已保存的配方。
 
 ## 六、字幕抓取（当前只接 assrt）
 
@@ -375,3 +412,5 @@ flowchart LR
 | [PC 用户服务](../user/index.md) | 独立于爬虫，不共享账号 |
 | [资源管理](../../../resource-management.md) | `resource` 目录与配置 |
 | [data-source.md](../../../data-source.md) | 信息来源与抓取能力的上游说明 |
+| [错误码](../../../errors.md) | 配方、provider 与 sidecar 错误的文案与重试 |
+| [安装与分发](../../../distribution.md) | sidecar 打包、版本握手与升级 |

@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 概览（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #08080f; }
+  body { color: var(--text); font-family: var(--font); line-height: 1.5; padding: 28px 20px 60px; position: relative; }
+  body::after { content: ''; position: fixed; inset: 0; z-index: 80; pointer-events: none; background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.014) 3px 4px); }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+
+  .page { max-width: 1420px; margin: 0 auto; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 6px; }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.5); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin: 8px 0 18px; max-width: 920px; }
+  .sub b { color: var(--text); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 11.5px; color: var(--text-3); border: 1px solid var(--line); background: var(--container); padding: 10px 12px; margin-bottom: 16px; clip-path: var(--clip-sm); }
+  .ctl { font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer; background: transparent; border: 1px solid var(--line); padding: 5px 10px; clip-path: var(--clip-sm); }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+  .ctl.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  .app { width: 1380px; max-width: 100%; height: 820px; background: var(--bg); border: 1px solid var(--line); clip-path: var(--cyber-clip); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .titlebar { height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #0b0b13; border-bottom: 1px solid var(--line); }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10.5px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .titlebar .right { margin-left: auto; display: flex; gap: 14px; font-size: 10px; color: var(--text-3); }
+
+  .shell { flex: 1; display: flex; min-height: 0; }
+  .sidebar { width: 208px; flex: 0 0 208px; background: #101018; border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .brand { font-size: 11px; letter-spacing: .2em; color: var(--text-3); padding: 4px 8px 12px; }
+  .brand b { color: var(--cyan); font-weight: 600; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 9px 10px; font-size: 12.5px; color: var(--text-2); position: relative; }
+  .nav .ic { width: 18px; text-align: center; color: var(--text-3); font-size: 13px; }
+  .nav:hover { background: rgba(255,255,255,.03); }
+  .nav.active { background: var(--cyan-soft); color: var(--text); }
+  .nav.active .ic { color: var(--cyan); }
+  .nav.active::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--cyan); }
+  .nav .badge { margin-left: auto; font-size: 10px; color: var(--yellow); border: 1px solid rgba(240,181,55,.4); padding: 0 5px; font-family: var(--mono); }
+  .nav .run { margin-left: auto; width: 6px; height: 6px; background: var(--cyan); animation: breathe 1.8s infinite; }
+  @keyframes breathe { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+  .side-foot { margin-top: auto; font-size: 10px; color: var(--text-3); padding: 8px; line-height: 1.7; }
+  .side-foot b { color: var(--text-2); font-weight: 500; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  .topbar { height: 62px; flex: 0 0 62px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--container); }
+  .topbar h2 { font-size: 16px; font-weight: 600; }
+  .topbar .meta { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); margin-top: 1px; }
+  .top-actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn { font: inherit; font-size: 12px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 7px 13px; clip-path: var(--clip-sm); display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.ghost { color: var(--text-2); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; }
+  .btn[disabled] { opacity: .4; cursor: not-allowed; }
+
+  .scroll { flex: 1; overflow: auto; padding: 14px 20px 30px; }
+  .stats { display: flex; gap: 10px; }
+  .stat { flex: 1; background: var(--elevated); border: 1px solid var(--line); padding: 12px 14px; clip-path: var(--clip-sm); cursor: pointer; }
+  .stat:hover { border-color: var(--line-cyan); }
+  .stat .label { font-size: 10.5px; letter-spacing: .1em; color: var(--text-3); text-transform: uppercase; }
+  .stat .value { font-size: 22px; font-weight: 600; font-family: var(--mono); margin-top: 2px; }
+  .stat .hint { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .stat.cyan .value { color: var(--cyan); text-shadow: 0 0 14px rgba(94,246,255,.25); }
+  .stat.yellow .value { color: var(--yellow); }
+
+  .grid { display: flex; gap: 14px; margin-top: 14px; align-items: flex-start; }
+  .col-main { flex: 1; min-width: 0; }
+  .col-rail { width: 370px; flex: 0 0 370px; display: flex; flex-direction: column; gap: 12px; }
+
+  .panel { background: var(--elevated); border: 1px solid var(--line); clip-path: var(--clip-sm); }
+  .panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .panel-head h3 { font-size: 12.5px; font-weight: 600; }
+  .panel-head .count { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+  .panel-head .right { margin-left: auto; display: flex; gap: 8px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th { text-align: left; font-size: 10px; letter-spacing: .1em; color: var(--text-3); text-transform: uppercase; font-weight: 500; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,.05); color: var(--text-2); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: rgba(255,255,255,.025); cursor: pointer; }
+  .name { color: var(--text); font-weight: 500; }
+  .meta { color: var(--text-3); font-size: 11px; font-family: var(--mono); margin-top: 1px; }
+  .badge { display: inline-block; font-size: 9.5px; padding: 1px 5px; border: 1px solid var(--line); color: var(--text-3); }
+  .badge.cyan { color: var(--cyan); border-color: var(--line-cyan); }
+  .badge.yellow { color: var(--yellow); border-color: rgba(240,181,55,.4); }
+  .badge.red { color: var(--red); border-color: var(--line-red); }
+  .badge.green { color: var(--green); border-color: rgba(29,237,131,.4); }
+
+  .card-body { padding: 12px 14px; font-size: 12px; color: var(--text-2); }
+  .card-body .line { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  .card-body .grow { margin-left: auto; color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+  .bar { height: 4px; background: rgba(255,255,255,.08); margin: 8px 0 6px; }
+  .bar i { display: block; height: 100%; background: var(--cyan); }
+  .bar.y i { background: var(--yellow); }
+  .dot { width: 6px; height: 6px; display: inline-block; background: var(--text-3); }
+  .dot.on { background: var(--green); box-shadow: 0 0 8px rgba(29,237,131,.7); }
+  .dot.off { background: var(--red); }
+  .quick { display: flex; flex-wrap: wrap; gap: 8px; }
+  .emptycard { padding: 26px 14px; text-align: center; color: var(--text-3); font-size: 12px; }
+
+  .notice { display: none; align-items: center; gap: 10px; padding: 9px 20px; font-size: 12px; background: rgba(247,80,73,.08); border-bottom: 1px solid var(--line-red); color: var(--text-2); }
+  .notice.show { display: flex; }
+  .notice b { color: var(--red); }
+  .notice .btn { margin-left: auto; }
+
+  .gate { position: absolute; inset: 0; z-index: 30; background: var(--bg); display: none; align-items: center; justify-content: center; }
+  .gate.show { display: flex; }
+  .gate-card { text-align: center; max-width: 430px; }
+  .gate-card .big { font-size: 30px; color: var(--cyan); margin-bottom: 10px; }
+  .gate-card h3 { font-size: 15px; margin-bottom: 8px; }
+  .gate-card p { font-size: 12px; color: var(--text-3); line-height: 1.8; }
+  .gate-card .acts { margin-top: 16px; display: flex; gap: 8px; justify-content: center; }
+  .empty-state { display: none; padding: 40px 0; text-align: center; }
+  .empty-state.show { display: block; }
+  .empty-state .big { font-size: 28px; color: var(--cyan); margin-bottom: 8px; }
+  .empty-state h3 { font-size: 14px; margin-bottom: 6px; }
+  .empty-state p { font-size: 12px; color: var(--text-3); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">UI / PC / 概览</div>
+  <h1>OVERVIEW <em>/ HOME</em></h1>
+  <p class="sub">
+    启动第一屏：库有多大、最近进了什么、后台在跑什么、手机连没连上。<b>每块独立</b>，一块失败不拖垮整页。
+  </p>
+
+  <div class="controls">
+    <span>状态</span>
+    <button class="ctl" id="btn-empty">空库</button>
+    <button class="ctl" id="btn-gate">未配置目录</button>
+    <button class="ctl" id="btn-crawler">抓取服务未启动</button>
+    <button class="ctl" id="btn-login">未登录</button>
+    <button class="ctl" id="btn-reset">复位</button>
+  </div>
+
+  <div class="app">
+    <div class="titlebar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="appname">VIDEO KEEPER · DESKTOP</div>
+      <div class="right"><span>OVERVIEW</span><span>v0.1.0</span></div>
+    </div>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">VIDEO <b>KEEPER</b></div>
+        <div class="nav active"><span class="ic">◈</span><span>概览</span></div>
+        <div class="nav"><span class="ic">▤</span><span>资源</span></div>
+        <div class="nav"><span class="ic">⌁</span><span>抓取</span><span class="badge">3</span></div>
+        <div class="nav"><span class="ic">⇄</span><span>同步</span><span class="run"></span></div>
+        <div class="nav"><span class="ic">⚙</span><span>设置</span></div>
+        <div class="side-foot"><b>DESKTOP-VK</b><br>D:\Media\video-keeper</div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div>
+            <h2>概览</h2>
+            <div class="meta">上次刷新 14:36 · 配置版本 42</div>
+          </div>
+          <div class="top-actions">
+            <button class="btn ghost">刷新</button>
+            <button class="btn ghost">添加文件</button>
+            <button class="btn primary" id="btn-crawl">开始抓取</button>
+          </div>
+        </div>
+
+        <div class="notice" id="notice">
+          <b>资源目录丢失。</b>当前路径不可访问，统计已置零。
+          <button class="btn sm">重新选择</button>
+        </div>
+
+        <div class="scroll" id="content">
+          <div class="stats">
+            <div class="stat cyan">
+              <div class="label">作品</div>
+              <div class="value">1,284</div>
+              <div class="hint">电影 812 · 剧集 236 · 专辑 148</div>
+            </div>
+            <div class="stat">
+              <div class="label">文件</div>
+              <div class="value">3,902</div>
+              <div class="hint">视频 812 · 音频 2,400 · 字幕 690</div>
+            </div>
+            <div class="stat">
+              <div class="label">已用</div>
+              <div class="value">2.41 TB</div>
+              <div class="hint">磁盘 4 TB · 可用 1.59 TB</div>
+            </div>
+            <div class="stat yellow">
+              <div class="label">待确认</div>
+              <div class="value">12</div>
+              <div class="hint">抓取结果 12 · 字幕未找到 6</div>
+            </div>
+          </div>
+
+          <div class="grid">
+            <div class="col-main">
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>最近入库</h3>
+                  <span class="count">10</span>
+                  <div class="right"><button class="btn sm ghost">查看全部</button></div>
+                </div>
+                <table>
+                  <thead>
+                    <tr>
+                      <th style="width:44%">名称</th>
+                      <th style="width:14%">类型</th>
+                      <th style="width:16%">大小</th>
+                      <th style="width:16%">时间</th>
+                      <th style="width:10%"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><div class="name">银翼杀手 2049<span class="meta" style="display:inline;margin-left:6px">2017</span></div><div class="meta">movies/Blade.Runner.2049.2160p.mkv</div></td>
+                      <td><span class="badge cyan">视频</span></td>
+                      <td>18.6 GB</td>
+                      <td>12 分钟前</td>
+                      <td><span class="badge green">已探测</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="name">幕府将军 · 第一季</div><div class="meta">tv/Shogun.S01/ · 10 集</div></td>
+                      <td><span class="badge cyan">视频</span></td>
+                      <td>42.1 GB</td>
+                      <td>1 小时前</td>
+                      <td><span class="badge green">已探测</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="name">星际穿越 · 原声带</div><div class="meta">music/Interstellar.OST/ · 16 首</div></td>
+                      <td><span class="badge">音频</span></td>
+                      <td>702 MB</td>
+                      <td>昨天</td>
+                      <td><span class="badge green">已探测</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="name">Blade.Runner.2049.zh.ass</div><div class="meta">subtitles/ · 所属：银翼杀手 2049</div></td>
+                      <td><span class="badge">字幕</span></td>
+                      <td>1.2 MB</td>
+                      <td>昨天</td>
+                      <td><span class="badge green">已探测</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="name">爱，死亡和机器人 · 第三季</div><div class="meta">tv/Love.Death.Robots.S03/</div></td>
+                      <td><span class="badge cyan">视频</span></td>
+                      <td>12.4 GB</td>
+                      <td>2 天前</td>
+                      <td><span class="badge yellow">缺 1 集</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="col-rail">
+              <div class="panel" id="task-card">
+                <div class="panel-head"><h3>后台任务</h3><div class="right"><button class="btn sm ghost">全部</button></div></div>
+                <div class="card-body">
+                  <div class="line"><span class="dot on"></span><span>示例电影站 · 2026 新片</span><span class="grow">68 / 120</span></div>
+                  <div class="bar"><i style="width:57%"></i></div>
+                  <div class="line"><span>队列</span><span class="grow">2</span></div>
+                  <div class="line"><span>失败</span><span class="grow" style="color:var(--yellow)">1</span></div>
+                  <div class="line"><span>待确认结果</span><span class="grow">12</span></div>
+                </div>
+              </div>
+
+              <div class="panel" id="sync-card">
+                <div class="panel-head"><h3>同步与设备</h3><div class="right"><button class="btn sm ghost">管理</button></div></div>
+                <div class="card-body">
+                  <div class="line"><span class="dot on"></span><span>监听中</span><span class="grow">8848</span></div>
+                  <div class="line"><span>手机</span><span class="grow">1 / 2 在线</span></div>
+                  <div class="line"><span>Pixel 8</span><span class="grow">刚刚</span></div>
+                  <div class="line"><span>Xiaomi 14</span><span class="grow">3 天前</span></div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head"><h3>存储</h3><div class="right"><button class="btn sm ghost">资源</button></div></div>
+                <div class="card-body">
+                  <div class="line"><span>已用 2.41 TB</span><span class="grow">可释放 180.4 GB</span></div>
+                  <div class="bar"><i style="width:60%"></i></div>
+                  <div class="line"><span style="color:var(--text-3)">磁盘 4 TB · 可用 1.59 TB</span></div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head"><h3>快捷动作</h3></div>
+                <div class="card-body quick">
+                  <button class="btn sm ghost">添加文件</button>
+                  <button class="btn sm ghost">开始抓取</button>
+                  <button class="btn sm ghost">打开资源目录</button>
+                  <button class="btn sm ghost">导出诊断</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="empty-state" id="empty">
+            <div class="big">▤</div>
+            <h3>还没有内容</h3>
+            <p>把视频、音频或字幕拖进窗口，或点右上角「添加文件」。</p>
+          </div>
+        </div>
+
+        <div class="gate" id="gate">
+          <div class="gate-card">
+            <div class="big">◈</div>
+            <h3>先设置资源目录</h3>
+            <p>resource 只存你自己的媒体与字幕，不上传、不经过服务器。<br>没有目录就不会扫描，也不会显示统计。</p>
+            <div class="acts">
+              <button class="btn primary">选择目录</button>
+              <button class="btn ghost">新建目录</button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+
+  $('#btn-gate').addEventListener('click', () => $('#gate').classList.toggle('show'));
+  $('#btn-empty').addEventListener('click', () => {
+    $('#empty').classList.toggle('show');
+    $('#content').querySelector('.stats').style.opacity = $('#empty').classList.contains('show') ? '.4' : '1';
+  });
+  $('#btn-crawler').addEventListener('click', () => {
+    const card = $('#task-card');
+    const body = card.querySelector('.card-body');
+    if (card.dataset.off === '1') {
+      card.dataset.off = '0';
+      body.innerHTML = '<div class="line"><span class="dot on"></span><span>示例电影站 · 2026 新片</span><span class="grow">68 / 120</span></div><div class="bar"><i style="width:57%"></i></div><div class="line"><span>队列</span><span class="grow">2</span></div><div class="line"><span>失败</span><span class="grow" style="color:var(--yellow)">1</span></div><div class="line"><span>待确认结果</span><span class="grow">12</span></div>';
+      $('#btn-crawl').disabled = false;
+    } else {
+      card.dataset.off = '1';
+      body.innerHTML = '<div style="padding:8px 0;color:var(--text-3)">抓取服务未启动。</div><button class="btn sm primary" style="margin-top:6px">启动服务</button>';
+      $('#btn-crawl').disabled = true;
+    }
+  });
+  $('#btn-login').addEventListener('click', () => {
+    const card = $('#sync-card');
+    const body = card.querySelector('.card-body');
+    if (card.dataset.off === '1') {
+      card.dataset.off = '0';
+      body.innerHTML = '<div class="line"><span class="dot on"></span><span>监听中</span><span class="grow">8848</span></div><div class="line"><span>手机</span><span class="grow">1 / 2 在线</span></div><div class="line"><span>Pixel 8</span><span class="grow">刚刚</span></div><div class="line"><span>Xiaomi 14</span><span class="grow">3 天前</span></div>';
+    } else {
+      card.dataset.off = '1';
+      body.innerHTML = '<div style="padding:8px 0;color:var(--text-3)">登录后才能配对手机。</div><button class="btn sm primary" style="margin-top:6px">去登录</button>';
+    }
+  });
+  $('#btn-reset').addEventListener('click', () => {
+    $('#gate').classList.remove('show');
+    $('#empty').classList.remove('show');
+    $('#content').querySelector('.stats').style.opacity = '1';
+    $('#task-card').dataset.off = '0'; $('#sync-card').dataset.off = '0';
+    $('#task-card .card-body').innerHTML = '<div class="line"><span class="dot on"></span><span>示例电影站 · 2026 新片</span><span class="grow">68 / 120</span></div><div class="bar"><i style="width:57%"></i></div><div class="line"><span>队列</span><span class="grow">2</span></div><div class="line"><span>失败</span><span class="grow" style="color:var(--yellow)">1</span></div><div class="line"><span>待确认结果</span><span class="grow">12</span></div>';
+    $('#sync-card .card-body').innerHTML = '<div class="line"><span class="dot on"></span><span>监听中</span><span class="grow">8848</span></div><div class="line"><span>手机</span><span class="grow">1 / 2 在线</span></div><div class="line"><span>Pixel 8</span><span class="grow">刚刚</span></div><div class="line"><span>Xiaomi 14</span><span class="grow">3 天前</span></div>';
+    $('#btn-crawl').disabled = false;
+  });
+</script>
+</body>
+</html>

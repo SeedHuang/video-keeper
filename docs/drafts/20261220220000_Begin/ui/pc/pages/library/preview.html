@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 资源管理（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+
+    --bg: #0E0E17;
+    --container: #161616;
+    --elevated: #1A1A26;
+    --overlay: rgba(6, 6, 12, 0.72);
+
+    --red: #F75049;
+    --cyan: #5EF6FF;
+    --green: #1DED83;
+    --yellow: #F0B537;
+
+    --text: #F2F2F5;
+    --text-2: rgba(255, 255, 255, 0.72);
+    --text-3: rgba(255, 255, 255, 0.42);
+
+    --line: rgba(255, 255, 255, 0.08);
+    --line-cyan: rgba(94, 246, 255, 0.3);
+    --line-red: rgba(247, 80, 73, 0.5);
+    --cyan-soft: rgba(94, 246, 255, 0.1);
+
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #08080f; }
+  body {
+    color: var(--text); font-family: var(--font); line-height: 1.5;
+    padding: 28px 20px 60px; position: relative;
+  }
+  body::after {
+    content: ''; position: fixed; inset: 0; z-index: 80; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,0.014) 3px 4px);
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--red); }
+
+  .page { max-width: 1420px; margin: 0 auto; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 6px; }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.5); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin: 8px 0 18px; max-width: 900px; }
+  .sub b { color: var(--text); }
+
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    font-size: 11.5px; color: var(--text-3);
+    border: 1px solid var(--line); background: var(--container);
+    padding: 10px 12px; margin-bottom: 16px; clip-path: var(--clip-sm);
+  }
+  .controls span.sep { width: 1px; height: 18px; background: var(--line); }
+  .ctl {
+    font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer;
+    background: transparent; border: 1px solid var(--line); padding: 5px 10px;
+    clip-path: var(--clip-sm); transition: color 90ms, border-color 90ms;
+  }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+  .ctl.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+
+  /* ---------- 应用窗口 ---------- */
+  .app {
+    width: 1380px; max-width: 100%; height: 820px;
+    background: var(--bg); border: 1px solid var(--line);
+    clip-path: var(--cyber-clip);
+    box-shadow: 0 30px 80px rgba(0,0,0,.7);
+    display: flex; flex-direction: column; overflow: hidden; position: relative;
+  }
+  .titlebar {
+    height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; background: #0b0b13; border-bottom: 1px solid var(--line);
+  }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10.5px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .titlebar .right { margin-left: auto; display: flex; gap: 14px; font-size: 10px; color: var(--text-3); letter-spacing: .08em; }
+
+  .shell { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- 侧栏 ---------- */
+  .sidebar {
+    width: 208px; flex: 0 0 208px; background: #101018;
+    border-right: 1px solid var(--line); padding: 14px 10px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .brand { font-size: 11px; letter-spacing: .2em; color: var(--text-3); padding: 4px 8px 12px; }
+  .brand b { color: var(--cyan); font-weight: 600; }
+  .nav {
+    display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+    font-size: 12.5px; color: var(--text-2); cursor: default; position: relative;
+  }
+  .nav .ic { width: 18px; text-align: center; color: var(--text-3); font-size: 13px; }
+  .nav:hover { background: rgba(255,255,255,.03); }
+  .nav.active { background: var(--cyan-soft); color: var(--text); }
+  .nav.active .ic { color: var(--cyan); }
+  .nav.active::before {
+    content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--cyan);
+  }
+  .nav .badge {
+    margin-left: auto; font-size: 10px; color: var(--yellow);
+    border: 1px solid rgba(240,181,55,.4); padding: 0 5px; font-family: var(--mono);
+  }
+  .nav .run { margin-left: auto; width: 6px; height: 6px; background: var(--cyan); animation: breathe 1.8s infinite; }
+  @keyframes breathe { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+  .side-foot { margin-top: auto; font-size: 10px; color: var(--text-3); padding: 8px; line-height: 1.6; }
+  .side-foot b { color: var(--text-2); font-weight: 500; }
+
+  /* ---------- 主区 ---------- */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  #normal { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .topbar {
+    height: 62px; flex: 0 0 62px; display: flex; align-items: center; gap: 16px;
+    padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--container);
+  }
+  .topbar h2 { font-size: 16px; font-weight: 600; letter-spacing: .02em; }
+  .topbar .meta { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); margin-top: 1px; }
+  .top-actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn {
+    font: inherit; font-size: 12px; cursor: pointer; color: var(--text);
+    background: transparent; border: 1px solid var(--line); padding: 7px 13px;
+    clip-path: var(--clip-sm); display: inline-flex; align-items: center; gap: 6px;
+    transition: border-color 90ms, background 90ms, transform 90ms;
+  }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.danger { color: var(--red); border-color: var(--line-red); }
+  .btn.ghost { color: var(--text-2); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; }
+  .btn[disabled] { opacity: .4; cursor: not-allowed; }
+
+  .summary {
+    display: flex; gap: 10px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line);
+  }
+  .stat {
+    flex: 1; background: var(--elevated); border: 1px solid var(--line);
+    padding: 10px 14px; clip-path: var(--clip-sm); position: relative;
+  }
+  .stat .label { font-size: 10.5px; letter-spacing: .1em; color: var(--text-3); text-transform: uppercase; }
+  .stat .value { font-size: 20px; font-weight: 600; font-family: var(--mono); margin-top: 2px; }
+  .stat .hint { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .stat.cyan .value { color: var(--cyan); text-shadow: 0 0 14px rgba(94,246,255,.25); }
+  .stat.warn .value { color: var(--yellow); }
+
+  .toolbar {
+    display: flex; align-items: center; gap: 10px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: rgba(22,22,22,.92);
+  }
+  .search {
+    display: flex; align-items: center; gap: 8px; width: 260px;
+    background: #0d0d15; border: 1px solid var(--line); padding: 6px 10px; clip-path: var(--clip-sm);
+  }
+  .search input {
+    width: 100%; background: transparent; border: 0; outline: 0; color: var(--text);
+    font: inherit; font-size: 12px;
+  }
+  .search input::placeholder { color: var(--text-3); }
+  .search .kbd { font-size: 9.5px; color: var(--text-3); border: 1px solid var(--line); padding: 0 4px; font-family: var(--mono); }
+  .chips { display: flex; gap: 6px; }
+  .chip {
+    font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer;
+    background: transparent; border: 1px solid var(--line); padding: 5px 10px; clip-path: var(--clip-sm);
+  }
+  .chip b { font-family: var(--mono); font-weight: 500; color: var(--text-3); margin-left: 4px; }
+  .chip.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .chip.on b { color: var(--cyan); }
+  .seg { margin-left: auto; display: flex; border: 1px solid var(--line); clip-path: var(--clip-sm); }
+  .seg button {
+    font: inherit; font-size: 11.5px; color: var(--text-3); background: transparent;
+    border: 0; padding: 6px 12px; cursor: pointer;
+  }
+  .seg button.on { color: var(--text); background: rgba(255,255,255,.06); }
+
+  /* ---------- 表格 ---------- */
+  .tablewrap { flex: 1; overflow: auto; padding: 0 20px 70px; position: relative; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th {
+    position: sticky; top: 0; z-index: 2; text-align: left;
+    font-size: 10.5px; letter-spacing: .1em; color: var(--text-3); text-transform: uppercase;
+    font-weight: 500; padding: 10px 10px; background: var(--bg);
+    border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  thead th.num, tbody td.num { text-align: right; font-family: var(--mono); }
+  tbody td { padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,.05); color: var(--text-2); vertical-align: middle; }
+  tbody tr:hover { background: rgba(255,255,255,.025); }
+  tbody tr.sel { background: rgba(94,246,255,.06); }
+  .name { color: var(--text); font-weight: 500; }
+  .name .year { color: var(--text-3); font-weight: 400; margin-left: 6px; font-family: var(--mono); font-size: 11px; }
+  .path { color: var(--text-3); font-size: 11px; font-family: var(--mono); margin-top: 1px; }
+  .badge {
+    display: inline-block; font-size: 9.5px; letter-spacing: .06em; padding: 1px 5px;
+    border: 1px solid var(--line); color: var(--text-3); margin-right: 4px;
+  }
+  .badge.cyan { color: var(--cyan); border-color: var(--line-cyan); }
+  .badge.yellow { color: var(--yellow); border-color: rgba(240,181,55,.4); }
+  .badge.red { color: var(--red); border-color: var(--line-red); }
+  .ops { display: flex; gap: 6px; justify-content: flex-end; }
+  .icon-btn {
+    width: 26px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+    background: transparent; border: 1px solid var(--line); color: var(--text-3);
+    cursor: pointer; font-size: 11px;
+  }
+  .icon-btn:hover { color: var(--cyan); border-color: var(--line-cyan); }
+  .icon-btn.danger:hover { color: var(--red); border-color: var(--line-red); }
+  .check { width: 13px; height: 13px; accent-color: #5EF6FF; vertical-align: -2px; }
+  tr.child td { background: rgba(255,255,255,.015); font-size: 11.5px; color: var(--text-3); }
+  tr.child td:first-child { padding-left: 40px; }
+  tr.child .name { color: var(--text-2); font-weight: 400; }
+
+  /* ---------- 勾选条 ---------- */
+  .selbar {
+    position: absolute; left: 20px; right: 20px; bottom: 14px; z-index: 5;
+    display: none; align-items: center; gap: 12px;
+    background: #12121c; border: 1px solid var(--line-cyan);
+    padding: 9px 14px; clip-path: var(--clip-sm);
+    box-shadow: 0 12px 30px rgba(0,0,0,.5); font-size: 12px;
+  }
+  .selbar.show { display: flex; }
+  .selbar b { color: var(--cyan); font-family: var(--mono); }
+  .selbar .grow { margin-left: auto; display: flex; gap: 8px; }
+
+  /* ---------- 抽屉 ---------- */
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 420px; z-index: 20;
+    background: #12121b; border-left: 1px solid var(--line-cyan);
+    display: none; flex-direction: column;
+    box-shadow: -24px 0 48px rgba(0,0,0,.55);
+  }
+  .drawer.show { display: flex; }
+  .drawer-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; gap: 10px; }
+  .drawer-head h3 { font-size: 14px; font-weight: 600; }
+  .drawer-head .sub2 { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+  .drawer-head .x { margin-left: auto; }
+  .hero { display: flex; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .poster {
+    width: 96px; height: 128px; flex: 0 0 96px;
+    background: linear-gradient(145deg, #1d2b3a, #23203a 55%, #3a1f28);
+    border: 1px solid var(--line); position: relative;
+  }
+  .poster::after {
+    content: '2049'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 22px; color: rgba(94,246,255,.35); letter-spacing: .1em;
+  }
+  .hero .t { font-size: 15px; font-weight: 600; }
+  .hero .o { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+  .hero .m { font-size: 11px; color: var(--text-2); margin-top: 6px; }
+  .hero .badges { margin-top: 8px; }
+  .drawer-body { flex: 1; overflow: auto; padding: 14px 16px; }
+  .dsec { margin-bottom: 16px; }
+  .dsec h4 {
+    font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-3);
+    font-weight: 500; margin-bottom: 8px;
+  }
+  .mrow { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 12px; }
+  .mrow:last-child { border-bottom: 0; }
+  .mrow .grow { margin-left: auto; color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 5px 10px; font-size: 11.5px; }
+  .kv dt { color: var(--text-3); }
+  .kv dd { color: var(--text-2); font-family: var(--mono); }
+  .drawer-foot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+
+  /* ---------- 提示与弹窗 ---------- */
+  .toast {
+    position: absolute; right: 20px; bottom: 20px; z-index: 60;
+    background: rgba(26,26,38,.9); border-left: 2px solid var(--green);
+    padding: 10px 16px; font-size: 12px; color: var(--text);
+    clip-path: var(--clip-sm); opacity: 0; transform: translateY(8px);
+    transition: opacity 160ms, transform 160ms; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .modal {
+    position: absolute; inset: 0; z-index: 70; background: var(--overlay);
+    display: none; align-items: center; justify-content: center;
+  }
+  .modal.show { display: flex; }
+  .dialog {
+    width: 380px; background: var(--elevated); border: 1px solid var(--line-red);
+    clip-path: var(--cyber-clip); padding: 20px;
+  }
+  .dialog h3 { font-size: 14px; color: var(--text); margin-bottom: 8px; }
+  .dialog p { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+  .dialog p b { color: var(--red); }
+  .dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+  /* ---------- 空态 / 引导 ---------- */
+  .state {
+    display: none; flex: 1; align-items: center; justify-content: center; padding: 40px 20px;
+  }
+  .state.show { display: flex; }
+  .state-card { text-align: center; max-width: 460px; }
+  .state-card .big { font-size: 30px; color: var(--cyan); margin-bottom: 10px; }
+  .state-card h3 { font-size: 15px; margin-bottom: 8px; }
+  .state-card p { font-size: 12px; color: var(--text-3); line-height: 1.8; }
+  .state-card .acts { margin-top: 16px; display: flex; gap: 8px; justify-content: center; }
+  .hidden { display: none !important; }
+
+  @media (max-width: 1100px) {
+    .app { height: 760px; }
+    .sidebar { width: 64px; flex: 0 0 64px; }
+    .nav span:not(.ic), .brand, .side-foot { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">UI / PC / 资源管理</div>
+  <h1>RESOURCE <em>LIBRARY</em></h1>
+  <p class="sub">
+    桌面端资源工作台：<b>按作品</b>与<b>按文件</b>两种视图共用一套查询；详情走右侧抽屉；删除会同时删除磁盘文件。
+  </p>
+
+  <div class="controls">
+    <span>视图</span>
+    <button class="ctl on" data-view="ip">按作品</button>
+    <button class="ctl" data-view="file">按文件</button>
+    <span class="sep"></span>
+    <span>状态</span>
+    <button class="ctl" id="btn-sel">勾选 3 项</button>
+    <button class="ctl" id="btn-drawer">打开抽屉</button>
+    <button class="ctl" id="btn-empty">空库</button>
+    <button class="ctl" id="btn-gate">未配置目录</button>
+    <button class="ctl" id="btn-reset">复位</button>
+  </div>
+
+  <div class="app">
+    <div class="titlebar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="appname">VIDEO KEEPER · DESKTOP</div>
+      <div class="right"><span>SYNC : 8848</span><span>v0.1.0</span></div>
+    </div>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">VIDEO <b>KEEPER</b></div>
+        <div class="nav"><span class="ic">◈</span><span>概览</span></div>
+        <div class="nav active"><span class="ic">▤</span><span>资源</span></div>
+        <div class="nav"><span class="ic">⌁</span><span>抓取</span><span class="badge">3</span></div>
+        <div class="nav"><span class="ic">⇄</span><span>同步</span><span class="run"></span></div>
+        <div class="nav"><span class="ic">⚙</span><span>设置</span></div>
+        <div class="side-foot">
+          <b>D:\Media\video-keeper</b><br>
+          监听 8848 · 手机 1 台在线
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div>
+            <h2>资源管理</h2>
+            <div class="meta">D:\Media\video-keeper · 索引 3,902 个文件</div>
+          </div>
+          <div class="top-actions">
+            <button class="btn ghost">重建索引</button>
+            <button class="btn primary">＋ 添加文件</button>
+          </div>
+        </div>
+
+        <div id="normal">
+          <div class="summary">
+            <div class="stat cyan">
+              <div class="label">已用</div>
+              <div class="value">2.41 TB</div>
+              <div class="hint">磁盘 4 TB · 可用 1.59 TB</div>
+            </div>
+            <div class="stat">
+              <div class="label">可释放</div>
+              <div class="value">180.4 GB</div>
+              <div class="hint">只算已入库物料，不含缓存</div>
+            </div>
+            <div class="stat warn">
+              <div class="label">作品 / 文件</div>
+              <div class="value">1,284 · 3,902</div>
+              <div class="hint">孤立 2 · 缺失 1 · 重复 4</div>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="search">
+              <span style="color:var(--text-3)">⌕</span>
+              <input id="q" placeholder="搜索作品或文件名">
+              <span class="kbd">Ctrl F</span>
+            </div>
+            <div class="chips">
+              <button class="chip on">全部<b>3902</b></button>
+              <button class="chip">视频<b>812</b></button>
+              <button class="chip">音频<b>2400</b></button>
+              <button class="chip">字幕<b>690</b></button>
+              <button class="chip">歌词<b>0</b></button>
+            </div>
+            <div class="seg">
+              <button class="on" data-view="ip">按作品</button>
+              <button data-view="file">按文件</button>
+            </div>
+          </div>
+
+          <div class="tablewrap" id="tablewrap">
+            <!-- 按作品 -->
+            <table id="tbl-ip">
+              <thead>
+                <tr>
+                  <th style="width:34px"><input class="check" type="checkbox" id="all-ip"></th>
+                  <th style="width:30%">作品</th>
+                  <th style="width:9%">类型</th>
+                  <th style="width:8%">物料</th>
+                  <th style="width:9%" class="num">时长</th>
+                  <th style="width:11%" class="num">大小</th>
+                  <th style="width:13%">更新时间</th>
+                  <th style="width:12%"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-size="18.6" data-name="银翼杀手 2049">
+                  <td><input class="check row" type="checkbox"></td>
+                  <td>
+                    <div class="name">银翼杀手 2049<span class="year">2017</span></div>
+                    <div class="path">movies/Blade.Runner.2049.2017.2160p.mkv</div>
+                  </td>
+                  <td><span class="badge">电影</span></td>
+                  <td>4</td>
+                  <td class="num">2h 44m</td>
+                  <td class="num">18.6 GB</td>
+                  <td>12-23 14:02</td>
+                  <td>
+                    <div class="ops">
+                      <button class="icon-btn" title="打开所在目录">⌂</button>
+                      <button class="icon-btn" title="更多">⋯</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="parent" data-size="9.2" data-name="幕府将军">
+                  <td><input class="check row" type="checkbox"></td>
+                  <td>
+                    <div class="name">幕府将军 · 第一季<span class="year">2024</span></div>
+                    <div class="path">tv/Shogun.S01/ (10 集)</div>
+                  </td>
+                  <td><span class="badge">剧集</span></td>
+                  <td>23</td>
+                  <td class="num">9h 48m</td>
+                  <td class="num">42.1 GB</td>
+                  <td>12-22 21:40</td>
+                  <td>
+                    <div class="ops">
+                      <button class="icon-btn" title="展开">▾</button>
+                      <button class="icon-btn" title="更多">⋯</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="child hidden">
+                  <td></td>
+                  <td><span class="name">S01E01 ·  Anjin</span></td>
+                  <td><span class="badge">单集</span></td>
+                  <td>3</td>
+                  <td class="num">1h 10m</td>
+                  <td class="num">6.8 GB</td>
+                  <td>12-22 21:40</td>
+                  <td></td>
+                </tr>
+                <tr data-size="0.7" data-name="星际穿越 原声">
+                  <td><input class="check row" type="checkbox"></td>
+                  <td>
+                    <div class="name">星际穿越 · 原声带<span class="year">2014</span></div>
+                    <div class="path">music/Interstellar.OST/ (16 首)</div>
+                  </td>
+                  <td><span class="badge">专辑</span></td>
+                  <td>16</td>
+                  <td class="num">1h 12m</td>
+                  <td class="num">702 MB</td>
+                  <td>12-21 09:15</td>
+                  <td>
+                    <div class="ops">
+                      <button class="icon-btn" title="打开所在目录">⌂</button>
+                      <button class="icon-btn" title="更多">⋯</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr data-size="2.1" data-name="爱死机">
+                  <td><input class="check row" type="checkbox"></td>
+                  <td>
+                    <div class="name">爱，死亡和机器人 · 第三季<span class="year">2022</span></div>
+                    <div class="path">tv/Love.Death.Robots.S03/</div>
+                  </td>
+                  <td><span class="badge">剧集</span> <span class="badge yellow">缺失 1</span></td>
+                  <td>9</td>
+                  <td class="num">3h 22m</td>
+                  <td class="num">12.4 GB</td>
+                  <td>12-20 18:03</td>
+                  <td>
+                    <div class="ops">
+                      <button class="icon-btn" title="打开所在目录">⌂</button>
+                      <button class="icon-btn" title="更多">⋯</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr data-size="0.02" data-name="花絮 未绑定">
+                  <td><input class="check row" type="checkbox"></td>
+                  <td>
+                    <div class="name">花絮合集.mkv</div>
+                    <div class="path">video/extras/bloopers.mkv</div>
+                  </td>
+                  <td><span class="badge">视频</span> <span class="badge yellow">孤立</span></td>
+                  <td>1</td>
+                  <td class="num">08m 12s</td>
+                  <td class="num">184 MB</td>
+                  <td>12-19 11:27</td>
+                  <td>
+                    <div class="ops">
+                      <button class="icon-btn" title="绑定到作品">⇢</button>
+                      <button class="icon-btn danger" title="删除">✕</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <!-- 按文件 -->
+            <table id="tbl-file" class="hidden">
+              <thead>
+                <tr>
+                  <th style="width:34px"><input class="check" type="checkbox" id="all-file"></th>
+                  <th style="width:32%">文件名</th>
+                  <th style="width:8%">类型</th>
+                  <th style="width:16%">编码 / 格式</th>
+                  <th style="width:7%">语言</th>
+                  <th style="width:10%" class="num">大小</th>
+                  <th style="width:10%">状态</th>
+                  <th style="width:10%"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-size="18.6" data-name="Blade.Runner.2049.mkv">
+                  <td><input class="check row2" type="checkbox"></td>
+                  <td>
+                    <div class="name">Blade.Runner.2049.2017.2160p.mkv</div>
+                    <div class="path">movies/ · 所属：银翼杀手 2049</div>
+                  </td>
+                  <td><span class="badge">视频</span></td>
+                  <td><span class="badge cyan">4K</span><span class="badge cyan">HDR</span><span class="badge">+1</span></td>
+                  <td>—</td>
+                  <td class="num">18.6 GB</td>
+                  <td>正常</td>
+                  <td><div class="ops"><button class="icon-btn" title="打开所在目录">⌂</button><button class="icon-btn" title="更多">⋯</button></div></td>
+                </tr>
+                <tr data-size="1.2" data-name="Blade.Runner.2049.zh.ass">
+                  <td><input class="check row2" type="checkbox"></td>
+                  <td>
+                    <div class="name">Blade.Runner.2049.zh.ass</div>
+                    <div class="path">subtitles/ · 所属：银翼杀手 2049</div>
+                  </td>
+                  <td><span class="badge">字幕</span></td>
+                  <td><span class="badge">ASS</span></td>
+                  <td>zh</td>
+                  <td class="num">1.2 MB</td>
+                  <td>正常</td>
+                  <td><div class="ops"><button class="icon-btn" title="打开所在目录">⌂</button><button class="icon-btn" title="更多">⋯</button></div></td>
+                </tr>
+                <tr data-size="0.18" data-name="Interstellar.01.flac">
+                  <td><input class="check row2" type="checkbox"></td>
+                  <td>
+                    <div class="name">01 · Dreaming of the Crash.flac</div>
+                    <div class="path">music/Interstellar.OST/ · 所属：星际穿越</div>
+                  </td>
+                  <td><span class="badge">音频</span></td>
+                  <td><span class="badge cyan">FLAC</span><span class="badge">24bit</span></td>
+                  <td>—</td>
+                  <td class="num">42.8 MB</td>
+                  <td>正常</td>
+                  <td><div class="ops"><button class="icon-btn" title="打开所在目录">⌂</button><button class="icon-btn" title="更多">⋯</button></div></td>
+                </tr>
+                <tr data-size="0.02" data-name="bloopers.mkv">
+                  <td><input class="check row2" type="checkbox"></td>
+                  <td>
+                    <div class="name">bloopers.mkv</div>
+                    <div class="path">video/extras/ · 未绑定</div>
+                  </td>
+                  <td><span class="badge">视频</span></td>
+                  <td><span class="badge">H.264</span></td>
+                  <td>—</td>
+                  <td class="num">184 MB</td>
+                  <td><span class="badge yellow">孤立</span></td>
+                  <td><div class="ops"><button class="icon-btn" title="打开所在目录">⌂</button><button class="icon-btn danger" title="删除">✕</button></div></td>
+                </tr>
+                <tr data-size="6.8" data-name="Shogun.S01E01.mkv">
+                  <td><input class="check row2" type="checkbox"></td>
+                  <td>
+                    <div class="name">Shogun.S01E01.1080p.mkv</div>
+                    <div class="path">tv/Shogun.S01/ · 所属：幕府将军 S01</div>
+                  </td>
+                  <td><span class="badge">视频</span></td>
+                  <td><span class="badge cyan">1080p</span><span class="badge">HEVC</span></td>
+                  <td>—</td>
+                  <td class="num">6.8 GB</td>
+                  <td><span class="badge red">缺失</span></td>
+                  <td><div class="ops"><button class="icon-btn" title="重新探测">↻</button><button class="icon-btn" title="更多">⋯</button></div></td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="selbar" id="selbar">
+              <span>已选 <b id="selcount">3</b> 项 · <b id="selsize">1.8 GB</b></span>
+              <div class="grow">
+                <button class="btn sm ghost">打开所在目录</button>
+                <button class="btn sm ghost">重新探测</button>
+                <button class="btn sm danger" id="btn-del">删除</button>
+                <button class="btn sm" id="btn-clear">取消</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 空库 / 未配置 -->
+        <div class="state" id="state-empty">
+          <div class="state-card">
+            <div class="big">▤</div>
+            <h3>这个目录还是空的</h3>
+            <p>把视频、音频或字幕拖进窗口，或点「添加文件」。文件会被复制到 resource 下的对应目录，原文件不会移动。</p>
+            <div class="acts">
+              <button class="btn primary">＋ 添加文件</button>
+              <button class="btn ghost">打开资源目录</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="state" id="state-gate">
+          <div class="state-card">
+            <div class="big">◈</div>
+            <h3>还没有设置资源目录</h3>
+            <p>resource 只存你自己的媒体与字幕，不上传、不经过任何服务器。<br>选择或新建一个目录后才能扫描与同步。</p>
+            <div class="acts">
+              <button class="btn primary">选择目录</button>
+              <button class="btn ghost">新建目录</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 抽屉 -->
+        <aside class="drawer" id="drawer">
+          <div class="drawer-head">
+            <div>
+              <h3>银翼杀手 2049</h3>
+              <div class="sub2">Blade Runner 2049 · 2017</div>
+            </div>
+            <button class="icon-btn x" id="drawer-close">✕</button>
+          </div>
+          <div class="hero">
+            <div class="poster"></div>
+            <div>
+              <div class="t">银翼杀手 2049</div>
+              <div class="o">Blade Runner 2049</div>
+              <div class="m">电影 · 2017 · 2h 44m · 18.6 GB</div>
+              <div class="badges">
+                <span class="badge cyan">4K</span>
+                <span class="badge cyan">HDR</span>
+                <span class="badge cyan">杜比全景声</span>
+              </div>
+            </div>
+          </div>
+          <div class="drawer-body">
+            <div class="dsec">
+              <h4>物料 · 4</h4>
+              <div class="mrow"><span class="badge cyan">主</span><span>Blade.Runner.2049.2160p.mkv</span><span class="grow">18.6 GB</span></div>
+              <div class="mrow"><span class="badge">音轨</span><span>TrueHD 7.1 · eng</span><span class="grow">6.1 GB</span></div>
+              <div class="mrow"><span class="badge">音轨</span><span>AC3 5.1 · 国语</span><span class="grow">640 MB</span></div>
+              <div class="mrow"><span class="badge">字幕</span><span>Blade.Runner.2049.zh.ass</span><span class="grow">1.2 MB</span></div>
+            </div>
+            <div class="dsec">
+              <h4>探测信息</h4>
+              <dl class="kv">
+                <dt>容器</dt><dd>Matroska</dd>
+                <dt>视频</dt><dd>HEVC Main 10 · 3840×2160 · 23.976</dd>
+                <dt>HDR</dt><dd>HDR10 / smpte2084</dd>
+                <dt>总码率</dt><dd>16.2 Mbps</dd>
+                <dt>路径</dt><dd>movies/Blade.Runner.2049.2017.2160p.mkv</dd>
+              </dl>
+            </div>
+            <div class="dsec">
+              <h4>绑定</h4>
+              <div class="mrow"><span>作品</span><span class="grow">银翼杀手 2049 · 主物料</span></div>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn sm ghost">打开所在目录</button>
+            <button class="btn sm ghost">重新探测</button>
+            <button class="btn sm danger" id="drawer-del">删除文件</button>
+          </div>
+        </aside>
+
+        <!-- 弹窗 -->
+        <div class="modal" id="modal">
+          <div class="dialog">
+            <h3>删除 3 个文件？</h3>
+            <p>合计 <b>1.8 GB</b>，会<b>同时从磁盘删除</b>，且无法撤销。手机下次同步不会自动传回这些文件。</p>
+            <div class="btns">
+              <button class="btn sm ghost" id="modal-cancel">取消</button>
+              <button class="btn sm danger" id="modal-ok">删除</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast">已删除 3 个文件，释放 1.8 GB</div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  /* 视图切换：顶部控制条与工具条分段联动 */
+  function setView(view) {
+    const isIp = view === 'ip';
+    $('#tbl-ip').classList.toggle('hidden', !isIp);
+    $('#tbl-file').classList.toggle('hidden', isIp);
+    $$('.seg button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+    $$('.controls .ctl[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+    clearSelection();
+  }
+  $$('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+
+  /* 勾选 */
+  function visibleTable() { return $('#tbl-ip').classList.contains('hidden') ? $('#tbl-file') : $('#tbl-ip'); }
+  function clearSelection() {
+    $$('tbody .row, tbody .row2').forEach(c => c.checked = false);
+    $$('thead .check').forEach(c => c.checked = false);
+    $$('tbody tr').forEach(tr => tr.classList.remove('sel'));
+    $('#selbar').classList.remove('show');
+  }
+  function updateSelection() {
+    const checks = Array.from(visibleTable().querySelectorAll('tbody .check'));
+    const picked = checks.filter(c => c.checked);
+    checks.forEach(c => c.closest('tr').classList.toggle('sel', c.checked));
+    const bar = $('#selbar');
+    bar.classList.toggle('show', picked.length > 0);
+    $('#selcount').textContent = picked.length;
+    const sum = picked.reduce((n, c) => n + parseFloat(c.closest('tr').dataset.size || 0), 0);
+    $('#selsize').textContent = sum >= 1 ? sum.toFixed(1) + ' GB' : Math.round(sum * 1024) + ' MB';
+  }
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'all-ip' || e.target.id === 'all-file') {
+      visibleTable().querySelectorAll('tbody .check').forEach(c => c.checked = e.target.checked);
+    }
+    if (e.target.classList.contains('check')) updateSelection();
+  });
+  $('#btn-clear').addEventListener('click', clearSelection);
+
+  /* 展开剧集子行 */
+  $$('.icon-btn').forEach(b => {
+    if (b.textContent.trim() === '▾') {
+      b.addEventListener('click', () => {
+        const row = b.closest('tr');
+        let next = row.nextElementSibling;
+        while (next && next.classList.contains('child')) {
+          next.classList.toggle('hidden');
+          next = next.nextElementSibling;
+        }
+        b.textContent = b.textContent.trim() === '▾' ? '▸' : '▾';
+      });
+    }
+  });
+
+  /* 抽屉 */
+  function openDrawer() { $('#drawer').classList.add('show'); }
+  function closeDrawer() { $('#drawer').classList.remove('show'); }
+  $('#btn-drawer').addEventListener('click', openDrawer);
+  $('#drawer-close').addEventListener('click', closeDrawer);
+  $$('tbody tr').forEach(tr => tr.addEventListener('dblclick', openDrawer));
+
+  /* 删除确认与提示 */
+  function openModal() { $('#modal').classList.add('show'); }
+  function closeModal() { $('#modal').classList.remove('show'); }
+  $('#btn-sel').addEventListener('click', () => {
+    const checks = Array.from(visibleTable().querySelectorAll('tbody .check'));
+    [0, 1, 2].forEach(i => { if (checks[i]) checks[i].checked = true; });
+    updateSelection();
+  });
+  $('#btn-del').addEventListener('click', openModal);
+  $('#drawer-del').addEventListener('click', openModal);
+  $('#modal-cancel').addEventListener('click', closeModal);
+  $('#modal-ok').addEventListener('click', () => {
+    closeModal(); closeDrawer(); clearSelection();
+    const t = $('#toast');
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2400);
+  });
+
+  /* 状态切换 */
+  $('#btn-empty').addEventListener('click', () => {
+    $('#normal').classList.add('hidden');
+    $('#state-gate').classList.remove('show');
+    $('#state-empty').classList.add('show');
+  });
+  $('#btn-gate').addEventListener('click', () => {
+    $('#normal').classList.add('hidden');
+    $('#state-empty').classList.remove('show');
+    $('#state-gate').classList.add('show');
+  });
+  $('#btn-reset').addEventListener('click', () => {
+    $('#state-empty').classList.remove('show');
+    $('#state-gate').classList.remove('show');
+    $('#normal').classList.remove('hidden');
+    closeDrawer(); closeModal(); clearSelection(); setView('ip');
+  });
+
+  /* 搜索：仅演示过滤 */
+  $('#q').addEventListener('input', (e) => {
+    const kw = e.target.value.trim().toLowerCase();
+    visibleTable().querySelectorAll('tbody tr').forEach(tr => {
+      const name = (tr.dataset.name || '').toLowerCase();
+      tr.style.display = (!kw || name.includes(kw)) ? '' : 'none';
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if ($('#modal').classList.contains('show')) return closeModal();
+      if ($('#drawer').classList.contains('show')) return closeDrawer();
+      return clearSelection();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault(); $('#q').focus();
+    }
+  });
+</script>
+</body>
+</html>

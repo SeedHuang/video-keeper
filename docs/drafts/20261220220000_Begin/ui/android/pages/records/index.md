@@ -56,3 +56,4 @@
 | [媒体库服务](../../../../servcies/android/library/index.md) | 回卷成季 / 专辑，补文件缺失状态 |
 | [FeedBack](../../components/FeedBack/index.md) | 清空 confirm 与删除 toast 的文案规则 |
 | [页面契约](../../../../types/android/pages.md) | `RecordsPageData` |
+| [预览](preview.html) | 本页的可交互静态稿 |

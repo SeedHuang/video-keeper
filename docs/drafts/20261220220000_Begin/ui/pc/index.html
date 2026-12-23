@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · PC 预览索引</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #08080f; }
+  body { color: var(--text); font-family: var(--font); line-height: 1.5; padding: 36px 24px 60px; position: relative; }
+  body::after {
+    content: ''; position: fixed; inset: 0; z-index: 90; pointer-events: none;
+    background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.014) 3px 4px);
+  }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--red); }
+
+  .wrap { max-width: 1320px; margin: 0 auto; }
+  .kicker { font-size: 11px; letter-spacing: .24em; text-transform: uppercase; color: var(--cyan); margin-bottom: 8px; }
+  h1 { font-size: 30px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 22px rgba(247,80,73,.5); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 13px; margin: 10px 0 6px; max-width: 860px; }
+  .sub b { color: var(--text); }
+  .meta-line { font-family: var(--mono); font-size: 11px; color: var(--text-3); margin-bottom: 26px; }
+  .meta-line b { color: var(--cyan); font-weight: 500; }
+
+  .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+  .chip { font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer; background: transparent; border: 1px solid var(--line); padding: 5px 12px; clip-path: var(--clip-sm); }
+  .chip:hover { border-color: var(--line-cyan); color: var(--text); }
+  .chip.on { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .toolbar .note { margin-left: auto; font-size: 10.5px; color: var(--text-3); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 18px; }
+  .card {
+    background: var(--container); border: 1px solid var(--line); clip-path: var(--cyber-clip);
+    display: flex; flex-direction: column; overflow: hidden; position: relative;
+    transition: border-color 160ms, transform 160ms;
+  }
+  .card:hover { border-color: var(--line-cyan); transform: translateY(-2px); }
+  .card-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 10px; }
+  .idx { font-family: var(--mono); font-size: 11px; color: var(--text-3); border: 1px solid var(--line); padding: 1px 6px; margin-top: 1px; }
+  .card-head h2 { font-size: 15px; font-weight: 600; letter-spacing: .01em; }
+  .card-head .desc { font-size: 11px; color: var(--text-3); margin-top: 3px; line-height: 1.6; }
+  .flag { margin-left: auto; font-size: 9.5px; letter-spacing: .08em; padding: 1px 6px; border: 1px solid var(--line); color: var(--text-3); white-space: nowrap; }
+  .flag.cyan { color: var(--cyan); border-color: var(--line-cyan); }
+  .flag.yellow { color: var(--yellow); border-color: rgba(240,181,55,.4); }
+
+  .thumb { position: relative; height: 230px; overflow: hidden; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #08080f; }
+  .thumb iframe {
+    width: 1380px; height: 820px; border: 0;
+    transform: scale(.276); transform-origin: top left;
+    pointer-events: none; background: #08080f;
+  }
+  .thumb::after {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(8,8,15,0) 55%, rgba(8,8,15,.75) 100%);
+    pointer-events: none;
+  }
+  .thumb .open {
+    position: absolute; inset: 0; z-index: 2;
+    display: flex; align-items: flex-end; justify-content: flex-end; padding: 12px;
+    text-decoration: none;
+  }
+  .thumb .open span {
+    font-size: 11px; color: var(--cyan); border: 1px solid var(--line-cyan);
+    background: rgba(14,14,23,.8); padding: 4px 10px; clip-path: var(--clip-sm);
+    opacity: 0; transform: translateY(4px); transition: opacity 160ms, transform 160ms;
+  }
+  .card:hover .thumb .open span { opacity: 1; transform: translateY(0); }
+
+  .card-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; }
+  .link { font-size: 11.5px; color: var(--text-3); text-decoration: none; border-bottom: 1px dashed var(--line); padding-bottom: 1px; }
+  .link:hover { color: var(--cyan); border-color: var(--line-cyan); }
+  .card-foot .right { margin-left: auto; display: flex; gap: 12px; }
+
+  .foot { margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-3); display: flex; flex-wrap: wrap; gap: 16px; }
+  .foot a { color: var(--text-2); text-decoration: none; border-bottom: 1px dashed var(--line); }
+  .foot a:hover { color: var(--cyan); }
+  .foot .right { margin-left: auto; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">UI / PC / Preview Index</div>
+  <h1>PC <em>PREVIEWS</em></h1>
+  <p class="sub">
+    Electron 端页面预览索引：每张卡都是<b>真实页面</b>的缩略渲染，点开即交互。
+    页面规格在 <b>pages/*/index.md</b>，契约在 <b>types/pc/pages.md</b>。
+  </p>
+  <div class="meta-line">SHELL : SIDEBAR + DRAWER &nbsp;·&nbsp; THEME : DARK / CYBER &nbsp;·&nbsp; TOKENS : designtoken</div>
+
+  <div class="toolbar">
+    <button class="chip on" data-filter="all">全部</button>
+    <button class="chip" data-filter="main">主壳页面</button>
+    <button class="chip" data-filter="flow">首次运行与登录</button>
+    <span class="note">缩略图为静态渲染，交互请点开</span>
+  </div>
+
+  <div class="grid" id="grid">
+    <!-- 概览 -->
+    <article class="card" data-kind="main">
+      <div class="card-head">
+        <span class="idx">01</span>
+        <div>
+          <h2>概览</h2>
+          <div class="desc">库统计、最近入库、后台任务、同步与存储，一块失败不拖垮整页。</div>
+        </div>
+        <span class="flag cyan">OVERVIEW</span>
+      </div>
+      <div class="thumb">
+        <iframe src="pages/overview/preview.html" loading="lazy" title="概览预览"></iframe>
+        <a class="open" href="pages/overview/preview.html" target="_blank"><span>打开预览 ↗</span></a>
+      </div>
+      <div class="card-foot">
+        <a class="link" href="pages/overview/index.md" target="_blank">页面规格</a>
+        <div class="right"><a class="link" href="../../types/pc/pages.md" target="_blank">契约</a></div>
+      </div>
+    </article>
+
+    <!-- 资源管理 -->
+    <article class="card" data-kind="main">
+      <div class="card-head">
+        <span class="idx">02</span>
+        <div>
+          <h2>资源管理</h2>
+          <div class="desc">按作品 / 按文件双视图、勾选条、详情抽屉与危险删除确认。</div>
+        </div>
+        <span class="flag cyan">LIBRARY</span>
+      </div>
+      <div class="thumb">
+        <iframe src="pages/library/preview.html" loading="lazy" title="资源管理预览"></iframe>
+        <a class="open" href="pages/library/preview.html" target="_blank"><span>打开预览 ↗</span></a>
+      </div>
+      <div class="card-foot">
+        <a class="link" href="pages/library/index.md" target="_blank">页面规格</a>
+        <div class="right"><a class="link" href="../../types/pc/pages.md" target="_blank">契约</a></div>
+      </div>
+    </article>
+
+    <!-- 抓取与待确认 -->
+    <article class="card" data-kind="main">
+      <div class="card-head">
+        <span class="idx">03</span>
+        <div>
+          <h2>抓取与待确认</h2>
+          <div class="desc">任务、结果确认、字幕补全；配额硬约束，低置信度不批量通过。</div>
+        </div>
+        <span class="flag yellow">CRAWL</span>
+      </div>
+      <div class="thumb">
+        <iframe src="pages/crawler/preview.html" loading="lazy" title="抓取与待确认预览"></iframe>
+        <a class="open" href="pages/crawler/preview.html" target="_blank"><span>打开预览 ↗</span></a>
+      </div>
+      <div class="card-foot">
+        <a class="link" href="pages/crawler/index.md" target="_blank">页面规格</a>
+        <div class="right"><a class="link" href="../../types/pc/pages.md" target="_blank">契约</a></div>
+      </div>
+    </article>
+
+    <!-- 配方库 -->
+    <article class="card" data-kind="main">
+      <div class="card-head">
+        <span class="idx">04</span>
+        <div>
+          <h2>配方库</h2>
+          <div class="desc">抓取页第四 Tab：YAML 编辑、结构校验、试跑样本与版本冲突。</div>
+        </div>
+        <span class="flag yellow">RECIPES</span>
+      </div>
+      <div class="thumb">
+        <iframe src="pages/recipes/preview.html" loading="lazy" title="配方库预览"></iframe>
+        <a class="open" href="pages/recipes/preview.html" target="_blank"><span>打开预览 ↗</span></a>
+      </div>
+      <div class="card-foot">
+        <a class="link" href="pages/recipes/index.md" target="_blank">页面规格</a>
+        <div class="right"><a class="link" href="../../types/pc/pages.md" target="_blank">契约</a></div>
+      </div>
+    </article>
+
+    <!-- 同步与设备 -->
+    <article class="card" data-kind="main">
+      <div class="card-head">
+        <span class="idx">05</span>
+        <div>
+          <h2>同步与设备</h2>
+          <div class="desc">监听端口、绑定手机、配对卡与拒收记录；不镜像手机任务进度。</div>
+        </div>
+        <span class="flag cyan">SYNC</span>
+      </div>
+      <div class="thumb">
+        <iframe src="pages/sync/preview.html" loading="lazy" title="同步与设备预览"></iframe>
+        <a class="open" href="pages/sync/preview.html" target="_blank"><span>打开预览 ↗</span></a>
+      </div>
+      <div class="card-foot">
+        <a class="link" href="pages/sync/index.md" target="_blank">页面规格</a>
+        <div class="right"><a class="link" href="../../types/pc/pages.md" target="_blank">契约</a></div>
+      </div>
+    </article>
+
+    <!-- 设置 -->
+    <article class="card" data-kind="main">
+      <div class="card-head">
+        <span class="idx">06</span>
+        <div>
+          <h2>设置</h2>
+          <div class="desc">目录、端口、同步基线、字幕 token、账号安全；逐项即时保存。</div>
+        </div>
+        <span class="flag cyan">SETTINGS</span>
+      </div>
+      <div class="thumb">
+        <iframe src="pages/settings/preview.html" loading="lazy" title="设置预览"></iframe>
+        <a class="open" href="pages/settings/preview.html" target="_blank"><span>打开预览 ↗</span></a>
+      </div>
+      <div class="card-foot">
+        <a class="link" href="pages/settings/index.md" target="_blank">页面规格</a>
+        <div class="right"><a class="link" href="../../types/pc/pages.md" target="_blank">契约</a></div>
+      </div>
+    </article>
+
+    <!-- 壳层与托盘 -->
+    <article class="card" data-kind="main">
+      <div class="card-head">
+        <span class="idx">07</span>
+        <div>
+          <h2>壳层与托盘</h2>
+          <div class="desc">点 X 只收起；托盘右键退出；同步与抓取完成/失败发 Windows 通知。</div>
+        </div>
+        <span class="flag cyan">SHELL</span>
+      </div>
+      <div class="thumb">
+        <iframe src="shell/preview.html" loading="lazy" title="壳层与托盘预览"></iframe>
+        <a class="open" href="shell/preview.html" target="_blank"><span>打开预览 ↗</span></a>
+      </div>
+      <div class="card-foot">
+        <a class="link" href="shell/index.md" target="_blank">页面规格</a>
+        <div class="right"><a class="link" href="../../types/pc/index.md" target="_blank">类型</a></div>
+      </div>
+    </article>
+
+    <!-- 首次运行与登录 -->
+    <article class="card" data-kind="flow">
+      <div class="card-head">
+        <span class="idx">08</span>
+        <div>
+          <h2>首次运行与登录</h2>
+          <div class="desc">选目录 → 建管理员 → 配对 → 完成；登录支持密码与手机扫码。</div>
+        </div>
+        <span class="flag">FIRST RUN</span>
+      </div>
+      <div class="thumb">
+        <iframe src="pages/onboarding/preview.html" loading="lazy" title="首次运行与登录预览"></iframe>
+        <a class="open" href="pages/onboarding/preview.html" target="_blank"><span>打开预览 ↗</span></a>
+      </div>
+      <div class="card-foot">
+        <a class="link" href="pages/onboarding/index.md" target="_blank">页面规格</a>
+        <div class="right"><a class="link" href="../../types/pc/pages.md" target="_blank">契约</a></div>
+      </div>
+    </article>
+  </div>
+
+  <div class="foot">
+    <a href="index.md" target="_blank">页面总览 index.md</a>
+    <a href="../../types/ui.md" target="_blank">跨端视图基元</a>
+    <a href="../../servcies/pc/index.md" target="_blank">PC 服务总览</a>
+    <span class="right">STATIC HUB · NO BUILD STEP</span>
+  </div>
+</div>
+
+<script>
+  const chips = Array.from(document.querySelectorAll('.chip'));
+  const cards = Array.from(document.querySelectorAll('.card'));
+  chips.forEach(c => c.addEventListener('click', () => {
+    chips.forEach(x => x.classList.toggle('on', x === c));
+    const f = c.dataset.filter;
+    cards.forEach(card => {
+      card.style.display = (f === 'all' || card.dataset.kind === f) ? '' : 'none';
+    });
+  }));
+</script>
+</body>
+</html>

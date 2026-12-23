@@ -93,9 +93,9 @@
   <section class="group">
     <div class="group-head"><h2><b>01</b> 组件规范</h2><span class="meta">按钮 / 卡片 / 行 / 列表 / 反馈</span></div>
     <div class="grid">
-      <a class="item" href="components/card/preivew.html">
+      <a class="item" href="components/card/preview.html">
         <div class="top"><span class="name">卡片</span><span class="tag">组件</span></div>
-        <div class="path">components/card/preivew.html</div>
+        <div class="path">components/card/preview.html</div>
         <div class="desc">大卡 / 中卡 / 列表卡 / 紧凑行 / 同步卡，含叠层、标签框与按住两态。</div>
         <ul>
           <li>大卡、中卡：标签与标题叠在封面内，标题单行省略</li>
@@ -162,7 +162,7 @@
 
   <!-- 页面 -->
   <section class="group">
-    <div class="group-head"><h2><b>02</b> 页面方案</h2><span class="meta">首页 / 音频 / 视频 / 搜索 / 结果 / 专辑 / 同步 / 详情 / 布局</span></div>
+    <div class="group-head"><h2><b>02</b> 页面方案</h2><span class="meta">首页 / 音频 / 视频 / 搜索 / 结果 / 专辑 / 记录 / 同步 / 详情 / 布局</span></div>
     <div class="grid">
       <a class="item" href="pages/home/preview.html">
         <div class="top"><span class="name">首页</span><span class="tag">页面</span></div>
@@ -176,6 +176,19 @@
           <li>回卷：集→季、曲→专辑、章→有声书</li>
         </ul>
         <div class="foot">文档：<code>pages/home/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/records/preview.html">
+        <div class="top"><span class="name">播放记录</span><span class="tag">页面</span></div>
+        <div class="path">pages/records/preview.html</div>
+        <div class="desc">二级页面：按类别看全部记录，行是回卷后的季 / 专辑 / 单条，长按删一条，右上角清空。</div>
+        <ul>
+          <li>类别 chips：全部 + 六类，进入时预选来源组</li>
+          <li>长按删除不确认，只删记录不动文件；清空走危险 confirm</li>
+          <li>文件缺失的行压暗并标「文件缺失」</li>
+          <li>空态给「去同步」，与「没有更多」文案分开</li>
+        </ul>
+        <div class="foot">文档：<code>pages/records/index.md</code></div>
       </a>
 
       <a class="item" href="pages/login/preview.html">
@@ -217,9 +230,9 @@
         <div class="foot">文档：<code>pages/videoHome/index.md</code></div>
       </a>
 
-      <a class="item" href="pages/Search/preview.html">
+      <a class="item" href="pages/search/preview.html">
         <div class="top"><span class="name">搜索</span><span class="tag">页面</span></div>
-        <div class="path">pages/Search/preview.html</div>
+        <div class="path">pages/search/preview.html</div>
         <div class="desc">搜索页四态：首次进入、有历史、输入中建议、拼音命中。</div>
         <ul>
           <li>进入自动聚焦 + 弹键盘，无历史只有一句说明</li>
@@ -227,12 +240,12 @@
           <li>建议最多 5 条，点击直达详情页</li>
           <li>拼音命中时高亮仍落原文</li>
         </ul>
-        <div class="foot">文档：<code>pages/Search/index.md</code></div>
+        <div class="foot">文档：<code>pages/search/index.md</code></div>
       </a>
 
-      <a class="item" href="pages/SearchResult/preview.html">
+      <a class="item" href="pages/searchResult/preview.html">
         <div class="top"><span class="name">搜索结果</span><span class="tag">页面</span></div>
-        <div class="path">pages/SearchResult/preview.html</div>
+        <div class="path">pages/searchResult/preview.html</div>
         <div class="desc">结果页四态：全部混排、切类型 + 排序弹层、无结果、查询失败。</div>
         <ul>
           <li>不分组，按相关度混排，chip 只列有结果的类型</li>
@@ -240,7 +253,7 @@
           <li>分组节点显示「12 集」「8 首」，文件缺失压暗标记</li>
           <li>失败只报一句 + 重试，旧结果保留</li>
         </ul>
-        <div class="foot">文档：<code>pages/SearchResult/index.md</code></div>
+        <div class="foot">文档：<code>pages/searchResult/index.md</code></div>
       </a>
 
       <a class="item" href="pages/syncCenter/preview.html">
@@ -338,8 +351,8 @@
       <a class="doclink" href="pages/login/index.md">pages/login/index.md · 登录</a>
       <a class="doclink" href="pages/soundHome/index.md">pages/soundHome/index.md · 音频首页</a>
       <a class="doclink" href="pages/videoHome/index.md">pages/videoHome/index.md · 视频首页</a>
-      <a class="doclink" href="pages/Search/index.md">pages/Search/index.md · 搜索</a>
-      <a class="doclink" href="pages/SearchResult/index.md">pages/SearchResult/index.md · 搜索结果</a>
+      <a class="doclink" href="pages/search/index.md">pages/search/index.md · 搜索</a>
+      <a class="doclink" href="pages/searchResult/index.md">pages/searchResult/index.md · 搜索结果</a>
       <a class="doclink" href="pages/layout/index.md">pages/layout/index.md · 布局</a>
       <a class="doclink" href="pages/album/index.md">pages/album/index.md · 专辑</a>
       <a class="doclink" href="pages/videoDetail/index.md">pages/videoDetail/index.md · 视频详情</a>

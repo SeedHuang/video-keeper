@@ -98,5 +98,17 @@ interface PCSettings {
    * @default 5
    */
   lockoutMinutes: number;
+  /**
+   * 同步完成 / 失败时发 Windows 通知
+   *
+   * @default true
+   */
+  notifySync: boolean;
+  /**
+   * 抓取完成 / 失败时发 Windows 通知
+   *
+   * @default true
+   */
+  notifyCrawl: boolean;
 }
 ```

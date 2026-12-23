@@ -44,7 +44,7 @@ PC 端专属类型见 [../pc/index.md](../pc/index.md)。
 | `IconButton` + `BottomNavItemVM` | 不合并 | 一个是列表节点（角标、置灰），一个是导航项（选中、运行态）；共同只有 icon/label |
 | `FilterChipVM` + `TabVM` | 不合并 | chip 有 `count` / `disabled`，Tab 有 `badge` 与切换语义 |
 | `CompactRow` + `CardBase` | 不合并 | 紧凑行没有封面与时长，继承会塞入空字段；两者都是列表节点，但不是同一种渲染 |
-| `SyncPendingItemVM` + `SyncExcludedItemVM` + `SyncFailureVM` | 不合并 | 交集只有 `path`；时间字段分别是 `eventAt` / `deletedAt` / 无，语义不同 |
+| `SyncPendingItemVM` + `SyncExcludedItemVM` + `FailureVM` | 不合并 | 交集只有 `path`；时间字段分别是 `eventAt` / `deletedAt` / 无，语义不同 |
 | `StorageRowVM` + `CardBase` | 不合并 | 存储行可勾选、可展开，卡片只做展示 |
 | 各 `*PageData` | 不建 `PageBase` | 页面之间没有共同业务字段；复用已由 `ListBlock` / `SectionVM` / `LayoutPageData` 组合完成 |
 | `ToastVM` + `DialogVM` | 不合并 | Toast 不打断、无按钮；Dialog 是模态并必须回应，只共享 `id` / `message` |
@@ -52,6 +52,8 @@ PC 端专属类型见 [../pc/index.md](../pc/index.md)。
 ## 组件类型关系
 
 与根 [index.md](../../index.md) 的 IP / 文件图同一套记法：`<|--` 继承、`*--` 组合、`-->` 引用。字段只列判别性字段，完整定义见各组件文件。
+
+`ActionVM` / `StorageRowVM` / `StorageSummaryVM` / `BoundDeviceVM` / `FailureVM` / `DialogBaseVM` / `ToastVM` / `MediaHeroVM` 已上移到 [跨端视图基元](../ui.md)，图中保留这些节点只为看关系，字段以基元文件为准。
 
 ```mermaid
 classDiagram
@@ -297,7 +299,7 @@ classDiagram
     class BottomNavVM
     class SyncPendingItemVM
     class SyncExcludedItemVM
-    class SyncFailureVM
+    class FailureVM
     class StorageRowVM
     class SettingItemVM
     class StorageSummaryVM
@@ -340,7 +342,7 @@ classDiagram
     SyncCenterPageData *-- SyncCard : task
     SyncCenterPageData --> SyncPendingItemVM : pending
     SyncCenterPageData --> SyncExcludedItemVM : excluded
-    SyncCenterPageData --> SyncFailureVM : failures
+    SyncCenterPageData --> FailureVM : failures
     SyncCenterPageData --> StorageRowVM : storage
 
     LayoutPageData *-- TopBarVM : topBar

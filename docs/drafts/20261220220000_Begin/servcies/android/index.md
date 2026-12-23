@@ -27,6 +27,9 @@ flowchart LR
     subgraph PC["PC 端服务"]
         PUSER["PC 用户服务"]
         PSYNC["PC 同步服务"]
+        PLIB["PC 资源库服务"]
+        PCONF["PC 配置服务"]
+        PCRAWL["PC 抓取服务"]
     end
 
     UI --> USER
@@ -53,7 +56,7 @@ flowchart LR
 - **双向只读不构成写循环**：媒体库与播放记录互相只读，但都不写对方表；同步服务是唯一同时驱动两者的服务。
 - **配置不反向依赖同步**：同步启动时取一次 `getEffective()`，任务期间不重读；配置变更只广播，不直接改任务。
 - **用户服务不碰内容**：只给同步服务一个 `Grant / Denial`，不读媒体库、不读同步表。
-- **PC 端是外部边界**：Android 服务不读 PC 数据库，只按 [PC 同步服务](../pc/sync/index.md) 与 [PC 用户服务](../pc/user/index.md) 的端点交互。
+- **PC 端是外部边界**：Android 服务不读 PC 数据库，只按 [PC 同步服务](../pc/sync/index.md) 与 [PC 用户服务](../pc/user/index.md) 的端点交互；PC 侧的资源库与抓取服务不直接对手机开放，只影响下发内容。
 
 ## 一次同步任务的依赖链
 
@@ -90,3 +93,5 @@ sequenceDiagram
 | [ui/android/pages/layout/index.md](../../ui/android/pages/layout/index.md) | 页面骨架与底部导航 |
 | [PC 端同步服务](../pc/sync/index.md) | Android 同步服务的对端 |
 | [PC 端用户服务](../pc/user/index.md) | Android 用户服务的对端 |
+| [PC 服务总览](../pc/index.md) | PC 五个服务的边界与依赖方向 |
+| [错误码](../../errors.md) | 全项目错误码与重试约定 |

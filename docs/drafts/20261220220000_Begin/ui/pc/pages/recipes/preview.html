@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIDEO KEEPER · 配方库（PC）</title>
+<style>
+  /* Token 来源：ui/android/designtoken/index.md */
+  :root {
+    --cyber-clip: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --clip-sm: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+    --bg: #0E0E17; --container: #161616; --elevated: #1A1A26;
+    --overlay: rgba(6,6,12,.72);
+    --red: #F75049; --cyan: #5EF6FF; --green: #1DED83; --yellow: #F0B537;
+    --text: #F2F2F5; --text-2: rgba(255,255,255,.72); --text-3: rgba(255,255,255,.42);
+    --line: rgba(255,255,255,.08); --line-cyan: rgba(94,246,255,.3); --line-red: rgba(247,80,73,.5);
+    --cyan-soft: rgba(94,246,255,.1);
+    --font: 'Rajdhani', -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --mono: 'Cascadia Code', 'Consolas', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #08080f; }
+  body { color: var(--text); font-family: var(--font); line-height: 1.5; padding: 28px 20px 60px; position: relative; }
+  body::after { content: ''; position: fixed; inset: 0; z-index: 90; pointer-events: none; background: repeating-linear-gradient(transparent 0 3px, rgba(255,255,255,.014) 3px 4px); }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2a2a38; }
+
+  .page { max-width: 1420px; margin: 0 auto; }
+  .kicker { font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); margin-bottom: 6px; }
+  h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; text-transform: uppercase; text-shadow: 0 0 18px rgba(247,80,73,.5); }
+  h1 em { font-style: normal; color: var(--red); }
+  .sub { color: var(--text-2); font-size: 12.5px; margin: 8px 0 18px; max-width: 920px; }
+  .sub b { color: var(--text); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 11.5px; color: var(--text-3); border: 1px solid var(--line); background: var(--container); padding: 10px 12px; margin-bottom: 16px; clip-path: var(--clip-sm); }
+  .ctl { font: inherit; font-size: 11.5px; color: var(--text-2); cursor: pointer; background: transparent; border: 1px solid var(--line); padding: 5px 10px; clip-path: var(--clip-sm); }
+  .ctl:hover { color: var(--text); border-color: var(--line-cyan); }
+
+  .app { width: 1380px; max-width: 100%; height: 820px; background: var(--bg); border: 1px solid var(--line); clip-path: var(--cyber-clip); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .titlebar { height: 36px; flex: 0 0 36px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #0b0b13; border-bottom: 1px solid var(--line); }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 8px; height: 8px; display: block; background: #2c2c3a; }
+  .dots i:nth-child(1) { background: var(--red); }
+  .appname { font-size: 10.5px; letter-spacing: .18em; color: var(--text-3); text-transform: uppercase; }
+  .titlebar .right { margin-left: auto; font-size: 10px; color: var(--text-3); }
+
+  .shell { flex: 1; display: flex; min-height: 0; }
+  .sidebar { width: 208px; flex: 0 0 208px; background: #101018; border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .brand { font-size: 11px; letter-spacing: .2em; color: var(--text-3); padding: 4px 8px 12px; }
+  .brand b { color: var(--cyan); font-weight: 600; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 9px 10px; font-size: 12.5px; color: var(--text-2); position: relative; }
+  .nav .ic { width: 18px; text-align: center; color: var(--text-3); font-size: 13px; }
+  .nav:hover { background: rgba(255,255,255,.03); }
+  .nav.active { background: var(--cyan-soft); color: var(--text); }
+  .nav.active .ic { color: var(--cyan); }
+  .nav.active::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--cyan); }
+  .nav .badge { margin-left: auto; font-size: 10px; color: var(--yellow); border: 1px solid rgba(240,181,55,.4); padding: 0 5px; font-family: var(--mono); }
+  .side-foot { margin-top: auto; font-size: 10px; color: var(--text-3); padding: 8px; line-height: 1.7; }
+  .side-foot b { color: var(--text-2); font-weight: 500; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+  .topbar { height: 62px; flex: 0 0 62px; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--container); }
+  .topbar h2 { font-size: 16px; font-weight: 600; }
+  .topbar .meta { font-size: 10.5px; color: var(--text-3); font-family: var(--mono); margin-top: 1px; }
+  .top-actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn { font: inherit; font-size: 12px; cursor: pointer; color: var(--text); background: transparent; border: 1px solid var(--line); padding: 7px 13px; clip-path: var(--clip-sm); display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover { border-color: var(--line-cyan); }
+  .btn.primary { color: var(--cyan); border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .btn.ghost { color: var(--text-2); }
+  .btn.sm { padding: 4px 9px; font-size: 11px; }
+  .btn[disabled] { opacity: .4; cursor: not-allowed; }
+
+  .tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--line); background: var(--container); }
+  .tab { font: inherit; font-size: 12.5px; color: var(--text-3); background: transparent; border: 0; padding: 8px 14px 10px; cursor: pointer; border-bottom: 2px solid transparent; }
+  .tab b { font-family: var(--mono); font-weight: 500; margin-left: 5px; font-size: 11px; }
+  .tab.on { color: var(--text); border-bottom-color: var(--cyan); }
+  .tab.on b { color: var(--cyan); }
+
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+  .search { display: flex; align-items: center; gap: 8px; width: 280px; background: #0d0d15; border: 1px solid var(--line); padding: 6px 10px; clip-path: var(--clip-sm); font-size: 12px; color: var(--text-3); }
+  .toolbar .right { margin-left: auto; display: flex; gap: 8px; }
+
+  .tablewrap { flex: 1; overflow: auto; padding: 0 20px 30px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th { position: sticky; top: 0; z-index: 2; text-align: left; font-size: 10px; letter-spacing: .1em; color: var(--text-3); text-transform: uppercase; font-weight: 500; padding: 10px; background: var(--bg); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,.05); color: var(--text-2); }
+  tbody tr:hover { background: rgba(255,255,255,.025); }
+  .name { color: var(--text); font-weight: 500; }
+  .meta { color: var(--text-3); font-size: 11px; font-family: var(--mono); margin-top: 1px; }
+  .badge { display: inline-block; font-size: 9.5px; padding: 1px 5px; border: 1px solid var(--line); color: var(--text-3); }
+  .badge.cyan { color: var(--cyan); border-color: var(--line-cyan); }
+  .badge.green { color: var(--green); border-color: rgba(29,237,131,.4); }
+  .badge.yellow { color: var(--yellow); border-color: rgba(240,181,55,.4); }
+  .ops { display: flex; gap: 6px; justify-content: flex-end; }
+  .linkbtn { font: inherit; font-size: 11px; color: var(--text-3); background: transparent; border: 0; cursor: pointer; padding: 2px 4px; }
+  .linkbtn:hover { color: var(--cyan); }
+  .linkbtn.danger:hover { color: var(--red); }
+  .switch { width: 28px; height: 15px; border: 1px solid var(--line); background: #0d0d15; display: inline-block; position: relative; cursor: pointer; vertical-align: -2px; }
+  .switch i { position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; background: var(--text-3); }
+  .switch.on { border-color: var(--line-cyan); background: var(--cyan-soft); }
+  .switch.on i { left: 15px; background: var(--cyan); }
+
+  /* 编辑抽屉 */
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 900px; z-index: 20;
+    background: #12121b; border-left: 1px solid var(--line-cyan);
+    display: none; flex-direction: column; box-shadow: -24px 0 48px rgba(0,0,0,.55);
+  }
+  .drawer.show { display: flex; }
+  .drawer-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; gap: 10px; }
+  .drawer-head h3 { font-size: 14px; font-weight: 600; }
+  .drawer-head .s { font-size: 11px; color: var(--text-3); margin-top: 2px; font-family: var(--mono); }
+  .drawer-body { flex: 1; display: flex; min-height: 0; }
+  .editor { flex: 1; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  .editor .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 10.5px; color: var(--text-3); }
+  .editor .bar .right { margin-left: auto; display: flex; gap: 8px; }
+  .code { flex: 1; display: flex; min-height: 0; background: #0c0c14; }
+  .gutter {
+    width: 42px; flex: 0 0 42px; padding: 10px 6px 10px 0; text-align: right;
+    font-family: var(--mono); font-size: 11.5px; line-height: 18px; color: var(--text-3);
+    border-right: 1px solid var(--line); overflow: hidden; user-select: none;
+  }
+  textarea {
+    flex: 1; width: 100%; resize: none; border: 0; outline: 0; background: transparent;
+    color: var(--text); font-family: var(--mono); font-size: 11.5px; line-height: 18px;
+    padding: 10px 12px; tab-size: 2; white-space: pre; overflow: auto;
+  }
+  .side { width: 268px; flex: 0 0 268px; display: flex; flex-direction: column; min-height: 0; background: #101018; }
+  .side .sec { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .side h4 { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); font-weight: 500; margin-bottom: 8px; }
+  .pstate { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .dot { width: 7px; height: 7px; display: inline-block; background: var(--text-3); }
+  .dot.ok { background: var(--green); }
+  .dot.bad { background: var(--red); }
+  .dot.busy { background: var(--yellow); }
+  .kv { display: grid; grid-template-columns: 78px 1fr; gap: 5px 8px; font-size: 11px; }
+  .kv dt { color: var(--text-3); }
+  .kv dd { color: var(--text-2); font-family: var(--mono); word-break: break-all; }
+  .errs { font-size: 11px; color: var(--text-3); line-height: 1.7; }
+  .errs div { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
+  .errs b { color: var(--red); font-family: var(--mono); font-weight: 500; margin-right: 6px; }
+  .try { padding: 12px 14px; }
+  .try .inp { display: flex; gap: 8px; }
+  .try input { flex: 1; background: #0c0c14; border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 11.5px; padding: 6px 8px; outline: 0; }
+  .samples { margin-top: 10px; display: none; }
+  .samples.show { display: block; }
+  .samples .row { display: flex; justify-content: space-between; font-size: 11px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .samples .row span:last-child { color: var(--text-3); font-family: var(--mono); }
+  .drawer-foot { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+  .drawer-foot .grow { margin-left: auto; display: flex; gap: 8px; }
+  .foot-note { font-size: 10.5px; color: var(--text-3); }
+
+  .toast { position: absolute; right: 20px; bottom: 20px; z-index: 60; background: rgba(26,26,38,.92); border-left: 2px solid var(--green); padding: 10px 16px; font-size: 12px; clip-path: var(--clip-sm); opacity: 0; transform: translateY(8px); transition: opacity 160ms, transform 160ms; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .modal { position: absolute; inset: 0; z-index: 70; background: var(--overlay); display: none; align-items: center; justify-content: center; }
+  .modal.show { display: flex; }
+  .dialog { width: 390px; background: var(--elevated); border: 1px solid var(--line-red); clip-path: var(--cyber-clip); padding: 20px; }
+  .dialog.wide { width: 540px; border-color: var(--line-cyan); }
+  .drop { border: 1px dashed var(--line); padding: 22px 16px; text-align: center; font-size: 11.5px; color: var(--text-3); line-height: 1.8; margin-top: 12px; }
+  .drop.hot { border-color: var(--line-cyan); background: var(--cyan-soft); color: var(--text-2); }
+  .drop b { color: var(--cyan); font-weight: 500; cursor: pointer; }
+  .imp-file { font-family: var(--mono); font-size: 11px; color: var(--text-2); margin-top: 8px; word-break: break-all; }
+  .imp-preview { display: none; margin-top: 12px; border: 1px solid var(--line); background: #0f0f18; padding: 10px 12px; }
+  .imp-preview.show { display: block; }
+  .imp-preview .vt { font-size: 11px; color: var(--green); margin-bottom: 6px; }
+  .imp-preview .vt.bad { color: var(--red); }
+  .imp-preview .yv { margin-top: 8px; font-family: var(--mono); font-size: 10.5px; line-height: 1.6; color: var(--text-3); white-space: pre; max-height: 90px; overflow: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+  .conflict { display: none; margin-top: 10px; border: 1px solid rgba(240,181,55,.4); background: rgba(240,181,55,.08); padding: 8px 10px; font-size: 11px; color: var(--text-2); }
+  .conflict.show { display: block; }
+  .conflict b { color: var(--yellow); }
+  .conflict .acts { display: flex; gap: 8px; margin-top: 8px; }
+  .dialog h3 { font-size: 14px; margin-bottom: 8px; }
+  .dialog p { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+  .dialog p b { color: var(--red); }
+  .dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="kicker">UI / PC / 配方库</div>
+  <h1>RECIPES <em>/ YAML</em></h1>
+  <p class="sub">
+    抓取页第四个 Tab：YAML 描述入口、分页、字段与归一化。<b>解析与结构校验通过才能保存</b>，运行中的任务永远用创建时的快照。
+  </p>
+
+  <div class="controls">
+    <span>演示</span>
+    <button class="ctl" id="btn-new">新建配方</button>
+    <button class="ctl" id="btn-edit">编辑现有</button>
+    <button class="ctl" id="btn-bad">语法错误</button>
+    <button class="ctl" id="btn-reset">复位</button>
+  </div>
+
+  <div class="app">
+    <div class="titlebar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="appname">VIDEO KEEPER · DESKTOP</div>
+      <div class="right"><span>CRAWLER : 127.0.0.1</span><span>v0.1.0</span></div>
+    </div>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">VIDEO <b>KEEPER</b></div>
+        <div class="nav"><span class="ic">◈</span><span>概览</span></div>
+        <div class="nav"><span class="ic">▤</span><span>资源</span></div>
+        <div class="nav active"><span class="ic">⌁</span><span>抓取</span><span class="badge">12</span></div>
+        <div class="nav"><span class="ic">⇄</span><span>同步</span></div>
+        <div class="nav"><span class="ic">⚙</span><span>设置</span></div>
+        <div class="side-foot"><b>sidecar 运行中</b><br>3 个配方 · v0.1.0</div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div>
+            <h2>抓取与待确认</h2>
+            <div class="meta">配方库 · 3 个配方 · 2 个启用</div>
+          </div>
+          <div class="top-actions">
+            <button class="btn ghost" id="btn-import">导入 YAML</button>
+            <button class="btn ghost" id="btn-template">从模板新建</button>
+            <button class="btn primary" id="btn-new2">＋ 新建配方</button>
+          </div>
+        </div>
+
+        <div class="tabs">
+          <button class="tab">任务<b>3</b></button>
+          <button class="tab">待确认<b>12</b></button>
+          <button class="tab">字幕<b>24</b></button>
+          <button class="tab on">配方库<b>3</b></button>
+        </div>
+
+        <div class="toolbar">
+          <div class="search"><span>⌕</span><span>搜索名称或 id</span></div>
+          <div class="right"><span class="foot-note">同名站点不阻止保存，只标黄提示</span></div>
+        </div>
+
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:26%">名称 / ID</th>
+                <th style="width:10%">引擎</th>
+                <th style="width:24%">匹配</th>
+                <th style="width:10%">状态</th>
+                <th style="width:8%">版本</th>
+                <th style="width:12%">更新时间</th>
+                <th style="width:12%"></th>
+              </tr>
+            </thead>
+            <tbody id="recipe-rows">
+              <tr>
+                <td><div class="name">示例电影站</div><div class="meta">example-movie-site</div></td>
+                <td><span class="badge">browser</span></td>
+                <td><span class="meta">https://example.com/movie/*</span></td>
+                <td><span class="switch on"><i></i></span> <span class="badge green">启用</span></td>
+                <td class="num">3</td>
+                <td>12-23 14:02</td>
+                <td><div class="ops"><button class="linkbtn" data-edit>编辑</button><button class="linkbtn danger">删除</button></div></td>
+              </tr>
+              <tr>
+                <td><div class="name">剧集库</div><div class="meta">tv-library</div></td>
+                <td><span class="badge">http</span></td>
+                <td><span class="meta">https://example.net/tv/*</span></td>
+                <td><span class="switch on"><i></i></span> <span class="badge green">启用</span></td>
+                <td class="num">7</td>
+                <td>12-22 21:40</td>
+                <td><div class="ops"><button class="linkbtn" data-edit>编辑</button><button class="linkbtn danger">删除</button></div></td>
+              </tr>
+              <tr>
+                <td><div class="name">纪录片索引</div><div class="meta">doc-index</div></td>
+                <td><span class="badge">browser</span></td>
+                <td><span class="meta">https://example.org/docs/*</span></td>
+                <td><span class="switch"><i></i></span> <span class="badge">停用</span></td>
+                <td class="num">2</td>
+                <td>12-19 09:12</td>
+                <td><div class="ops"><button class="linkbtn" data-edit>编辑</button><button class="linkbtn danger">删除</button></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 编辑抽屉 -->
+        <aside class="drawer" id="drawer">
+          <div class="drawer-head">
+            <div>
+              <h3 id="d-title">编辑配方 · 示例电影站</h3>
+              <div class="s" id="d-sub">example-movie-site · version 3 · 保存后 +1</div>
+            </div>
+            <button class="linkbtn" id="d-close" style="margin-left:auto">✕</button>
+          </div>
+
+          <div class="drawer-body">
+            <div class="editor">
+              <div class="bar">
+                <span>YAML</span>
+                <span id="lineinfo">24 行</span>
+                <div class="right"><span>Tab 缩进 2 空格</span></div>
+              </div>
+              <div class="code">
+                <div class="gutter" id="gutter"></div>
+                <textarea id="yaml" spellcheck="false"></textarea>
+              </div>
+            </div>
+
+            <div class="side">
+              <div class="sec">
+                <h4>解析状态</h4>
+                <div class="pstate"><span class="dot ok" id="p-dot"></span><span id="p-text">校验通过</span></div>
+                <dl class="kv" style="margin-top:10px">
+                  <dt>归一化</dt><dd id="p-target">Movie</dd>
+                  <dt>字段</dt><dd id="p-fields">5</dd>
+                  <dt>分页</dt><dd>page · max 50</dd>
+                  <dt>限速</dt><dd>2 · 800ms</dd>
+                </dl>
+              </div>
+              <div class="sec">
+                <h4>错误</h4>
+                <div class="errs" id="p-errs">无</div>
+              </div>
+              <div class="sec try">
+                <h4>试跑</h4>
+                <div class="inp">
+                  <input id="try-url" placeholder="https://example.com/movies?page=1">
+                  <button class="btn sm" id="try-run">试跑</button>
+                </div>
+                <div class="foot-note" style="margin-top:6px">最多返回 5 条样本，不入库</div>
+                <div class="samples" id="samples">
+                  <div class="row"><span>沙丘 2</span><span>2024</span></div>
+                  <div class="row"><span>幕府将军 S01E01</span><span>2024</span></div>
+                  <div class="row"><span>银翼杀手 2049</span><span>2017</span></div>
+                  <div class="foot-note" style="margin-top:6px">预估 120 条 · 字段完整</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="drawer-foot">
+            <span class="foot-note" id="dirty">有未保存修改</span>
+            <div class="grow">
+              <button class="btn sm ghost" id="d-cancel">取消</button>
+              <button class="btn sm primary" id="d-save">保存</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 导入 -->
+        <div class="modal" id="import-modal">
+          <div class="dialog wide">
+            <h3>导入 YAML</h3>
+            <p>只接受 .yaml / .yml / .json，UTF-8 编码，最大 256 KB。文件只在本机读取，不上传、不入库。</p>
+            <div class="drop" id="drop">
+              拖文件到这里，或 <b id="pick">选择文件</b><br>
+              <span>演示：<b id="pick-demo">正常 UTF-8</b> · <b id="pick-bad">非 UTF-8</b> · <b id="pick-conflict">id 冲突</b></span><br>
+              <span>导入后进入编辑态，不会直接保存</span>
+            </div>
+            <input type="file" id="file-input" accept=".yaml,.yml,.json" class="hidden">
+            <div class="imp-file" id="imp-file"></div>
+            <div class="imp-preview" id="imp-preview">
+              <div class="vt" id="imp-title"></div>
+              <dl class="kv">
+                <dt>name</dt><dd id="imp-name">—</dd>
+                <dt>id</dt><dd id="imp-id">—</dd>
+                <dt>engine</dt><dd id="imp-engine">—</dd>
+                <dt>字段</dt><dd id="imp-fields">—</dd>
+                <dt>归一化</dt><dd id="imp-target">—</dd>
+              </dl>
+              <div class="yv" id="imp-yaml"></div>
+            </div>
+            <div class="conflict" id="imp-conflict">
+              <b>id 已存在。</b><span id="imp-conflict-text"></span>
+              <div class="acts">
+                <button class="btn sm" id="imp-overwrite">覆盖现有</button>
+                <button class="btn sm ghost" id="imp-copy">另存为副本</button>
+              </div>
+            </div>
+            <div class="btns">
+              <button class="btn sm ghost" id="imp-cancel">取消</button>
+              <button class="btn sm primary" id="imp-go" disabled>导入并编辑</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 删除确认 -->
+        <div class="modal" id="modal">
+          <div class="dialog">
+            <h3>删除这个配方？</h3>
+            <p>运行中的任务会用创建时的快照跑完，已抓结果与待确认结果都保留。<b>删除后不可恢复</b>。</p>
+            <div class="btns">
+              <button class="btn sm ghost" id="m-cancel">取消</button>
+              <button class="btn sm danger" id="m-ok">删除</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast">已保存 · version 4</div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+  const TEMPLATE = [
+    '# 配方：站点 + 字段映射',
+    'id: example-movie-site',
+    'name: 示例电影站',
+    'match: "https://example.com/movie/*"',
+    'engine: browser',
+    'list:',
+    '  url: "https://example.com/movies?page={page}"',
+    '  item: ".movie-item"',
+    '  pagination: { type: "page", max: 50 }',
+    'fields:',
+    '  title:  { from: "css", selector: ".title", type: "text" }',
+    '  year:   { from: "css", selector: ".year", type: "number" }',
+    '  poster: { from: "attr", selector: "img", attr: "src" }',
+    '  rating: { from: "jsonld", path: "aggregateRating.ratingValue" }',
+    '  tags:   { from: "css", selector: ".tags a", type: "list" }',
+    'normalize:',
+    '  target: "Movie"',
+    '  map: { title: "zhName", year: "releaseYear", poster: "poster" }',
+    'rate: { concurrency: 2, delayMs: 800 }'
+  ].join('\n');
+
+  const TEMPLATE_GENERIC = [
+    '# 模板：generic-list',
+    'id: my-site',
+    'name: 我的站点',
+    'match: "https://your-site.example/*"',
+    'engine: http',
+    'list:',
+    '  url: "https://your-site.example/list?page={page}"',
+    '  item: ".item"',
+    '  pagination: { type: "page", max: 20 }',
+    'fields:',
+    '  title: { from: "css", selector: ".title", type: "text" }',
+    '  year:  { from: "css", selector: ".year", type: "number" }',
+    'normalize:',
+    '  target: "Movie"',
+    '  map: { title: "zhName", year: "releaseYear" }',
+    'rate: { concurrency: 2, delayMs: 800 }'
+  ].join('\n');
+
+  const ta = $('#yaml');
+  const gutter = $('#gutter');
+
+  function syncGutter() {
+    const n = ta.value.split('\n').length;
+    let html = '';
+    for (let i = 1; i <= n; i++) html += i + '<br>';
+    gutter.innerHTML = html;
+    $('#lineinfo').textContent = n + ' 行';
+  }
+
+  function parse() {
+    const text = ta.value;
+    const dot = $('#p-dot'), txt = $('#p-text'), errs = $('#p-errs'), save = $('#d-save');
+    const lines = text.split('\n');
+    const problems = [];
+
+    if (text.includes('\t')) {
+      const i = lines.findIndex(l => l.includes('\t'));
+      problems.push([i + 1, '缩进使用 Tab，应为两个空格']);
+    }
+    if (!/^id:\s*\S+/m.test(text)) problems.push([1, '缺少必填键 id']);
+    if (!/^name:\s*\S+/m.test(text)) problems.push([2, '缺少必填键 name']);
+    if (!/^engine:\s*(http|browser)\s*$/m.test(text)) {
+      const i = lines.findIndex(l => l.startsWith('engine:'));
+      problems.push([i >= 0 ? i + 1 : 4, 'engine 只能是 http 或 browser']);
+    }
+    if (!/^fields:/m.test(text)) problems.push([9, '缺少 fields 段']);
+    if (/selector:\s*""/.test(text)) {
+      const i = lines.findIndex(l => l.includes('selector: ""'));
+      problems.push([i + 1, '选择器不能为空']);
+    }
+
+    if (problems.length) {
+      dot.className = 'dot bad';
+      txt.textContent = '解析失败';
+      errs.innerHTML = problems.map(p => '<div><b>L' + p[0] + '</b>' + p[1] + '</div>').join('');
+      save.disabled = true;
+    } else {
+      dot.className = 'dot ok';
+      txt.textContent = '校验通过';
+      errs.textContent = '无';
+      save.disabled = false;
+      $('#p-target').textContent = (/target:\s*"(\w+)"/.exec(text) || [])[1] || 'Movie';
+      $('#p-fields').textContent = (text.match(/^\s{2}\w+:\s*\{/gm) || []).length || 5;
+    }
+  }
+
+  ta.addEventListener('input', () => { syncGutter(); parse(); $('#samples').classList.remove('show'); });
+  ta.addEventListener('scroll', () => { gutter.scrollTop = ta.scrollTop; });
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const s = ta.selectionStart, en = ta.selectionEnd;
+      ta.value = ta.value.slice(0, s) + '  ' + ta.value.slice(en);
+      ta.selectionStart = ta.selectionEnd = s + 2;
+      syncGutter();
+    }
+  });
+
+  function openEditor(text) {
+    ta.value = text || TEMPLATE;
+    syncGutter(); parse();
+    const name = (/^name:\s*(.+)$/m.exec(ta.value) || [])[1] || '未命名';
+    const id = (/^id:\s*(\S+)/m.exec(ta.value) || [])[1] || 'new-recipe';
+    $('#d-title').textContent = '编辑配方 · ' + name;
+    $('#d-sub').textContent = id + (text ? ' · 导入后未保存' : ' · version 3 · 保存后 +1');
+    $('#samples').classList.remove('show');
+    $('#try-url').value = '';
+    $('#drawer').classList.add('show');
+  }
+  function closeEditor() { $('#drawer').classList.remove('show'); }
+
+  $('#btn-new').addEventListener('click', openEditor);
+  $('#btn-new2').addEventListener('click', openEditor);
+  $('#btn-template').addEventListener('click', () => openEditor(TEMPLATE_GENERIC));
+  $('#btn-edit').addEventListener('click', openEditor);
+  $$('[data-edit]').forEach(b => b.addEventListener('click', openEditor));
+  $('#d-close').addEventListener('click', closeEditor);
+  $('#d-cancel').addEventListener('click', closeEditor);
+
+  $('#btn-bad').addEventListener('click', () => {
+    openEditor();
+    ta.value = TEMPLATE.replace('  title:  { from: "css", selector: ".title", type: "text" }', '  title: { from: "css", selector: "" }');
+    syncGutter(); parse();
+  });
+
+  $('#try-run').addEventListener('click', () => {
+    const url = $('#try-url').value.trim();
+    if (!url) { $('#try-url').focus(); return; }
+    $('#try-run').disabled = true;
+    $('#try-run').textContent = '试跑中…';
+    setTimeout(() => {
+      $('#try-run').disabled = false;
+      $('#try-run').textContent = '试跑';
+      $('#samples').classList.add('show');
+    }, 600);
+  });
+
+  $('#d-save').addEventListener('click', () => {
+    const name = (/^name:\s*(.+)$/m.exec(ta.value) || [])[1] || '未命名';
+    const id = (/^id:\s*(.+)$/m.exec(ta.value) || [])[1] || 'new-recipe';
+    const tbody = $('#recipe-rows');
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td><div class="name">' + name + '</div><div class="meta">' + id + '</div></td>'
+      + '<td><span class="badge">browser</span></td>'
+      + '<td><span class="meta">—</span></td>'
+      + '<td><span class="switch on"><i></i></span> <span class="badge green">启用</span></td>'
+      + '<td class="num">1</td><td>刚刚</td>'
+      + '<td><div class="ops"><button class="linkbtn" data-edit>编辑</button><button class="linkbtn danger">删除</button></div></td>';
+    tbody.insertBefore(tr, tbody.firstElementChild);
+    tr.querySelector('[data-edit]').addEventListener('click', openEditor);
+    closeEditor();
+    const t = $('#toast');
+    t.textContent = '已保存 · version 1';
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2200);
+  });
+
+  $$('.linkbtn.danger').forEach(b => b.addEventListener('click', () => $('#modal').classList.add('show')));
+  $('#m-cancel').addEventListener('click', () => $('#modal').classList.remove('show'));
+  $('#m-ok').addEventListener('click', () => {
+    $('#modal').classList.remove('show');
+    const t = $('#toast');
+    t.textContent = '已删除，运行中任务用快照继续';
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2400);
+  });
+
+  $('#btn-reset').addEventListener('click', () => {
+    closeEditor();
+    $('#modal').classList.remove('show');
+    $('#samples').classList.remove('show');
+  });
+
+  /* ---------- 导入 YAML ---------- */
+  let importText = '';
+  let importPreview = null;
+
+  function resetImport() {
+    importText = ''; importPreview = null;
+    $('#imp-file').textContent = '';
+    $('#imp-preview').classList.remove('show');
+    $('#imp-conflict').classList.remove('show');
+    $('#imp-go').disabled = true;
+    $('#drop').classList.remove('hot');
+    $('#file-input').value = '';
+  }
+  function openImport() {
+    resetImport();
+    $('#import-modal').classList.add('show');
+  }
+  function closeImport() { $('#import-modal').classList.remove('show'); }
+
+  function existingIds() {
+    return $$('#recipe-rows .meta').map(el => el.textContent.trim());
+  }
+
+  function parseImport(text, fileName, size, encoding) {
+    const id = (/^id:\s*(\S+)/m.exec(text) || [])[1];
+    const name = (/^name:\s*(.+)$/m.exec(text) || [])[1];
+    const engine = (/^engine:\s*(http|browser)/m.exec(text) || [])[1];
+    const target = (/target:\s*"(\w+)"/.exec(text) || [])[1];
+    const encLabel = encoding === 'utf-8-bom' ? 'UTF-8 BOM' : 'UTF-8';
+
+    $('#imp-file').textContent = fileName + (size ? ' · ' + (size / 1024).toFixed(1) + ' KB' : '') + ' · ' + encLabel;
+    $('#imp-preview').classList.add('show');
+    $('#imp-yaml').textContent = text.split('\n').slice(0, 20).join('\n');
+
+    if (!id || !name || !engine) {
+      $('#imp-title').textContent = '解析失败：缺少 id / name / engine';
+      $('#imp-title').classList.add('bad');
+      ['imp-name', 'imp-id', 'imp-engine', 'imp-fields', 'imp-target'].forEach(k => $('#' + k).textContent = '—');
+      $('#imp-go').disabled = true;
+      importPreview = null;
+      return;
+    }
+
+    const fields = (text.match(/^\s{2}\w+:\s*\{/gm) || []).length;
+    importPreview = { id, name, engine, fields };
+    $('#imp-title').textContent = '解析通过，确认后进入编辑';
+    $('#imp-title').classList.remove('bad');
+    $('#imp-name').textContent = name;
+    $('#imp-id').textContent = id;
+    $('#imp-engine').textContent = engine;
+    $('#imp-fields').textContent = fields;
+    $('#imp-target').textContent = target || '—';
+
+    const conflict = existingIds().includes(id);
+    $('#imp-conflict').classList.toggle('show', conflict);
+    if (conflict) {
+      $('#imp-conflict-text').textContent = '已有同名 id 的配方，选择覆盖或另存为副本后才能继续。';
+      $('#imp-go').disabled = true;
+    } else {
+      $('#imp-go').disabled = false;
+    }
+  }
+
+  function fileError(name, message) {
+    $('#imp-file').textContent = name + ' · ' + message;
+    $('#imp-preview').classList.remove('show');
+    $('#imp-conflict').classList.remove('show');
+    $('#imp-go').disabled = true;
+    importPreview = null;
+  }
+
+  function detectAndDecode(buffer) {
+    const bytes = new Uint8Array(buffer);
+    if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+      return { encoding: 'utf-8-bom', text: new TextDecoder('utf-8').decode(bytes.subarray(3)) };
+    }
+    if ((bytes[0] === 0xFF && bytes[1] === 0xFE) || (bytes[0] === 0xFE && bytes[1] === 0xFF)) {
+      return { encoding: 'other', error: '是 UTF-16 编码，请另存为 UTF-8' };
+    }
+    try {
+      return { encoding: 'utf-8', text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+    } catch (err) {
+      return { encoding: 'other', error: '不是 UTF-8（可能是 GBK / GB18030），请另存为 UTF-8' };
+    }
+  }
+
+  function readFile(file) {
+    if (!file) return;
+    if (!/\.(ya?ml|json)$/i.test(file.name)) {
+      fileError(file.name, '只接受 .yaml / .yml / .json');
+      return;
+    }
+    if (file.size > 262144) {
+      fileError(file.name, '超过 256 KB，请拆分');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const decoded = detectAndDecode(reader.result);
+      if (decoded.encoding === 'other') {
+        fileError(file.name, decoded.error);
+        return;
+      }
+      importText = decoded.text;
+      if (importText.includes('\n---')) {
+        fileError(file.name, '多文档 YAML 只允许一个配方');
+        return;
+      }
+      parseImport(importText, file.name, file.size, decoded.encoding);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  async function pickRecipeFile() {
+    const bridge = window.keeper && window.keeper.pickRecipeFile;
+    if (typeof bridge === 'function') {
+      try {
+        const res = await bridge();
+        if (!res || res.canceled) return;
+        if (res.error) { fileError(res.fileName || '文件', res.error); return; }
+        importText = res.text || '';
+        parseImport(importText, res.fileName, res.sizeBytes, res.encoding || 'utf-8');
+      } catch (err) {
+        fileError('文件', '读取失败：' + err.message);
+      }
+      return;
+    }
+    $('#file-input').click();
+  }
+
+  $('#btn-import').addEventListener('click', openImport);
+  $('#imp-cancel').addEventListener('click', closeImport);
+  $('#pick').addEventListener('click', pickRecipeFile);
+  $('#file-input').addEventListener('change', (e) => readFile(e.target.files[0]));
+
+  $('#pick-demo').addEventListener('click', () => {
+    importText = TEMPLATE
+      .replace('example-movie-site', 'demo-import')
+      .replace('示例电影站', '导入示例站');
+    parseImport(importText, 'demo-recipe.yaml', 1843, 'utf-8');
+  });
+
+  $('#pick-bad').addEventListener('click', () => {
+    fileError('gbk-recipe.yaml', '不是 UTF-8（可能是 GBK / GB18030），请另存为 UTF-8');
+  });
+
+  $('#pick-conflict').addEventListener('click', () => {
+    importText = TEMPLATE;
+    parseImport(importText, 'example-movie-site.yaml', 1843, 'utf-8');
+  });
+
+  const drop = $('#drop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('hot'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('hot'));
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault(); drop.classList.remove('hot');
+    readFile(e.dataTransfer.files[0]);
+  });
+
+  $('#imp-overwrite').addEventListener('click', () => {
+    $('#imp-conflict').classList.remove('show');
+    $('#imp-go').disabled = false;
+    $('#imp-title').textContent = '将覆盖现有配方；保存后 version +1';
+  });
+  function uniqueCopyId(base) {
+    const ids = existingIds();
+    let cand = base + '-copy';
+    if (!ids.includes(cand)) return cand;
+    for (let i = 2; i <= 99; i++) {
+      cand = base + '-copy-' + i;
+      if (!ids.includes(cand)) return cand;
+    }
+    return null;
+  }
+
+  $('#imp-copy').addEventListener('click', () => {
+    const base = (/^id:\s*(\S+)/m.exec(importText) || [])[1] || 'recipe';
+    const next = uniqueCopyId(base);
+    if (!next) {
+      $('#imp-conflict-text').textContent = '已尝试到 -copy-99 仍冲突，请手动修改 id。';
+      $('#imp-go').disabled = true;
+      return;
+    }
+    importText = importText.replace(/^id:\s*.*$/m, 'id: ' + next);
+    if (!/（副本）/.test(importText)) {
+      importText = importText.replace(/^name:\s*(.+)$/m, (m, n) => 'name: ' + n + '（副本）');
+    }
+    parseImport(importText, next + '.yaml', 0, 'utf-8');
+  });
+  $('#imp-go').addEventListener('click', () => {
+    if (!importPreview) return;
+    const text = importText;
+    closeImport();
+    openEditor(text);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if ($('#import-modal').classList.contains('show')) return closeImport();
+      if ($('#modal').classList.contains('show')) return $('#modal').classList.remove('show');
+      if ($('#drawer').classList.contains('show') && document.activeElement !== ta) return closeEditor();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      if (!$('#drawer').classList.contains('show')) openImport();
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (!$('#d-save').disabled) $('#d-save').click();
+    }
+  });
+
+  syncGutter(); parse();
+</script>
+</body>
+</html>

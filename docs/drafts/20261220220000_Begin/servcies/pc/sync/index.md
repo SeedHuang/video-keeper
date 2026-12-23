@@ -27,6 +27,7 @@ PC 端是**资源与元数据的源**：负责监听、扫描、生成分片、�
 | `POST /sync/commit` | 手机 → PC | 提交文件回执（整文件 hash），PC 复核后置 synced |
 | `GET /sync/deletions?since=` | 手机拉 | 自 `since` 游标以来的源文件删除事件（含 `originDeviceId`） |
 | `POST /sync/progress` | 手机推 | 进度批（按 `updatedAt` 合并） |
+| `POST /sync/notify` | 手机推 | 任务收尾上报：`taskId`、`state`(`done` / `failed`)、计数摘要；只用于桌面通知，不落任务表 |
 | `POST /sync/exclude` | 手机推 | 排除清单条目合并；PC → 手机方向不走此端点，随 `config/exclude.json` 下行 |
 | `GET /sync/rejected` | 手机拉 | 本机拒绝接收的路径清单：`path`、`rejectedAt`、`sizeBytes` |
 | `DELETE /sync/rejected?path=` | 手机推 | 用户确认「重新上传」后解除该路径的拒绝，允许再次上传 |
@@ -36,6 +37,7 @@ PC 端是**资源与元数据的源**：负责监听、扫描、生成分片、�
 - **统一鉴权**：除 offer 先做「会话有效 + 已绑定」预检外，其余端点都要求带会话 token；缺失、过期、伪造一律 401 + `E_TOKEN_EXPIRED`，不返回任何清单或文件内容。
 - **上行顺序由手机串行**：拉 `GET /sync/rejected` → 新增媒体（`PUT /sync/file` + `POST /sync/commit`）→ `POST /sync/exclude` → `POST /sync/progress`；PC 不主动向手机索取这些数据。
 - **下行无回执**：PC 不记录「手机是否已同步」，`commit` 只表示「这个文件在 PC 侧可信」；任务是否完成以手机侧基线为准。
+- **完成通知是单向事件**：`POST /sync/notify` 只把「手机这次跑完了 / 失败了」转给 Electron 壳层弹 Windows 通知，PC 不因此建任务表、不保存进度、不影响下次 manifest。
 
 ### 2.1 主动推送（offer）
 
@@ -161,13 +163,32 @@ sequenceDiagram
 - 下行永远由手机拉取（见 2.2），WebSocket 不承担文件与清单的传输。
 - 发现失败时（mDNS 不可用、跨网段），退回手动填 IP；不为了「自动发现」引入中继服务器。
 
+### 3.6 发现与防火墙
+
+| 项 | 约定 |
+|---|---|
+| 服务类型 | `_keeper-sync._tcp`（DNS-SD） |
+| 实例名 | `Keeper-<deviceName>`；同一局域网重名时追加短码 |
+| TXT | `id=<deviceId 短码>`、`v=1`、`proto=1`、`path=/sync` |
+| 端口 | 取实际监听端口；端口变化后重新广播，不缓存旧值 |
+| 生命周期 | 开始监听才广播；停止监听 / 退出时撤回记录 |
+| Android 发现 | `NsdManager` 浏览 `_keeper-sync._tcp.`，列出候选让用户选 |
+
+- **mDNS 只做发现，不做信任**：TXT 可被伪造，连接后仍要 token + 设备签名；发现结果不能替代配对。
+- 手机优先用上次绑定的 `IP:端口` 直连；失败再走发现；再失败让用户手输。
+- 同网段多台电脑时全部列出，按设备名区分；不自动连「看起来像」的那台。
+- 网络切换（Wi-Fi 换网、休眠恢复）后重新广播，避免手机拿到失效地址。
+- 防火墙只为本程序放行**专用网络**入站；不开放公用网络。
+- 用户拒绝放行时，同步页状态标红并给「打开防火墙设置」，不反复弹系统框。
+- 卸载时删除本应用创建的防火墙规则，不改用户其它规则。
+
 ## 四、扫描与分片生成
 
 | 项 | 约定 |
 |---|---|
-| 扫描范围 | 白名单：`media/{video,audio,subtitles}`、`ipinfo/{images,data}`、`config` |
+| 扫描范围 | 白名单：`media/{video,audio,subtitles}`、`ipinfo/{images,data}`、`config`（清单由配置服务提供，本服务只读） |
 | 分片 | `ipinfo/data` 按类型一个文件；超过 8 MB 按 id 首字符分 16 桶 |
-| `meta.json` | 分片清单：文件名、hash、`updatedAt`、条目数、`dataVersion` |
+| `meta.json` | 分片清单：文件名、hash、`updatedAt`、条目数、`dataVersion`、`schemaVersion` |
 | 版本戳 | 每次内容变化 `dataVersion+1`；同版本不同内容必须换版本，不允许原地改 |
 | 生产标记 | 分片头带 `producedBy`（本机 `deviceId`）、`updatedAt`、`hash` |
 | 删除条目 | 重新生成分片（版本+1），不写排除清单 |
@@ -243,6 +264,52 @@ flowchart LR
 | 删除事件、拒绝清单、hash 缓存 | PC 本地库；不参与同步 |
 | 会话校验结果 | 内存；不落盘 |
 
+### 9.1 本地库（SQLite）
+
+库文件：`%USERPROFILE%\.video-keeper\sync.db`，与账号库分开；删库只丢缓存与事件，不动 `resource`。
+
+```sql
+-- 删除事件：供离线手机补拉，保留 30 天
+CREATE TABLE sync_deletion (
+  id               TEXT PRIMARY KEY,
+  path             TEXT NOT NULL,             -- 相对 resource
+  deleted_at       INTEGER NOT NULL,          -- UTC 毫秒
+  device_id        TEXT NOT NULL,             -- 删除发生的电脑
+  origin_device_id TEXT,                      -- 该文件首次进入本机的来源；PC 自己放入为 NULL
+  size_bytes       INTEGER NOT NULL
+);
+CREATE INDEX idx_del_time ON sync_deletion(deleted_at);
+
+-- 拒绝清单：删了手机上传的文件后生成，解除即失效
+CREATE TABLE sync_rejected (
+  path             TEXT PRIMARY KEY,
+  rejected_at      INTEGER NOT NULL,
+  size_bytes       INTEGER NOT NULL,
+  origin_device_id TEXT,
+  resolved_at      INTEGER                   -- 非空表示已解除，保留 30 天后清理
+);
+
+-- hash 缓存：path + size + mtime 不变则复用
+CREATE TABLE sync_hashcache (
+  path        TEXT PRIMARY KEY,
+  size_bytes  INTEGER NOT NULL,
+  mtime       INTEGER NOT NULL,
+  hash        TEXT NOT NULL,
+  computed_at INTEGER NOT NULL
+);
+
+-- 元信息：schema 版本、上次清理时间、配置版本
+CREATE TABLE sync_meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+```
+
+- 三张业务表互不关联，`path` 是唯一自然键；不建跨表外键，删除事件与拒绝清单各自独立生效。
+- `sync_rejected` 命中即 409 + `E_REJECTED`；`resolved_at` 非空后不再拦截，记录留 30 天便于回溯。
+- 删除事件只增不改，手机按 `since` 游标取；超过 30 天由清理任务删除，手机长期离线则回退全量比对。
+- `sync_hashcache` 启动时清理「路径已不存在」的项；不做 LRU 上限，缓存条目只与文件数同量级。
+
 ## 十、异常
 
 | 场景 | 处理 |
@@ -264,4 +331,7 @@ flowchart LR
 |---|---|
 | [Android 端同步服务](../../android/sync/index.md) | 对端：发起任务、算差异、执行 merge、写基线 |
 | [PC 端用户服务](../../pc/user/index.md) | 会话校验；本服务不读账号表 |
+| [PC 配置服务](../config/index.md) | 白名单、配置版本、端口回写 |
+| [PC 资源库服务](../library/index.md) | `ipinfo` 分片的生成方；本服务只读 |
 | [同步中心](../../../ui/android/pages/syncCenter/index.md) | 手机侧展示层，PC 不渲染 |
+| [错误码](../../../errors.md) | 传输与准入错误的文案与重试 |

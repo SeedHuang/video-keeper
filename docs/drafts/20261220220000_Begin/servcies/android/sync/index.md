@@ -61,6 +61,7 @@ stateDiagram-v2
 - **offer 只是加速**：收不到 offer 不代表同步失败，下一轮定时或手动同步照常；不能把「收到 offer」当作同步的前置条件。
 - **监听端口是可选项**：为接收 offer 起的本地 HTTP 服务默认只在前台或同步窗口内监听；关掉它只影响 offer 到达率，不改变任务语义与结果。
 - **传输层与 PC 对齐**：数据面仍走 HTTP 拉取 / 上传，第一版不引入 WebSocket；若以后改成「手机只当客户端、长期向 PC 注册」，需同时调整本节与 8.2 的 offer 响应约定（选型见 [PC 端第三节](../../pc/sync/index.md)）。
+- **电脑发现**：优先用上次绑定的 `IP:端口` 直连；失败再浏览 mDNS `_keeper-sync._tcp`；仍失败让用户手输。发现只用于找到电脑，不替代登录与绑定。
 - **多电脑摆渡**：两台电脑在不同 Wi-Fi 时互不可见，手机分别在两边同步，把元数据、排除清单与进度搬过去；因此链路必须双向（见 [PC 端](../../pc/sync/index.md) 与 [用户管理服务](../user/index.md)）。
 
 ### 3.1 阶段
@@ -71,7 +72,7 @@ stateDiagram-v2
 | 0.5 删除事件 | PC → 手机 | 拉 `/sync/deletions` → 写入「待确认」清单，**不自动删**；未确认前这些路径上下行都跳过；必须在算差异之前 |
 | 1 下行 | PC → 手机 | `config/` → `ipinfo/` → `media/` |
 | 2 上行 | 手机 → PC | 拉拒绝清单 → 手机新增媒体 → `exclude.json` → 播放进度 |
-| 3 收尾 | — | 摘要、清断点、刷新任务账本、前移删除事件游标 |
+| 3 收尾 | — | 摘要、清断点、刷新任务账本、前移删除事件游标、best-effort 上报完成事件 |
 
 - 下行内部顺序不可换：先拿白名单与排除清单，再拿元数据，最后传大文件。
 - 每阶段各算差异、各自提交文件级基线；阶段失败不影响另一阶段已完成文件。
@@ -258,10 +259,11 @@ flowchart TD
 
 ### 8.2 调 PC
 
-`GET /sync/manifest`、`GET /sync/file`、`PUT /sync/file`、`POST /sync/commit`、`GET /sync/deletions`（带 `since` 游标）、`GET /sync/rejected`（上行前对齐拒绝清单）、`DELETE /sync/rejected?path=`（用户选「重新上传」时解除该路径拒绝）、`POST /sync/progress`、`POST /sync/exclude`；并**响应** PC 的 `POST /sync/offer`（接受 / `E_BUSY` / `E_DEFERRED`）。
+`GET /sync/manifest`、`GET /sync/file`、`PUT /sync/file`、`POST /sync/commit`、`GET /sync/deletions`（带 `since` 游标）、`GET /sync/rejected`（上行前对齐拒绝清单）、`DELETE /sync/rejected?path=`（用户选「重新上传」时解除该路径拒绝）、`POST /sync/progress`、`POST /sync/exclude`、`POST /sync/notify`（任务结束上报，best-effort）；并**响应** PC 的 `POST /sync/offer`（接受 / `E_BUSY` / `E_DEFERRED`）。
 
 - 除 offer 的预检外，上面每次调用都带会话 token；PC 侧校验失败返回 401，手机按 `E_TOKEN_EXPIRED` 处理（提示重新登录，不重试本任务）。
 - offer 是**可选的入站请求**：未监听端口时 PC 当作「这次提醒没送到」，不重试到死；手机也不因此丢变更——下一轮定时按 manifest 重新比对即可。
+- `POST /sync/notify` 只在任务收尾调用一次，失败直接忽略：桌面通知少一条不影响同步结果，不重试、不进失败列表。
 
 ### 8.3 调用户服务
 

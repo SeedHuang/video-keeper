@@ -59,46 +59,9 @@ interface ResultGroupVM {
   countLabel: string;
 }
 
-/**
- * 已绑定电脑
- *
- * 配置管理的「已绑定电脑」与登录后的绑定清单共用。
- */
-interface BoundDeviceVM {
-  deviceId: string;
-  /** 电脑名，如 DESKTOP-VK */
-  name: string;
-  /** 最后在线，UTC 毫秒 */
-  lastSeenAt?: number;
-  /** 在线 / 失联 / 暂停 */
-  status: "online" | "lost" | "paused";
-  /** 是否已暂停同步（暂停时绑定保留） */
-  suspended?: boolean;
-}
+// 已绑定电脑：复用 ../ui.md 的 BoundDeviceVM（PC 侧看「已绑定手机」同构），不在页面契约里重复定义。
 
-/**
- * 详情页头图区
- *
- * 电影 / 单集 / 短视频 / 歌曲 / 章节 / 季 / 专辑共用。
- */
-interface MediaHeroVM {
-  /** 当前 IP 或分组节点 id */
-  ipId: string;
-  /** 标题 */
-  title: string;
-  /** 外文名 */
-  originalTitle?: string;
-  /** 海报 */
-  poster?: string;
-  /** 背景图，详情页顶部用；缺省用 poster */
-  backdrop?: string;
-  /** 一行元信息：年份 · 类型 · 时长 / 集数 */
-  metaLine: string;
-  /** 标签框：HDR / 杜比 / 4K / FLAC 等，按顺序渲染 */
-  badges: string[];
-  /** 主操作：播放 / 继续 / 恢复同步 */
-  actions: ActionVM[];
-}
+// 详情页头图区：定义在 ../ui.md 的 MediaHeroVM（PC 资源详情同用），不在页面契约里重复声明。
 
 /**
  * 详情页信息区
@@ -353,7 +316,7 @@ interface SyncCenterPageData {
   /** 待确认条目：电脑删除 / 拒收 */
   pending: SyncPendingItemVM[];
   /** 失败项 */
-  failures: SyncFailureVM[];
+  failures: FailureVM[];
   /** 非同步列表 */
   excluded: SyncExcludedItemVM[];
   /** 存储管理 */
