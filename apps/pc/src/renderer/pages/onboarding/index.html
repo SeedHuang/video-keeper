@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>守藏 · 首次运行</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: "Microsoft YaHei", system-ui, sans-serif; }
+      main { max-width: 640px; margin: 0 auto; padding: 64px 24px; display: flex; flex-direction: column; gap: 16px; }
+      .steps { display: flex; gap: 8px; color: #a0a0ab; font-size: 13px; }
+      .steps span[data-active="1"] { color: #5b8cff; }
+      section[data-step] { display: none; background: #17171d; border: 1px solid #26262f; border-radius: 12px; padding: 24px; }
+      section[data-step][data-active="1"] { display: block; }
+      input, button { font: inherit; }
+      input { width: 100%; box-sizing: border-box; margin: 8px 0; background: #101014; border: 1px solid #2c2c36; color: #f2f2f5; padding: 10px 12px; border-radius: 8px; }
+      button { background: #5b8cff; border: 0; color: #fff; padding: 9px 14px; border-radius: 8px; cursor: pointer; }
+      .muted { color: #a0a0ab; font-size: 13px; }
+      .err { color: #ff6b6b; min-height: 18px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>首次运行</h1>
+      <div class="steps" id="steps">
+        <span data-step-label="1">1 目录</span>
+        <span data-step-label="2">2 账号</span>
+        <span data-step-label="3">3 配对</span>
+        <span data-step-label="4">4 完成</span>
+      </div>
+      <section data-step="1" data-active="1">
+        <h2>选择资源目录</h2>
+        <p class="muted">必须是绝对路径、存在、可写，且不是磁盘根或用户主目录。此步只记录路径，不做扫描。</p>
+        <input id="root" placeholder="例如 D:\\Media\\video-keeper" />
+        <button id="next-1">下一步</button>
+        <p class="err" id="err-1"></p>
+      </section>
+      <section data-step="2">
+        <h2>创建本机账号</h2>
+        <input id="username" placeholder="用户名" />
+        <input id="password" type="password" placeholder="密码（≥8 位，含字母与数字）" />
+        <button id="next-2">下一步</button>
+        <p class="err" id="err-2"></p>
+      </section>
+      <section data-step="3">
+        <h2>配对手机</h2>
+        <p class="muted">用手机扫描设置页的二维码，或在手机上输入 6 位配对码。</p>
+        <button id="next-3">稍后再配</button>
+      </section>
+      <section data-step="4">
+        <h2>完成</h2>
+        <p class="muted">目录与账号已就绪，进入守藏。</p>
+        <button id="finish">进入守藏</button>
+      </section>
+    </main>
+    <script type="module" src="./onboarding.js"></script>
+  </body>
+</html>

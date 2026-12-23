@@ -5,3 +5,7 @@ release/
 *.tsbuildinfo
 .DS_Store
 *.log
+apps/android/.gradle/
+apps/android/app/build/
+apps/android/build/
+*.apk

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>守藏 · 登录</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: "Microsoft YaHei", system-ui, sans-serif; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; height: 100%; }
+      .pane { padding: 48px; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
+      .pane + .pane { border-left: 1px solid #26262f; }
+      input { background: #17171d; border: 1px solid #2c2c36; color: #f2f2f5; padding: 10px 12px; border-radius: 8px; }
+      button { background: #5b8cff; border: 0; color: #fff; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+      .muted { color: #a0a0ab; font-size: 13px; }
+      .err { color: #ff6b6b; min-height: 20px; }
+      #qr { width: 180px; height: 180px; background: #17171d; border: 1px dashed #2c2c36; display: grid; place-items: center; color: #a0a0ab; }
+    </style>
+  </head>
+  <body>
+    <main class="grid">
+      <section class="pane">
+        <h1>登 录</h1>
+        <input id="username" placeholder="用户名" autocomplete="username" />
+        <input id="password" type="password" placeholder="密码" autocomplete="current-password" />
+        <button id="submit">登录</button>
+        <p id="error" class="err" role="alert"></p>
+      </section>
+      <section class="pane">
+        <h2>手机扫码授权</h2>
+        <div id="qr">二维码</div>
+        <p class="muted" id="check-code"></p>
+        <p class="err" id="lock-hint"></p>
+      </section>
+    </main>
+    <script type="module" src="./login.js"></script>
+  </body>
+</html>
