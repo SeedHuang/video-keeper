@@ -9,7 +9,7 @@ PC 端怎么装、怎么升级、卸载后留下什么。目标平台只有 Wind
 | 安装版（推荐） | 日常使用 | 写 AppUserModelID，支持 Windows Toast |
 | 绿色版 zip | 试用、便携 | 无安装注册，Toast 可能退化为托盘气球 |
 
-- 安装版用 electron-builder + NSIS，按用户安装到 `%LOCALAPPDATA%\Programs\VideoKeeper`，**不需要管理员权限**。
+- 安装版用 electron-builder + NSIS，按用户安装到 `%LOCALAPPDATA%\Programs\Keeper`，**不需要管理员权限**。
 - 绿色版解压即用，配置与数据仍在 `%USERPROFILE%\.video-keeper`，不写安装目录。
 - 两种形态的差异只在「能否稳定发 Toast」；同步、抓取、托盘行为一致。
 
@@ -17,7 +17,7 @@ PC 端怎么装、怎么升级、卸载后留下什么。目标平台只有 Wind
 
 | 项 | 约定 |
 |---|---|
-| AppUserModelID | 固定为 `com.videokeeper.desktop`，安装版写进快捷方式与开始菜单 |
+| AppUserModelID | 固定为 `com.keeper.desktop`，安装版写进快捷方式与开始菜单 |
 | 快捷方式 | 桌面与开始菜单各一个，指向安装目录的 exe |
 | 单实例 | 再次启动只聚焦已有窗口，不新开进程 |
 | 首次启动 | 引导选目录 → 建管理员 → 配对手机（见 [首次运行](ui/pc/pages/onboarding/index.md)） |

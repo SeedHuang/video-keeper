@@ -433,7 +433,7 @@ interface PairingVM {
 interface TrayStateVM {
   /** 空闲 / 同步中 / 抓取中 / 需要处理（失败或待确认） */
   state: "idle" | "syncing" | "crawling" | "attention";
-  /** 悬停提示，如「Keeper · 抓取中 1 个任务」 */
+  /** 悬停提示，如「守藏 · 抓取中 1 个任务」 */
   tooltip: string;
   /** 右键菜单项；「退出」固定最后一项 */
   menu: ActionVM[];

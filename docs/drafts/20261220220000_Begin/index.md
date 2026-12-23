@@ -13,7 +13,10 @@
 |---|---|
 | Android 应用名 / 桌面图标 | 守藏 |
 | Electron 应用名 / 窗口标题 | 守藏（英文环境 Keeper） |
+| 安装目录 / AUMID / 产物文件名 / mDNS 实例 | `Keeper`：`%LOCALAPPDATA%\Programs\Keeper`、`com.keeper.desktop`、`Keeper-Setup-<version>.exe`、`Keeper-<deviceName>` |
 | 内部存储路径 | 沿用 `video-keeper`，属存储路径而非品牌露出，不随显示名更名 |
+
+- 文档与预览里的品牌字一律写「守藏」，不再出现 `VIDEO KEEPER` 这类第三种写法。
 
 ## 设计理念
 
@@ -319,3 +322,4 @@ PC 是账号权威，手机只登录与扫码授权；密码哈希、生物识�
 | [数据与迁移](storage-migration.md) | 本地库归属、备份、schema 升级与分片版本 |
 | [日志与诊断](logging.md) | 日志位置、脱敏清单、诊断包 |
 | [错误码](errors.md) | 全项目错误码、HTTP 状态、文案与重试约定 |
+| [工程架构](architecture.md) | monorepo 结构、共享契约、三方库与安装位置 |

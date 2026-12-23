@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VIDEO KEEPER · 壳层与托盘（PC）</title>
+<title>守藏 · 壳层与托盘（PC）</title>
 <style>
   /* Token 来源：ui/android/designtoken/index.md */
   :root {
@@ -187,7 +187,7 @@
 </head>
 <body>
 <div class="desktop">
-  <div class="brandmark">VIDEO KEEPER · DESKTOP SHELL</div>
+  <div class="brandmark">守藏 · 桌面外壳</div>
 </div>
 
 <div class="demo">
@@ -206,7 +206,7 @@
 <div class="app" id="app">
   <div class="titlebar">
     <div class="dots"><i></i><i></i><i></i></div>
-    <div class="appname">VIDEO KEEPER · DESKTOP</div>
+    <div class="appname">守藏 · 桌面</div>
     <div class="winbtns">
       <button title="最小化">—</button>
       <button title="最大化">▢</button>
@@ -215,7 +215,7 @@
   </div>
   <div class="shell">
     <aside class="sidebar">
-      <div class="brand">VIDEO <b>KEEPER</b></div>
+      <div class="brand">守<b>藏</b></div>
       <div class="nav active"><span class="ic">◈</span><span>概览</span></div>
       <div class="nav"><span class="ic">▤</span><span>资源</span></div>
       <div class="nav"><span class="ic">⌁</span><span>抓取</span><span class="badge">3</span></div>
@@ -248,7 +248,7 @@
   </div>
 </div>
 <div class="app-exited" id="exited">
-  <b>Keeper 已退出</b>
+  <b>守藏已退出</b>
   <span>点右下角托盘图标不能恢复；重新启动应用才会回到这里。</span>
 </div>
 
@@ -256,7 +256,7 @@
 <div class="taskbar">
   <div class="left">
     <div class="tb-app">◈</div>
-    <span id="tb-state">Keeper 运行中</span>
+    <span id="tb-state">守藏运行中</span>
   </div>
   <div class="right">
     <span>14:38</span>
@@ -270,7 +270,7 @@
 
 <!-- 托盘菜单 -->
 <div class="traymenu" id="traymenu">
-  <div class="mi" data-act="open">打开 Keeper</div>
+  <div class="mi" data-act="open">打开守藏</div>
   <div class="sep"></div>
   <div class="mi state">同步：监听中 · 8848</div>
   <div class="mi state">抓取：1 个运行中 · 2 个排队</div>
@@ -283,7 +283,7 @@
 
 <!-- 托盘气泡 -->
 <div class="balloon" id="balloon">
-  <div class="t">Keeper 仍在后台运行</div>
+  <div class="t">守藏仍在后台运行</div>
   <div class="b">窗口已收起到托盘。右键托盘图标 → 退出，才会真正结束进程。</div>
 </div>
 
@@ -294,7 +294,7 @@
 <div class="modal" id="exit-modal">
   <div class="dialog">
     <h3>还有 1 个抓取任务未完成</h3>
-    <p>关闭 Keeper 会停止抓取；已完成的数据已保存，未完成任务下次启动可继续。</p>
+    <p>关闭守藏会停止抓取；已完成的数据已保存，未完成任务下次启动可继续。</p>
     <div class="btns">
       <button class="btn ghost" id="ex-continue">继续抓取</button>
       <button class="btn primary" id="ex-pause">暂停并退出</button>
@@ -313,7 +313,7 @@
   /* 窗口关闭 = 收起 */
   $('#win-close').addEventListener('click', () => {
     $('#app').classList.add('hide');
-    $('#tb-state').textContent = 'Keeper 在托盘中运行';
+    $('#tb-state').textContent = '守藏在托盘中运行';
     const b = $('#balloon');
     b.classList.add('show');
     clearTimeout(hideBalloonT);
@@ -334,11 +334,11 @@
     $('#traymenu').classList.remove('show');
     if (act === 'open') {
       $('#app').classList.remove('hide');
-      $('#tb-state').textContent = 'Keeper 运行中';
+      $('#tb-state').textContent = '守藏运行中';
     } else if (act === 'settings') {
       $('#app').classList.remove('hide');
       $('#page-title').textContent = '设置';
-      $('#tb-state').textContent = 'Keeper 运行中';
+      $('#tb-state').textContent = '守藏运行中';
     } else if (act === 'pause') {
       mi.textContent = '已暂停全部抓取';
       mi.classList.add('state');
@@ -354,7 +354,7 @@
     appRunning = false;
     $('#app').classList.add('hide');
     $('#exited').classList.add('show');
-    $('#tb-state').textContent = 'Keeper 已退出';
+    $('#tb-state').textContent = '守藏已退出';
     $('#tray-att').classList.add('hide');
     $('#notify-wrap').innerHTML = '';
   }));
@@ -371,7 +371,7 @@
     const k = KIND[kind];
     const el = document.createElement('div');
     el.className = 'toast ' + (k.result === 'done' ? 'done' : 'fail');
-    el.innerHTML = '<div class="appname2">VIDEO KEEPER · ' + (k.source === 'sync' ? '同步' : '抓取') + '</div>'
+    el.innerHTML = '<div class="appname2">守藏 · ' + (k.source === 'sync' ? '同步' : '抓取') + '</div>'
       + '<div class="t">' + k.title + '</div>'
       + '<div class="b">' + k.body + '</div>'
       + '<div class="time">现在</div>';
@@ -380,7 +380,7 @@
     el.addEventListener('click', () => {
       $('#app').classList.remove('hide');
       $('#page-title').textContent = k.route;
-      $('#tb-state').textContent = 'Keeper 运行中';
+      $('#tb-state').textContent = '守藏运行中';
       el.classList.remove('show');
       setTimeout(() => el.remove(), 220);
     });
@@ -408,7 +408,7 @@
     $('#exit-modal').classList.remove('show');
     $('#traymenu').classList.remove('show');
     $('#balloon').classList.remove('show');
-    $('#tb-state').textContent = 'Keeper 运行中';
+    $('#tb-state').textContent = '守藏运行中';
     $('#page-title').textContent = '概览';
     $('#btn-perm').classList.add('on');
     $('#btn-perm').textContent = '通知已开启';
