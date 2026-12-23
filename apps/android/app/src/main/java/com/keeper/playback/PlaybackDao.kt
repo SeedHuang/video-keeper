@@ -26,6 +26,13 @@ interface PlaybackDao {
     @Query("SELECT COUNT(*) FROM playback_record")
     suspend fun count(): Int
 
+    /** 待上传批次：只取 `dirty = 1`，按 `updated_at` 稳定分批；取走不清标志 */
+    @Query("SELECT * FROM playback_record WHERE dirty = 1 ORDER BY updated_at ASC LIMIT :limit")
+    suspend fun exportPending(limit: Int): List<PlaybackRecordEntity>
+
+    @Query("UPDATE playback_record SET dirty = 0, uploaded_at = :uploadedAt WHERE ip_id IN (:ids)")
+    suspend fun ackPending(ids: List<String>, uploadedAt: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putMeta(meta: PlaybackMetaEntity)
 
