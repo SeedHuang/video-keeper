@@ -171,10 +171,24 @@
         <ul>
           <li>同步卡显隐可切换（有任务 / 无任务）</li>
           <li>快捷入口 6 列，数量 0 置灰无角标</li>
+          <li>点击跳搜索结果页：空 query + cate（movie / tvseries / shortVideo / music / album / audiobook）</li>
           <li>播放记录每组最多 2 张大卡，上下平铺</li>
-          <li>回卷：集→剧、曲→专辑、章→有声书</li>
+          <li>回卷：集→季、曲→专辑、章→有声书</li>
         </ul>
         <div class="foot">文档：<code>pages/home/index.md</code></div>
+      </a>
+
+      <a class="item" href="pages/login/preview.html">
+        <div class="top"><span class="name">登录</span><span class="tag">页面</span></div>
+        <div class="path">pages/login/preview.html</div>
+        <div class="desc">全屏二级页面：密码 / 生物识别 / 扫 PC 码首次登录，含锁定、重置与被顶下线。</div>
+        <ul>
+          <li>手机不注册、不改密、不找回</li>
+          <li>首次登录 = 扫码换许可（15 分钟）+ 账号密码</li>
+          <li>锁定 5 次 1 分钟 / 10 次 5 分钟，锁定期禁生物识别</li>
+          <li>重置身份走危险 confirm，媒体与记录保留</li>
+        </ul>
+        <div class="foot">文档：<code>pages/login/index.md</code></div>
       </a>
 
       <a class="item" href="pages/soundHome/preview.html">
@@ -196,7 +210,7 @@
         <div class="desc">视频库浏览：轮播（电影 + 剧集）top3 + 三 Tab（电影 / 剧集 / 短视频）。</div>
         <ul>
           <li>短视频不进轮播，只进列表与角标</li>
-          <li>剧集按部呈现，时长位是可播集数</li>
+          <li>剧集按季呈现（一季一条），时长位是可播集数</li>
           <li>三个 Tab 都带未看新增角标，切入即清零</li>
           <li>只有短视频时轮播整块不渲染</li>
         </ul>
@@ -321,6 +335,7 @@
       <a class="doclink" href="../../servcies/android/user/index.md">../../servcies/android/user/index.md · 用户管理服务</a>
       <a class="doclink" href="../../servcies/android/sync/index.md">../../servcies/android/sync/index.md · 同步服务</a>
       <a class="doclink" href="pages/home/index.md">pages/home/index.md · 首页</a>
+      <a class="doclink" href="pages/login/index.md">pages/login/index.md · 登录</a>
       <a class="doclink" href="pages/soundHome/index.md">pages/soundHome/index.md · 音频首页</a>
       <a class="doclink" href="pages/videoHome/index.md">pages/videoHome/index.md · 视频首页</a>
       <a class="doclink" href="pages/Search/index.md">pages/Search/index.md · 搜索</a>

@@ -368,7 +368,7 @@ flowchart LR
 | 找不到电脑 | **alert**「未发现电脑」：确认同一 Wi-Fi、电脑端已启动 |
 | 账号不一致 | **alert**「账号不一致，无法同步」：同一 Wi-Fi 也不放行，不给重试外其它入口 |
 | 未绑定该电脑 | **alert**「未绑定该电脑」+ 去配对（见 [用户管理服务](../../../../servcies/android/user/index.md)） |
-| 账号在另一台手机登录 | 本机被顶下线：**alert**「账号已在另一台手机登录」+ 去登录；当前任务中止，本地文件保留 |
+| 账号在另一台手机登录 | 本机被顶下线：**alert**「账号已在另一台手机登录」+ 去登录（[登录页](../login/index.md)）；当前任务中止，本地文件保留 |
 | 传输中 Wi-Fi 断开 | 任务转暂停，恢复网络后可继续；不自动重连重传 |
 | 磁盘空间不足 | 开始前预检剩余空间，不足则 **alert** 写明还差多少，不进入传输 |
 | 单个文件失败 | 计入失败列表，其余继续；不因一个文件中断整次同步 |
@@ -408,4 +408,5 @@ flowchart LR
 | [home/index.md](../home/index.md) | 同步卡的显隐与点击目标 |
 | [card/index.md](../../components/card/index.md) | 同步卡的四态与按钮 |
 | [layout/index.md](../layout/index.md) | 本页骨架、二级页面进出 |
+| [login/index.md](../login/index.md) | 未登录与被顶下线后的登录入口 |
 | [data-transfer.md](../../../../data-transfer.md) | 传输协议细节；**目录白名单与 merge / 删除策略以 [同步服务](../../../../servcies/android/sync/index.md) 为准** |

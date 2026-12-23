@@ -24,7 +24,7 @@
 | 白名单 | `media/video`、`media/audio`、`media/subtitles`、`ipinfo`、`config` 的只读清单与各自规则 |
 | 排除清单 | `config/exclude.json` 的条目数 + 「去同步中心查看」，本页不编辑 |
 | 本机覆盖与重置 | 哪些项被本机改过、生效提示、「恢复默认」（confirm 危险） |
-| 已绑定电脑 | 名称 + 最后在线 + 状态；添加电脑、解绑、暂停；元数据分叉时在这里选基线（账号唯一，见 [用户管理服务](../../../../servcies/android/user/index.md)） |
+| 已绑定电脑 | 名称 + 最后在线 + 状态；添加电脑、解绑、暂停；元数据分叉时在这里选基线。未登录时本区顶部显示「登录」条，进 [登录页](../login/index.md)（账号唯一，见 [用户管理服务](../../../../servcies/android/user/index.md)） |
 
 ## 二、配置来源（只读）
 
