@@ -86,6 +86,39 @@ CREATE TABLE playback_meta (
 - `playback_outbox` 只追加不修改；`ackPending` 删除已上传行，失败保留重试。
 - 冲突合并只比较 `updated_at`，同时间取本地，避免同秒互相覆盖。
 
+### 4.1 表关系
+
+`ip_node` 属于媒体库，这里是**跨服务的逻辑引用**，不建 SQL 外键：
+
+```mermaid
+erDiagram
+    ip_node {
+        TEXT id PK
+    }
+    playback_record {
+        TEXT ip_id PK
+        INTEGER position_ms
+        INTEGER updated_at
+    }
+    playback_outbox {
+        INTEGER id PK
+        TEXT ip_id
+        INTEGER created_at
+    }
+    playback_meta {
+        TEXT key PK
+        TEXT value
+    }
+
+    ip_node ||--o| playback_record : "ip_id（逻辑）"
+    playback_record ||--o{ playback_outbox : "ip_id"
+```
+
+- **`playback_record` 与 `ip_node` 是一对零或一**：一个可播 IP 最多一条记录；IP 被删除后记录保留（展示时压暗），所以不建级联外键。
+- **`playback_outbox` 是记录的上传日志**：同一 IP 可以有多条待上传行（每次进度变更追加一条），`ackPending` 成功后才删除；它不存标题与时长之外的业务字段。
+- **`playback_meta` 独立**：只放 schema 版本、上次清理时间，不与任何表关联。
+- 三张表都不引用 `material` / `sync_baseline`：进度只认 IP，文件是否在本机由媒体库的 `sync_state` 判断。
+
 ## 五、数据所有权
 
 | 表 | 写方 | 读方 |

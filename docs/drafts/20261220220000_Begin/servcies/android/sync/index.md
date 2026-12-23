@@ -345,6 +345,46 @@ CREATE TABLE sync_meta (
 - 页面读的快照（`pendingItems`、`failureList`、`counts`）全部由这几张表现算，不另存 UI 表。
 - `sync_baseline` 与 `sync_exclude` 是「不重复拉取」的两道保险：前者判增量，后者判用户意愿。
 
+### 9.1 表关系
+
+只有任务与断点是真正的父子关系；其余表按路径或单行独立存在，靠业务规则关联：
+
+```mermaid
+erDiagram
+    sync_task {
+        TEXT id PK
+        TEXT state
+    }
+    sync_resume
+    sync_baseline {
+        TEXT path PK
+        TEXT hash
+    }
+    sync_exclude {
+        TEXT path PK
+        TEXT state
+    }
+    sync_pending {
+        TEXT path PK
+        TEXT kind
+    }
+    sync_deleted_cursor {
+        INTEGER id PK
+    }
+    sync_meta {
+        TEXT key PK
+    }
+
+    sync_task ||--o{ sync_resume : "task_id（逻辑）"
+    sync_pending |o--o| sync_exclude : "path（处理结果，逻辑）"
+    sync_baseline |o--o| sync_exclude : "path（删除后移除基线）"
+```
+
+- **`sync_task → sync_resume`**：一个任务可有多条断点，任务删除时断点一起删；不建 SQL 外键，靠服务在同一事务里清。
+- **`sync_pending → sync_exclude`**：用户选「删除 / 保留」会写一条排除；选「重新上传」不写。两者都按 `path` 命中，可各自独立存在。
+- **`sync_baseline ↔ sync_exclude`**：同一路径的两种保险——基线判增量，排除判用户意愿；删除文件时移除基线，但不互相级联。
+- **`sync_deleted_cursor` / `sync_meta`**：单行游标与键值元信息，不与任何表关联。
+
 ## 十、异常
 
 | 场景 | 处理 |

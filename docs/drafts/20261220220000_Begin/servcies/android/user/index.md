@@ -233,6 +233,44 @@ CREATE TABLE auth_meta (
 - `bound_device.suspended` 与 `state` 分开：暂停同步不等于失联，两者可同时成立。
 - `auth_grant` 只用一次，登录成功或过期即删；不参与同步。
 
+### 9.1 表关系
+
+账号权威在 PC，手机侧没有 account 表；关系靠 `account_id` 与 `device_id` 逻辑关联：
+
+```mermaid
+erDiagram
+    auth_session {
+        TEXT id PK
+        TEXT account_id
+        TEXT device_id
+        TEXT state
+    }
+    bound_device {
+        TEXT device_id PK
+        TEXT account_id
+        TEXT state
+    }
+    auth_attempt {
+        TEXT scope PK
+        INTEGER failed_count
+    }
+    auth_grant {
+        TEXT id PK
+        TEXT device_id
+    }
+    auth_meta {
+        TEXT key PK
+    }
+
+    auth_session |o--o{ bound_device : "account_id（逻辑）"
+    auth_grant |o--o| auth_session : "device_id（登录前→后）"
+```
+
+- **`auth_session ↔ bound_device`**：同一账号下一条手机会话对应多台已绑定电脑；`account_id` 是逻辑分组，没有本地 account 表。
+- **`auth_grant → auth_session`**：首次登录前先有许可，登录成功后落会话；两者用本机 `device_id` 关联，许可用完即删。
+- 注意 `auth_session.device_id` 是**本机手机**，`bound_device.device_id` 是**电脑**，两者不互为外键。
+- **`auth_attempt` / `auth_meta` 独立**：前者按 `password` / `qr` 计失败次数，后者是 schema 版本等元信息。
+
 ## 十、异常
 
 | 场景 | 处理 |

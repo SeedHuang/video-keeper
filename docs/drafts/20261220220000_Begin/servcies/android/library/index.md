@@ -171,6 +171,61 @@ CREATE VIRTUAL TABLE ip_fts USING fts5(
 );
 ```
 
+### 3.1 表关系
+
+外键在 SQLite 里是**逻辑关系**（DDL 未写 `FOREIGN KEY`，靠导入事务保证一致）：
+
+```mermaid
+erDiagram
+    ip_node {
+        TEXT id PK
+        TEXT kind
+        TEXT content_type
+    }
+    ip_edge
+    cast_pair
+    tag {
+        TEXT id PK
+        TEXT zh_name
+    }
+    dimension {
+        TEXT id PK
+        TEXT zh_name
+    }
+    tag_dimension
+    ip_tag
+    material {
+        TEXT id PK
+        TEXT kind
+        TEXT sync_state
+    }
+    material_binding
+    search_history
+    library_meta {
+        TEXT key PK
+        TEXT value
+    }
+
+    ip_node ||--o{ ip_edge : "parent_id"
+    ip_node ||--o{ ip_edge : "child_id"
+    ip_node ||--o{ cast_pair : "ip_id"
+    ip_node ||--o{ cast_pair : "character_id"
+    ip_node ||--o{ cast_pair : "actor_id"
+    ip_node ||--o{ ip_tag : "ip_id"
+    tag ||--o{ ip_tag : "tag_id"
+    tag ||--o{ tag_dimension : "tag_id"
+    dimension ||--o{ tag_dimension : "dimension_id"
+    material ||--o{ material_binding : "material_id"
+    ip_node ||--o{ material_binding : "ip_id"
+```
+
+- **`ip_edge` 是自引用边表**：`parent_id` 与 `child_id` 都指向 `ip_node`，`relation` 决定语义（`series_season` / `season_episode` / `album_item` / `ip_origin` / `ip_director` / `ip_voicer`），一张表同时覆盖层级与引用。
+- **`cast_pair` 三列都指向 `ip_node`**：`ip_id` 是被标注的 IP，`character_id` 是虚构角色，`actor_id` 是真人；两者至少填一个，AI 作品可只有角色。
+- **`material_binding` 是物料与 IP 的多对多**：`role` 区分 `primary`（主物料）/ `track`（音轨）/ `subtitle`（字幕）/ `lyric`（歌词），同一 IP 可有多条音轨与字幕。
+- **`ip_tag` 与 `tag_dimension`** 都是纯连接表：标签挂 IP、标签归属维度，标签与维度不直接互指。
+- **`ip_fts` 不在图里**：FTS5 虚拟表，一行对应一个 `ip_node`（`ip_id UNINDEXED`），由导入器重建，不是外键表。
+- **`search_history` / `library_meta` 独立**：前者是本地搜索历史（`word + scope` 主键），后者是分片版本 / schema 版本，都不与内容表建外键。
+
 ## 四、关键查询
 
 | 场景 | 走法 |

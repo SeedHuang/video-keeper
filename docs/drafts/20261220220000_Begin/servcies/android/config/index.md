@@ -84,6 +84,41 @@ CREATE TABLE config_meta (
 - `config_override` 与快照同结构，合并时按键覆盖；`updated_at` 只用于排查，不参与冲突。
 - `security_flag` 单独一张表：它们只在本机生效，绝不进 `config.json` 回流到 PC。
 
+### 3.1 表关系
+
+全部是键值表，没有 SQL 外键；关系只体现在**同 key 的覆盖**与 `security.*` 的分流：
+
+```mermaid
+erDiagram
+    config_snapshot {
+        TEXT key PK
+        TEXT value_json
+    }
+    config_override {
+        TEXT key PK
+        TEXT value_json
+        INTEGER updated_at
+    }
+    security_flag {
+        TEXT key PK
+        TEXT value_json
+    }
+    ui_state {
+        TEXT key PK
+        TEXT value_json
+    }
+    config_meta {
+        TEXT key PK
+        TEXT value
+    }
+
+    config_snapshot |o--o| config_override : "同 key（逻辑覆盖）"
+```
+
+- **`config_snapshot` 与 `config_override` 是一对零或一**：覆盖按 key 叠在快照上，覆盖可以存在而快照没有该键（用内置默认）。
+- **`security_flag` 是 security.* 的覆盖存储**：`security.biometric` 与 `security.allowPcQrLogin` 不进 `config_override`，读取时与覆盖同层合并。
+- **`ui_state` 与 `config_meta` 独立**：前者是 Tab 已读时间等浏览态，后者是快照版本 / schema 版本，都不参与合并。
+
 ## 四、读取与合并
 
 | 场景 | 走法 |
