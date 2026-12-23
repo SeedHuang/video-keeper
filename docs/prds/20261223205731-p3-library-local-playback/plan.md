@@ -98,12 +98,14 @@
 
 **Files**：`apps/pc/src/main/library/{candidate,format,scan}.ts`（建）、`apps/pc/test/scan.test.ts`（建）
 
-- [ ] `candidate.ts`：`isIgnored()` 与 `isCandidate()` 两个纯函数（先抽纯函数，便于两种口径各自单测）
-- [ ] `format.ts`：视频 8 / 音频 6 / 字幕歌词 5 的扩展名映射；未知编码保留原串标 `unsupported`
-- [ ] `scan.ts`：`scanAll()` 递归三子目录，候选先写 `probe_state='pending'` 再入队；根目录未设置直接返回 `E_NO_RESOURCE`
-- [ ] 写 `scan.test.ts`：全量扫描、万级计数、忽略规则、0 字节、无目录、格式枚举（测试名含 `TC-B1-01`..`TC-B1-06`）
+- [x] `candidate.ts`：`isIgnored()` 与 `isCandidate()` 两个纯函数（先抽纯函数，便于两种口径各自单测）
+- [x] `format.ts`：视频 8 / 音频 6 / 字幕歌词 5 的扩展名映射；未知编码保留原串标 `unsupported`
+- [x] `scan.ts`：`scanAll()` 递归三子目录，候选先写 `probe_state='pending'` 再入队；根目录未设置直接返回 `E_NO_RESOURCE`
+- [x] 写 `scan.test.ts`：全量扫描、万级计数、忽略规则、0 字节、无目录、格式枚举（测试名含 `TC-B1-01`..`TC-B1-06`）
 
 **验收**：`pnpm --filter @keeper/pc test` → `TC-B1-01`..`TC-B1-06` 全绿；万级脚本（1,000 个 1 KB 占位的小样跑一遍，正式 10,000 在 B1 出口）计数等于文件数。
+
+> 落地偏差：①`identity.ts` 提前建（只放 `matId` 与 `insertPendingFile`），`ipId` / `normalizeTitle` / 绑定留 Task 7；②`tmp-` 前缀按临时目录忽略，并按 TC-B1-03 的要求补一条 `warn`（否则判据「必须在日志里留原因」不满足）；③TC-B1-06 步骤 6 的「喂伪造 ffprobe 输出」要等 Task 6 的探测层，本 Task 用 `normalizeWith` 直接单测未知编码 → `unsupported`；④TC-B1-01/03/04/05 里「重启 / 等对账 / 等探测」在本 Task 用直接调 `scanAll` 代替，`pending→ok` 属 Task 6、409 端点属 Task 12；⑤万级用例直接跑真 10,000 个占位文件（实测 2.7 s），不做抽样。
 
 ## Task 5: 监听、对账与探测队列（B1）
 
