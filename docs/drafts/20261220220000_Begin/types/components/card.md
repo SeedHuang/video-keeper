@@ -261,18 +261,43 @@ export type SyncState = "running" | "paused" | "done" | "failed" | "canceled";
 export type SyncAction = "pause" | "resume" | "cancel" | "resync" | "retry";
 
 /**
+ * 暂停原因
+ *
+ * - `manual`：手动暂停
+ * - `wifiLost`：Wi-Fi 断开
+ * - `killed`：应用被系统回收 / 断电
+ */
+export type SyncPauseReason = "manual" | "wifiLost" | "killed";
+
+/**
+ * 同步阶段
+ *
+ * - `down`：阶段 1，PC → 手机
+ * - `up`：阶段 2，手机 → PC
+ */
+export type SyncPhase = "down" | "up";
+
+/**
  * 同步卡
  *
- * 首页内容区最上方，最多一张；没有任务历史时整卡不渲染。
+ * 首页内容区最上方，最多一张；没有任务记录时整卡不渲染。
  */
 export interface SyncCard {
   /** 任务状态 */
   state: SyncState;
+  /** 当前阶段（进行中 / 暂停 / 失败时有值；完成态不写阶段） */
+  phase?: SyncPhase;
+  /** 本次任务要跑几个阶段：单向为 1，默认双向为 2 */
+  phaseCount?: 1 | 2;
   /** 目标设备名，如 `DESKTOP-VK` */
   deviceName: string;
-  /** 已传文件数 */
+  /** 已传字节（按当前阶段算，与 sync_task.doneBytes 同源） */
+  bytesTransferred: number;
+  /** 当前阶段总字节（与 sync_task.totalBytes 同源；不是两阶段之和） */
+  bytesTotal: number;
+  /** 已传文件数（仅辅助计数，不参与进度条） */
   transferred: number;
-  /** 文件总数 */
+  /** 文件总数（仅辅助计数） */
   total: number;
   /** 当前文件（进行中时显示） */
   currentFile?: string;
@@ -280,10 +305,18 @@ export interface SyncCard {
   speedBps?: number;
   /** 剩余时间，毫秒（进行中时显示） */
   remainingMs?: number;
+  /** 暂停原因（paused 时显示） */
+  pauseReason?: SyncPauseReason;
+  /** 失败文件数（failed 时显示） */
+  failedFiles?: number;
   /** 结束时间，ISO 字符串（已完成/失败时用于「X 分钟前完成」） */
   finishedAt?: string;
   /** 本次新增文件数（已完成时显示） */
   addedFiles?: number;
+  /** 本次更新文件数（已完成时显示） */
+  updatedFiles?: number;
+  /** 本次跳过文件数（已完成时显示） */
+  skippedFiles?: number;
   /** 失败原因（失败时显示） */
   errorMessage?: string;
   /** 该状态下可用的操作，按数组顺序从左到右渲染 */
