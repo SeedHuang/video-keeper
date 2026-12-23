@@ -36,6 +36,16 @@ export function refreshSession(db: DatabaseSync, token: string, clock: Clock) {
   return { token, expiresAt }
 }
 
+export function hasActiveSession(db: DatabaseSync, clock: Clock): boolean {
+  const row = db
+    .prepare(
+      `SELECT 1 AS x FROM sessions
+       WHERE revoked_at IS NULL AND replaced_at IS NULL AND expires_at > ? LIMIT 1`,
+    )
+    .get(clock.now())
+  return row !== undefined
+}
+
 export function revokeOtherSessions(db: DatabaseSync, accountId: string, keepToken: string, clock: Clock) {
   db.prepare(`UPDATE sessions SET revoked_at = ?
               WHERE account_id = ? AND token_hash <> ? AND revoked_at IS NULL AND replaced_at IS NULL`)

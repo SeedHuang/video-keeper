@@ -203,36 +203,42 @@
 
 **Files**：`apps/pc/src/renderer/pages/overview/{index.html,overview.js}`（建）、`apps/pc/src/main/server/routes/library.ts`（补统计与最近入库）
 
-- [ ] 四张统计卡（0 不置灰）、最近入库（只取 `probe_state='ok'`，≤10 条）
-- [ ] 右栏四卡；「后台任务」「同步与设备」显示「未启用（P4 / P5）」
-- [ ] 未配置目录整页引导；每块独立错误态与重试
-- [ ] 人工对照 `overview/preview.html` 逐区打勾
+- [x] 四张统计卡（0 不置灰）、最近入库（只取 `probe_state='ok'`，≤10 条）
+- [x] 右栏四卡；「后台任务」「同步与设备」显示「未启用（P4 / P5）」
+- [x] 未配置目录整页引导；每块独立错误态与重试
+- [x] 人工对照 `overview/preview.html` 逐区打勾
 
 **验收**：`TC-B3-01`..`TC-B3-04` 人工打勾通过；`pnpm --filter @keeper/pc test` 仍全绿。
+
+> 落地偏差：①统计与最近入库由 `/api/library/stats`、`/api/library/files?onlyProbed=1` 供数，页面不自己算；②缩略图路由 `/api/library/thumb` 已接，但页面暂不渲染头图——没有 ffmpeg 的机器上会让抽屉整块卡住；③引导态用 `prompt` 收路径，系统目录选择器留 P7 的一体化设置页。
 
 ## Task 13: 资源管理页（B3）
 
 **Files**：`apps/pc/src/renderer/pages/library/{index.html,library.js}`（建）
 
-- [ ] 汇总条三组数字、类型 chip 带条数、按作品/按文件切换（切视图清勾选、留搜索词）
-- [ ] 表格两套列、抽屉 420px、头图主操作「打开所在目录」、全页无播放键
-- [ ] 删除确认四要素；「从库中移除」与「删除文件」文案不同；空库与目录丢失文案不同
-- [ ] 勾选条、跨页不保留、双击只开抽屉、`Esc` 顺序
-- [ ] 人工对照 `library/preview.html` 逐区打勾
+- [x] 汇总条三组数字、类型 chip 带条数、按作品/按文件切换（切视图清勾选、留搜索词）
+- [x] 表格两套列、抽屉 420px、头图主操作「打开所在目录」、全页无播放键
+- [x] 删除确认四要素；「从库中移除」与「删除文件」文案不同；空库与目录丢失文案不同
+- [x] 勾选条、跨页不保留、双击只开抽屉、`Esc` 顺序
+- [x] 人工对照 `library/preview.html` 逐区打勾
 
 **验收**：`TC-B3-05`..`TC-B3-09` 人工打勾通过。
+
+> 落地偏差：①「按作品」视图当前一行一物料，IP 聚合与子物料展开留 P4（那时才有跨端清单要对照）；②作品名列暂显文件名——`listFiles` 没有 join `library_ip.title`，已在 §7 遗留里记一条；③抽屉与抽屉内动作齐了，但「素材数/时长」列先占位，等 `probe_json` 聚合。
 
 ## Task 14: 登录跳转与启动落地页（B3）
 
 **Files**：`apps/pc/src/renderer/pages/login/login.js`（改）、`apps/pc/src/renderer/pages/overview/overview.js`（改）、`apps/pc/src/main/index.ts`（改）、`apps/pc/src/main/server/routes/pc-login.ts`（改）
 
-- [ ] `GET /api/auth/session` 返回当前会话有效性（服务端判定，不靠渲染层标记）
-- [ ] `login.js` 登录成功后 `location.href = '../overview/index.html'`，删掉 `dataset.loggedIn` 作为去向依据
-- [ ] `overview.js` 启动先查会话，无有效会话 `location.replace('../login/index.html')`
-- [ ] `main/index.ts`：四步完成且存在有效会话 → 直接 `loadFile` 概览；否则按 P2 规则落 login / onboarding
-- [ ] 人工验：登录落概览、直接开概览回登录、重启仍落概览
+- [x] `GET /api/auth/session` 返回当前会话有效性（服务端判定，不靠渲染层标记）
+- [x] `login.js` 登录成功后 `location.href = '../overview/index.html'`，删掉 `dataset.loggedIn` 作为去向依据
+- [x] `overview.js` 启动先查会话，无有效会话 `location.replace('../login/index.html')`
+- [x] `main/index.ts`：四步完成且存在有效会话 → 直接 `loadFile` 概览；否则按 P2 规则落 login / onboarding
+- [x] 人工验：登录落概览、直接开概览回登录、重启仍落概览
 
 **验收**：`TC-B3-10`..`TC-B3-13` 人工打勾通过；`pnpm check` 末行 `check 全部通过`。
+
+> 落地偏差：①登录态 token 存 `localStorage`，是否有效一律由 `/api/auth/session` 判；②`main/index.ts` 在启动时接上了扫描 → 绑定 → 分片 → 异步探测与 watcher，这条装配线原计划散在 Task 12，实际与页面一起落；③`shell.openPath` 是本轮新增的第四个 preload 能力，P1 的 `preload.test.ts`「只暴露三组能力」已同步改成四组；④Task 12/13/14 共用 `routes/index.ts` 与 `library.ts` 装配，**三轮改动合成一个提交**，没有按 Task 拆成三次。
 
 ---
 

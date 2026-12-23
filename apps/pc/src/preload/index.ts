@@ -2,6 +2,7 @@ export interface KeeperApi {
   file: { pickRecipeFile(): Promise<string | null> }
   window: { hide(): Promise<void>; show(): Promise<void> }
   notify: { send(payload: { title: string; body: string }): Promise<boolean> }
+  shell: { openPath(path: string): Promise<boolean> }
 }
 
 type Invoke = (channel: string, ...args: unknown[]) => Promise<unknown>
@@ -31,6 +32,9 @@ export function createKeeperApi(invoke: Invoke): KeeperApi {
         }
         return safe<boolean>(() => invoke('notify:send', payload), false)
       },
+    },
+    shell: {
+      openPath: (path) => safe<boolean>(() => invoke('shell:openPath', path), false),
     },
   }
 }

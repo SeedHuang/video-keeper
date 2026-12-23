@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { systemClock, type Clock } from '../../clock.ts'
 import { createConfigService, type ConfigService } from '../../config/settings.ts'
@@ -6,6 +7,7 @@ import type { Logger } from '../../logging/logger.ts'
 import { registerAuth } from './auth.ts'
 import { registerConfig } from './config.ts'
 import { registerDevices } from './devices.ts'
+import { registerLibrary } from './library.ts'
 import { registerMedia } from './media.ts'
 import { registerOnboarding } from './onboarding.ts'
 import { registerPairing } from './pairing.ts'
@@ -17,6 +19,10 @@ export interface RouteDeps {
   clock?: Clock
   logger?: Pick<Logger, 'warn'>
   config?: ConfigService
+  /** 资源索引库；缺省时退回 `db`（单测里常把两者合成一个库） */
+  libraryDb?: DatabaseSync
+  deviceId?: string
+  repoRoot?: string
 }
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
@@ -29,4 +35,13 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   registerOnboarding(app, { db: deps.db, clock, root: deps.root })
   registerConfig(app, { db: deps.db, clock, service: config })
   registerMedia(app, { db: deps.db, clock, config })
+  registerLibrary(app, {
+    db: deps.db,
+    libraryDb: deps.libraryDb ?? deps.db,
+    clock,
+    config,
+    deviceId: deps.deviceId ?? 'local-pc',
+    cacheDir: join(deps.root, 'cache', 'thumbs'),
+    repoRoot: deps.repoRoot,
+  })
 }

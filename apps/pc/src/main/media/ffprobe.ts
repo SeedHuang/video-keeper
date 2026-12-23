@@ -46,6 +46,20 @@ export function resolveFfprobe(opts: ResolveOpts = {}): string | null {
   return (opts.lookupPath ?? lookupOnPath)('ffprobe')
 }
 
+/** `ffmpeg` 与 `ffprobe` 同一套三级查找，只是文件名不同 */
+export function resolveFfmpeg(opts: ResolveOpts = {}): string | null {
+  const env = opts.env ?? process.env
+  const exists = opts.exists ?? existsSync
+
+  const override = env.KEEPER_FFMPEG
+  if (override && exists(override)) return override
+
+  const local = join(opts.repoRoot ?? process.cwd(), 'tools', 'bin', 'win-x64', 'ffmpeg.exe')
+  if (exists(local)) return local
+
+  return (opts.lookupPath ?? lookupOnPath)('ffmpeg')
+}
+
 /** 取 `ffprobe -version` 的第一行；调用方只把它写日志，不参与判定 */
 export function ffprobeVersionLine(bin: string): string | null {
   try {

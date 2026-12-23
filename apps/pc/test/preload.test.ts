@@ -10,9 +10,9 @@ const fakeInvoke = async (channel: string, payload?: unknown) => {
   throw new Error('no channel')
 }
 
-test('TC-B3-01 只暴露三组能力', () => {
+test('TC-B3-01 只暴露四组能力（P3 增 shell.openPath）', () => {
   const api = createKeeperApi(fakeInvoke)
-  assert.deepEqual(Object.keys(api).sort(), ['file', 'notify', 'window'])
+  assert.deepEqual(Object.keys(api).sort(), ['file', 'notify', 'shell', 'window'])
 })
 
 test('TC-B3-02 不存在的路径返回 null', async () => {

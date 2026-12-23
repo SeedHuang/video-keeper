@@ -26,7 +26,8 @@ document.getElementById('submit').addEventListener('click', async () => {
     return
   }
   err.textContent = ''
-  document.body.dataset.loggedIn = '1'
+  if (body.token) localStorage.setItem('keeper.token', body.token)
+  location.href = '../overview/index.html'
 })
 
 async function refreshQr() {

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>守藏 · 概览</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: "Microsoft YaHei", system-ui, sans-serif; }
+      .shell { display: grid; grid-template-columns: 180px 1fr; height: 100%; }
+      nav { border-right: 1px solid #26262f; padding: 20px 12px; display: flex; flex-direction: column; gap: 6px; }
+      nav a { color: #a0a0ab; text-decoration: none; padding: 8px 10px; border-radius: 6px; font-size: 14px; }
+      nav a.active { background: #1b1b22; color: #f2f2f5; }
+      main { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+      header { display: flex; align-items: center; justify-content: space-between; }
+      h1 { font-size: 20px; margin: 0; }
+      button { background: #5b8cff; border: 0; color: #fff; padding: 8px 12px; border-radius: 6px; cursor: pointer; }
+      button.ghost { background: #1b1b22; color: #d8d8e0; border: 1px solid #2c2c36; }
+      .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+      .card { background: #16161c; border: 1px solid #26262f; border-radius: 10px; padding: 14px; }
+      .card .k { color: #a0a0ab; font-size: 12px; }
+      .card .v { font-size: 22px; margin-top: 6px; }
+      .body { display: grid; grid-template-columns: 1fr 300px; gap: 16px; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #22222a; }
+      th { color: #a0a0ab; font-weight: 400; }
+      .muted { color: #a0a0ab; font-size: 13px; }
+      .empty { padding: 28px; text-align: center; color: #a0a0ab; border: 1px dashed #2c2c36; border-radius: 10px; }
+      .degraded { color: #8a8a96; font-size: 13px; }
+      .err { color: #ff6b6b; font-size: 13px; }
+      #guide { display: none; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <nav>
+        <a class="active" href="./index.html">概览</a>
+        <a href="../library/index.html">资源</a>
+        <a href="#" aria-disabled="true">抓取（P5）</a>
+        <a href="#" aria-disabled="true">同步（P4）</a>
+        <a href="#" aria-disabled="true">设置（P7）</a>
+      </nav>
+      <main>
+        <header>
+          <h1>概 览</h1>
+          <div>
+            <button class="ghost" id="refresh">刷新</button>
+            <button id="add-file">添加文件</button>
+          </div>
+        </header>
+
+        <section id="guide">
+          <div class="empty">
+            <p>还没有选择资源目录。守藏只读你选定的目录，不碰其它磁盘内容。</p>
+            <button id="pick-dir">选择目录</button>
+            <button class="ghost" id="new-dir">新建目录</button>
+            <p class="err" id="guide-err"></p>
+          </div>
+        </section>
+
+        <section class="cards" id="cards" hidden>
+          <div class="card"><div class="k">作品</div><div class="v" id="stat-ip">0</div></div>
+          <div class="card"><div class="k">文件</div><div class="v" id="stat-file">0</div></div>
+          <div class="card"><div class="k">已用</div><div class="v" id="stat-used">0 B</div></div>
+          <div class="card"><div class="k">待确认</div><div class="v" id="stat-pending">0</div></div>
+        </section>
+
+        <section class="body" id="body" hidden>
+          <div class="card">
+            <h2 class="k">最近入库</h2>
+            <p class="err" id="recent-err" hidden></p>
+            <table>
+              <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>时间</th></tr></thead>
+              <tbody id="recent"></tbody>
+            </table>
+            <p class="empty" id="recent-empty" hidden>还没有内容，拖文件进来</p>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:12px">
+            <div class="card"><div class="k">后台任务</div><p class="degraded" id="tasks">未启用（P4 / P5）</p></div>
+            <div class="card"><div class="k">同步与设备</div><p class="degraded" id="sync">未启用（P4 / P5）</p></div>
+            <div class="card"><div class="k">存储</div><p class="muted" id="storage">—</p></div>
+            <div class="card"><div class="k">快捷动作</div><p class="muted">添加文件 · 打开资源目录 · 导出诊断（P7）</p></div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="./overview.js"></script>
+  </body>
+</html>

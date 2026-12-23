@@ -4,6 +4,7 @@ import type { Clock } from '../../clock.ts'
 import { checkLogin } from '../../account/store.ts'
 import { clearFailures, guardLocked, recordFailure } from '../../auth/lockout.ts'
 import { issueSession, refreshSession } from '../../auth/session.ts'
+import { requireSession } from './guard.ts'
 
 export function registerAuth(app: FastifyInstance, deps: { db: DatabaseSync; clock: Clock }) {
   const { db, clock } = deps
@@ -24,6 +25,15 @@ export function registerAuth(app: FastifyInstance, deps: { db: DatabaseSync; clo
     }
     clearFailures(db, scope)
     return issueSession(db, row.account_id, clock)
+  })
+
+  app.get('/api/auth/session', async (req, reply) => {
+    const r = requireSession(db, clock, req)
+    if (!r.ok) {
+      reply.code(401)
+      return { authenticated: false }
+    }
+    return { authenticated: true, accountId: r.accountId }
   })
 
   app.post('/api/auth/refresh', async (req, reply) => {
