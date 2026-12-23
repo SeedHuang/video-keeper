@@ -624,17 +624,25 @@ test('TC-B1-08 白名单外路径直接抛错', () => {
 Run: `pnpm --filter @keeper/gen test`
 Expected: FAIL（`scope.test.ts` 报 `白名单` 未抛错或文件被改写）
 
-- [ ] **Step 3: 给 `check.mjs` 加第三段与末行**
+- [ ] **Step 3: 给 `check.mjs` 加生成物两段与末行**
 
 ```js
-// tools/dev/src/check.mjs（替换 STEPS 与 run）
+// tools/dev/src/check.mjs（替换 STEPS）
+const GENERATED_DIRS = [
+  'packages/protocol/src/generated',
+  'packages/tokens/src/generated',
+  'apps/android/app/src/main/java/com/keeper/core',
+]
 const STEPS = [
   { name: 'typecheck', cmd: 'pnpm', args: ['-r', 'typecheck'] },
-  { name: 'test', cmd: 'pnpm', args: ['-r', 'test'] },
+  { name: 'gen-dirty', cmd: 'git', args: ['diff', '--exit-code', '--', ...GENERATED_DIRS], needsTrackedGenerated: true },
   { name: 'gen', cmd: 'pnpm', args: ['gen'] },
-  { name: 'gen-diff', cmd: 'git', args: ['diff', '--exit-code'] },
+  { name: 'gen-diff', cmd: 'git', args: ['diff', '--exit-code', '--', ...GENERATED_DIRS], needsTrackedGenerated: true },
+  { name: 'test', cmd: 'pnpm', args: ['-r', 'test'] },
 ]
 ```
+
+> 为什么先脏检再 gen：若只保留「gen 之后 diff」，手改生成物会被同一次 gen 复原，门禁永远绿；先脏检才能让「手改未重生成」变红。
 
 - [ ] **Step 4: 跑测试与门禁**
 

@@ -8,10 +8,10 @@ const GENERATED_DIRS = [
 
 const STEPS = [
   { name: 'typecheck', cmd: 'pnpm', args: ['-r', 'typecheck'] },
-  { name: 'test', cmd: 'pnpm', args: ['-r', 'test'] },
   { name: 'gen-dirty', cmd: 'git', args: ['diff', '--exit-code', '--', ...GENERATED_DIRS], needsTrackedGenerated: true },
   { name: 'gen', cmd: 'pnpm', args: ['gen'] },
-  { name: 'gen-diff', cmd: 'git', args: ['diff', '--exit-code'], needsTrackedGenerated: true },
+  { name: 'gen-diff', cmd: 'git', args: ['diff', '--exit-code', '--', ...GENERATED_DIRS], needsTrackedGenerated: true },
+  { name: 'test', cmd: 'pnpm', args: ['-r', 'test'] },
 ]
 
 function hasTrackedGenerated() {

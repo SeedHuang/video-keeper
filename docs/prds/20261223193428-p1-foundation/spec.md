@@ -88,7 +88,7 @@ P1 交付「能起、能测、能生成」的骨架，不交付任何业务功�
 | S-37 | 托盘创建失败或无托盘能力时，关窗即真退出（`window-all-closed` → `app.quit()`），不得让进程悬空 | TC-B3-07 | 落点: `apps/pc/src/main/window.ts`（待建） |
 | S-38 | 托盘「显示」必须 `win.show()` + `win.focus()`，收纳后窗口可恢复且状态（路由 / 滚动）不重置 | TC-B3-09 | 落点: `apps/pc/src/main/tray.ts`（待建） |
 | S-39 | 已收纳状态下从托盘退出，仍走同一退出路径（`isQuitting` 置位 → `app.quit()`），exit 0 | TC-B3-10 | 落点: `apps/pc/src/main/tray.ts`（待建） |
-| S-40 | `check` 三段顺序固定为 `pnpm -r typecheck` → `pnpm -r test` → `pnpm gen && git diff --exit-code`，全部通过后必须打印末行 `check 全部通过` | TC-B3-08、TC-B0-04 | 落点: `tools/dev/src/check.mjs`（待建） |
+| S-40 | `check` 五段顺序固定为 `pnpm -r typecheck` → 生成物脏检（`git diff --exit-code -- <三个生成目录>`）→ `pnpm gen` → 生成目录 diff → `pnpm -r test`，全部通过后必须打印末行 `check 全部通过`；生成物未纳入版本控制时，两段 diff 必须打印显式跳过告警而非静默通过 | TC-B3-08、TC-B0-04 | 落点: `tools/dev/src/check.mjs`（已存在） |
 
 ## 2.2 上游功能点 / 已裁项覆盖核对（F 与 Q 都落地）
 
@@ -204,7 +204,7 @@ interface KeeperApi {
 | B2 | `curl.exe -s http://127.0.0.1:7311/api/health` | 输出含 `{"ok":true}` |
 | B2 | `Select-String -Path "$env:USERPROFILE\.video-keeper\logs\*.log" -Pattern 'token=' -SimpleMatch` | 0 命中 |
 | B3 | 人工：点窗口 X 后 `Get-Process` 仍命中主进程；托盘「退出」后进程消失 | 两次观察均成立 |
-| 交付 | `pnpm check` | exit 0，末行 `check 全部通过`（三段依次跑完） |
+| 交付 | `pnpm check` | exit 0，末行 `check 全部通过`（五段依次跑完） |
 
 ## 4.1 check 使用点表（命令 / 节点 / 出处）
 
@@ -222,4 +222,4 @@ interface KeeperApi {
 
 | 编号 | 日期 | 级别 | 位置 | 原文问题 | 改法 | 复核判据 |
 |---|---|---|---|---|---|---|
-| — | — | — | — | 暂无 | — | — |
+| P1-1 | 2026-12-23 | P1 | §2.1 S-40、§4.1 | 原文写「三段：typecheck → test → gen diff」，gen 在 diff 之前：手改生成物会被同一次 gen 悄悄复原而漏检；且整树 `git diff` 会把无关改动判红 | 改为五段：typecheck → 生成目录脏检 → gen → 生成目录 diff → test；未纳入版本控制时打印跳过告警 | `pnpm check`：手改生成物 → `gen-dirty 失败，退出码 1`；改源不重生成 → `gen-diff 失败，退出码 1`；复原后末行 `check 全部通过` |
