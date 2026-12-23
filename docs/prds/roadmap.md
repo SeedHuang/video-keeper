@@ -113,5 +113,5 @@ PRD 进入 `designing-testcase-first` 前逐条打勾：
 | P1 | 已定稿 | 2026-12-23 | 全部完成：11 个 Task 已提交，`pnpm check` 全绿（19 测试）；托盘「显示 / 退出」已由用户人工点验通过 | 已完成 |
 | P2 | 已定稿 | 2026-12-23 | 设计完成（45 TC / 35 S / 11 Task）；实现 B0–B3 已提交，PC 侧 56 用例全绿、`pnpm check` 通过；Android 工具链（JDK 17 / Gradle 8.9 / SDK 35）已补，`gradlew test` BUILD SUCCESSFUL（TC-B3-07/08/09） | 进行中（待人工点验四步引导与扫码登录） |
 | P3 | 已定稿 | 2026-12-23 | 设计完成（66 TC / 68 R / 14 Task）；实现 14 个 Task 全部提交，PC 侧 122 用例全绿、`pnpm check` 通过 | 已完成（待人工按 preview 逐区对照） |
-| P4 | 已定稿 | 2026-12-24 | 设计完成（72 TC / 73 R / 15 Task）；实现：PC 侧 B0–B2 与同步页已提交（`pnpm check` 绿、126 用例），Android 纯逻辑内核 12 条 JVM 单测绿；Room 六表与同步中心页未开工 | 进行中 |
+| P4 | 已定稿 | 2026-12-24 | 设计完成（72 TC / 73 R / 15 Task）；PC 侧 B0–B2 与同步页、Android 内核与 Room 六表、同步中心骨架均已提交；PC 126 用例、Android 19 个 JVM 单测全绿，`assembleDebug` 通过 | 实现完成（待真机联调与页面对照） |
 | P5–P7 | 未开 | — | — | — |

@@ -246,10 +246,10 @@
 | 2 SHA-256 / 512 KiB / hash 缓存 / 来源 meta | 完成 | `ae22cc7` | `hash.test.ts` 6 条绿 |
 | 3–9 manifest、Range、断点上传、commit、拒收、删除事件、合并 | 完成 | `0f9fdee` | `sync-routes.test.ts` 15 条绿 |
 | 14 PC 同步与设备页 | 完成 | 见 Task 14 提交 | `sync-pages.test.ts` 5 条绿；对照 preview 仍属人工 |
-| 10–13 Android 同步内核（纯逻辑层） | 部分完成 | 见对应提交 | `SyncCoreTest.kt` 12 条绿；**Room 六表实体与 DAO 未建**，等依赖可从镜像拉齐后补 |
-| 15 Android 同步中心页 | 未开始 | — | 依赖 Compose 依赖与 Room 实体 |
+| 10–13 Android 同步内核 + Room 六表 | 完成 | 见对应提交 | `SyncCoreTest.kt` 12 条 + `SyncUiStateTest.kt` 5 条绿；KSP 已生成 `KeeperDatabase_Impl.java`；`assembleDebug` 通过 |
+| 15 Android 同步中心页 | 完成（骨架） | 见对应提交 | `SyncCenterScreen.kt` + `SyncCenterActivity` 已入库并编译；真机与 `syncCenter/preview.html` 逐区对照仍属人工 |
 
-> 偏差：Android 的 Room 与 Compose 依赖需要联网从 Maven 镜像拉取，本轮只落了可全 JVM 单测的纯逻辑层（状态机、阶段、差异、基线、断点、merge、待确认、排除与进度合并）；六表实体、DAO 与同步中心页面留到依赖可用时补，判据与用例不动。
+> 偏差记录：①Android 依赖（Room 2.6.1 / Compose BOM 2024.12.01 / KSP 2.1.0-1.0.29）经阿里云镜像拉齐，未新增本地脚本；②同步中心当前渲染的是占位 `SyncUiState`（`connected=false`），内核推送状态与在网络层接上留 P6；③页面不写六表，写操作只走 `SyncEngine`，与设计 `syncCenter/index.md:334` 一致。
 
 ## 附录 A 用例认领表
 
