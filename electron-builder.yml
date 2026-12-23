@@ -1,0 +1,17 @@
+appId: com.keeper.desktop
+productName: 守藏
+directories:
+  output: release
+  buildResources: build
+files:
+  - apps/pc/dist/**
+  - apps/pc/index.html
+  - apps/pc/package.json
+  - packages/**
+asar: true
+win:
+  target: nsis
+  artifactName: Keeper-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
