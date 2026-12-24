@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import type { ChildProcess } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { createRenderBridge, type Renderer } from '../src/main/crawler/render-bridge.ts'
+import { CrawlerSupervisor } from '../src/main/crawler/supervisor.ts'
+
+/** 仓库根：本文件在 `apps/pc/test` 下，往上三层 */
+const ROOT = resolve(import.meta.dirname, '../../..')
 
 interface Fake extends Renderer {
   created: number
@@ -409,5 +417,119 @@ test('P5.1 TC-B1-07 invalid request returns failure body', async () => {
   } finally {
     await bridge.close()
   }
+})
+
+/** 假 sidecar：只发一行握手，不真起进程 */
+function fakeChild(): ChildProcess {
+  const child = new EventEmitter() as unknown as ChildProcess
+  Object.assign(child, { stdout: new EventEmitter(), stderr: new EventEmitter() })
+  queueMicrotask(() => {
+    ;(child as unknown as { stdout: EventEmitter }).stdout.emit(
+      'data',
+      Buffer.from('{"ready":true,"port":7311,"token":"sidecar"}\n'),
+    )
+  })
+  return child
+}
+
+function supervisorWith() {
+  const captured = { env: [] as Record<string, string>[], args: [] as string[][] }
+  const supervisor = new CrawlerSupervisor({
+    dataRoot: 'C:\\tmp\\keeper-root',
+    renderer: fakeRenderer(),
+    spawn: (_cmd, args, env) => {
+      captured.env.push(env)
+      captured.args.push(args)
+      return fakeChild()
+    },
+    // stop('continue') 会 POST /jobs/pause-all 与 /shutdown：注入 fake 免得打到真 7311
+    fetchJson: async () => ({ status: 200, text: async () => '{}' }),
+  })
+  return { supervisor, captured }
+}
+
+test('P5.1 TC-B1-08 spawn env has render endpoint', async () => {
+  const { supervisor, captured } = supervisorWith()
+  try {
+    await supervisor.start()
+    const env = captured.env[0]
+    assert.equal(typeof env.KEEPER_RENDER_ENDPOINT, 'string', 'spawn env has render endpoint')
+    assert.match(env.KEEPER_RENDER_ENDPOINT, /^http:\/\/127\.0\.0\.1:\d+$/)
+    assert.equal(typeof env.KEEPER_RENDER_TOKEN, 'string')
+    assert.notEqual(env.KEEPER_RENDER_TOKEN, '')
+
+    // env 里的地址与 token 就是桥自己的：拿 sidecar 的 token 去请求必须 401
+    const res = await post(env.KEEPER_RENDER_ENDPOINT, sample, env.KEEPER_RENDER_TOKEN)
+    assert.equal(res.status, 200, 'env endpoint 指向活着的桥')
+    assert.equal(res.body.ok, true)
+    const wrong = await post(env.KEEPER_RENDER_ENDPOINT, sample, 'sidecar')
+    assert.equal(wrong.status, 401, 'env token 就是桥的 token')
+
+    // token 只经 env 进 sidecar，不进 args、不进渲染层文件（S-09）
+    assert.deepEqual(captured.args[0].slice(1), ['--root', 'C:\\tmp\\keeper-root'], 'args 只有脚本与 root')
+    assert.match(captured.args[0][0], /apps[\\/]crawler[\\/]src[\\/]main\.ts$/)
+    assert.equal(captured.args[0].includes(env.KEEPER_RENDER_TOKEN), false, 'token 不进 args')
+    const rendererFiles = readFileSync(join(ROOT, 'apps', 'pc', 'src', 'renderer', 'pages', 'recipes', 'recipes.js'), 'utf8')
+    assert.equal(rendererFiles.includes(env.KEEPER_RENDER_TOKEN), false, 'token not in renderer files')
+    assert.equal(rendererFiles.includes('KEEPER_RENDER_TOKEN'), false)
+  } finally {
+    await supervisor.stop('interrupt')
+  }
+})
+
+test('P5.1 TC-B1-08 stop closes render bridge (interrupt)', async () => {
+  await assertBridgeClosedAfterStop('interrupt')
+})
+
+test('P5.1 TC-B1-08 stop continue closes render bridge', async () => {
+  await assertBridgeClosedAfterStop('continue')
+})
+
+async function assertBridgeClosedAfterStop(choice: 'interrupt' | 'continue'): Promise<void> {
+  const { supervisor, captured } = supervisorWith()
+  let stopped = false
+  try {
+    await supervisor.start()
+    const env = captured.env[0]
+    assert.equal((await post(env.KEEPER_RENDER_ENDPOINT, sample, env.KEEPER_RENDER_TOKEN)).status, 200, '停之前桥可用')
+    stopped = true
+    await supervisor.stop(choice)
+    assert.equal(supervisor.isUp(), false, 'stop 后不再算已起')
+    // 桥真关了：端口不再接受连接（不只把字段置空）
+    await assert.rejects(
+      () => fetch(`${env.KEEPER_RENDER_ENDPOINT}/render`, { method: 'POST' }),
+      `stop('${choice}') 后桥必须已关闭，不留孤儿服务`,
+    )
+  } finally {
+    // 断言早早失败时也要收摊，否则桥的监听端口会让本进程挂住
+    if (!stopped) await supervisor.stop('interrupt')
+  }
+}
+
+test('P5.1 TC-B1-08 token never logged', async () => {
+  const lines: string[] = []
+  const record = (...args: unknown[]): void => {
+    lines.push(args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg) ?? String(arg))).join(' '))
+  }
+  const names = ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const
+  const saved = names.map((name) => [name, console[name]] as const)
+
+  let token = ''
+  const { supervisor, captured } = supervisorWith()
+  try {
+    for (const [name] of saved) console[name] = record as typeof console.log
+    await supervisor.start()
+    token = captured.env[0].KEEPER_RENDER_TOKEN
+    // 桥的两条主路径都跑一遍：401 与 200
+    await post(captured.env[0].KEEPER_RENDER_ENDPOINT, sample)
+    await post(captured.env[0].KEEPER_RENDER_ENDPOINT, sample, token)
+  } finally {
+    // stop 也在窥探窗口内：收摊路径同样不许打日志
+    await supervisor.stop('interrupt')
+    for (const [name, fn] of saved) console[name] = fn
+  }
+  assert.notEqual(token, '')
+  assert.equal(lines.some((line) => line.includes(token)), false, 'token 不进任何日志')
+  assert.equal(JSON.stringify(captured.env[0]).includes(token), true, 'token 只经 env 交给 sidecar')
 })
 

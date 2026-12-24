@@ -1,5 +1,7 @@
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import type { BrowserWindow } from 'electron'
+import { createRenderBridge, type RenderBridge, type Renderer } from './render-bridge.ts'
 
 /** 退出三选一（与 `apps/crawler/src/lifecycle.ts` 同义） */
 export type QuitChoice = 'continue' | 'pause' | 'interrupt'
@@ -19,12 +21,25 @@ export interface SupervisorDeps {
   scriptPath?: string
   execPath?: string
   env?: Record<string, string>
+  /** 桥的渲染器：生产用隐藏窗口实现，测试注入 fake（S-14） */
+  renderer?: Renderer
   /** 可注入 spawn：测试不真起进程 */
   spawn?: (cmd: string, args: string[], env: Record<string, string>) => ChildProcess
   fetchJson?: (
     url: string,
     init?: { method?: string; headers?: Record<string, string>; body?: string },
   ) => Promise<{ status: number; text(): Promise<string> }>
+}
+
+/**
+ * 仓库根：本文件在 `apps/pc/{src,dist}/main/crawler` 下，往上五层都是仓库根。
+ * 不能用 `process.cwd()`——`pnpm dev` 的 cwd 是 `apps/pc`，会拼成 `apps/pc/apps/crawler/...`，
+ * sidecar 启动即退出（抓取页一直「服务未启动」）。
+ */
+const REPO_ROOT = resolve(import.meta.dirname, '../../../../..')
+
+export function sidecarScriptPath(): string {
+  return join(REPO_ROOT, 'apps', 'crawler', 'src', 'main.ts')
 }
 
 function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
@@ -85,12 +100,67 @@ function readHandshake(child: ChildProcess, timeoutMs: number): Promise<Handshak
 }
 
 /**
+ * 生产渲染器：每次 `load` 新建一个隐藏窗口、`dispose` 立即销毁（S-14），页面状态不跨请求残留。
+ * `electron` 懒加载——`apps/pc` 的测试跑在 `node --test` 下没有 Electron 运行时，
+ * 拿不到就回 null，`start()` 按「不启桥」降级（spec §3.3 回滚行：其余链路不受影响）。
+ */
+async function createElectronRenderer(): Promise<Renderer | null> {
+  const electron = await import('electron').catch(() => null)
+  if (electron === null || typeof electron.BrowserWindow !== 'function') return null
+  const BrowserWindowCtor = electron.BrowserWindow
+  let win: BrowserWindow | null = null
+  let blockDownload: ((event: { preventDefault(): void }) => void) | null = null
+
+  return {
+    async load(url, wait) {
+      const created = new BrowserWindowCtor({
+        show: false,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          // 独立内存分区：不继承用户日常会话的 cookie 与缓存
+          partition: 'keeper-render',
+        },
+      })
+      win = created
+      const contents = created.webContents
+      // 只回 JSON，不需要二次导航：禁新窗口与下载（S-14）
+      contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      blockDownload = (event) => event.preventDefault()
+      contents.session.on('will-download', blockDownload)
+      await contents.loadURL(url)
+      const probe = `!!document.querySelector(${JSON.stringify(wait.selector)})`
+      const deadline = Date.now() + wait.timeoutMs
+      while (!(await contents.executeJavaScript(probe, true))) {
+        if (Date.now() >= deadline) throw new Error(`等待 ${wait.selector} 超时`)
+        await new Promise((done) => setTimeout(done, 100))
+      }
+      return { finalUrl: contents.getURL(), title: contents.getTitle() }
+    },
+    async eval(script) {
+      if (win === null) throw new Error('渲染窗口已销毁')
+      return win.webContents.executeJavaScript(script, true)
+    },
+    async dispose() {
+      const current = win
+      win = null
+      if (current === null) return
+      if (blockDownload) current.webContents.session.removeListener('will-download', blockDownload)
+      blockDownload = null
+      current.destroy()
+    },
+  }
+}
+
+/**
  * 主进程侧 sidecar 编排：spawn → 读握手行 → 带 token 转发；
  * 退出三选一 + 崩溃退避（连续 3 次后不再 spawn）。
  */
 export class CrawlerSupervisor {
   private readonly deps: SupervisorDeps
   private handshake: Handshake | null = null
+  private bridge: RenderBridge | null = null
   private child: ChildProcess | null = null
   private attempts = 0
   private stopping = false
@@ -101,11 +171,13 @@ export class CrawlerSupervisor {
 
   private doSpawn(): ChildProcess {
     const cmd = this.deps.execPath ?? process.execPath
-    const script = this.deps.scriptPath ?? join(process.cwd(), 'apps', 'crawler', 'src', 'main.ts')
+    const script = this.deps.scriptPath ?? sidecarScriptPath()
     const env = {
       ...(process.env as Record<string, string>),
       ELECTRON_RUN_AS_NODE: '1',
       ...(this.deps.env ?? {}),
+      // 桥信息只走 env：不进 args、不落盘、不进日志（S-09）
+      ...(this.bridge ? { KEEPER_RENDER_ENDPOINT: this.bridge.endpoint, KEEPER_RENDER_TOKEN: this.bridge.token } : {}),
     }
     const args = [script, '--root', this.deps.dataRoot]
     return this.deps.spawn ? this.deps.spawn(cmd, args, env) : nodeSpawn(cmd, args, { env })
@@ -121,10 +193,22 @@ export class CrawlerSupervisor {
     if (this.attempts >= MAX_RESTART_ATTEMPTS) {
       throw new Error(`抓取服务连续崩溃 ${MAX_RESTART_ATTEMPTS} 次，已停止自动重启`)
     }
+    // 先起桥再 spawn：sidecar 第一次请求时 env 里的 endpoint/token 必须已就位（S-08）
+    if (!this.bridge) {
+      const renderer = this.deps.renderer ?? (await createElectronRenderer())
+      if (renderer) this.bridge = await createRenderBridge({ renderer })
+    }
     this.stopping = false
     const child = this.doSpawn()
     this.child = child
-    const handshake = await readHandshake(child, HANDSHAKE_TIMEOUT_MS)
+    let handshake: Handshake
+    try {
+      handshake = await readHandshake(child, HANDSHAKE_TIMEOUT_MS)
+    } catch (err) {
+      // 起不来就别留着监听端口；重试会重新建桥
+      await this.closeBridge()
+      throw err
+    }
     this.handshake = handshake
     this.attempts = 0
 
@@ -188,6 +272,8 @@ export class CrawlerSupervisor {
 
   async stop(choice: QuitChoice): Promise<void> {
     this.stopping = true
+    // 先关桥：无论走哪条退出分支都不留监听端口
+    await this.closeBridge()
     const child = this.child
     if (!child) {
       this.handshake = null
@@ -211,6 +297,12 @@ export class CrawlerSupervisor {
     const exited = await waitForExit(child, SHUTDOWN_TIMEOUT_MS)
     if (!exited) this.killTree(child)
     this.handshake = null
+  }
+
+  private async closeBridge(): Promise<void> {
+    const bridge = this.bridge
+    this.bridge = null
+    if (bridge) await bridge.close()
   }
 
   private killTree(child: ChildProcess): void {
