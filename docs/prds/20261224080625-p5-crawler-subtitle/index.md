@@ -1,6 +1,7 @@
 # P5 抓取与字幕（PRD）
 
-> **状态**：草案（待评审）
+> **状态**：已定稿
+> **定稿**：2026-12-24（用户确认 Q-1 至 Q-6 全部采用推荐项 A）
 > **创建**：2026-12-24 08:06:25
 > **来源**：`docs/prds/roadmap.md` 第三节 P5 行（「配方抓取→待确认→合并；字幕补齐」，出口「干跑通过才可提交；确认后进 `ipinfo`；配额可复跑」）；设计源 `docs/prds/20261220220000_Begin` 的 `servcies/pc/crawler/index.md`、`ui/pc/pages/crawler/index.md`、`ui/pc/pages/recipes/index.md`、`types/pc/{index,pages}.md`、`types/ip.md`、`data-source.md`、`errors.md`
 > **适用范围**：仓库 `d:\Seed\video-keeper`（分支 master）；`apps/crawler`（sidecar）、`apps/pc/src/main/{db,library,crawler}` 与 `apps/pc/src/renderer/pages/{crawler,recipes}`、`packages/protocol` 的抓取错误码；不含 Android 侧改动
@@ -9,16 +10,16 @@
 
 ---
 
-## 0 结论摘要（待裁）
+## 0 结论摘要（已裁）
 
-| 编号 | 议题 | 选项 | 前置 / 备注 |
+| 编号 | 议题 | 选项 | 裁定 / 影响面 |
 |---|---|---|---|
-| Q-1 | 干跑是否强制才可提交 | A：**强制**（`POST /jobs` 必须带 10 分钟内的 `draftId`，缺或过期 422）<br>B：按设计稿不强制（可只带 `sourceId + url`，按钮降为「直接开始抓取」） | 设计源自相矛盾：出口判据要求「干跑通过才可提交」（`roadmap.md:48`），服务文档写「**干跑不是必填步骤**」（`servcies/pc/crawler/index.md:134`），页面文档同样写「干跑不是必填」（`ui/pc/pages/crawler/index.md:159`）。推荐 A：与出口判据一致且可机判 |
-| Q-2 | 抓取引擎范围 | A：**先只实装 `http` 引擎 + 可替换引擎接口**（`browser` 保留字段与分支，不装 Playwright/Chromium）<br>B：立即接 Crawlee + Playwright | 设计写「默认 Crawlee + Playwright」「引擎可替换」（`crawler/index.md:21`）。Chromium 体积与离线环境风险大；A 不改变 API、任务表与配方契约，`browser` 配方干跑返 `E_UNSUPPORTED` |
-| Q-3 | 确认后写回 `ipinfo` 的字段范围 | A：**只覆盖 `library_ip` 现有列**（`title` / `year`）+ 完整 payload 留在 `crawl_result`<br>B：给 `library_ip` 增简介 / 海报 / 评分等列并一并下发 | 现有 `library_ip` 只有 `id, kind, content_type, title, year, shard, updated_at`（`apps/pc/src/main/db/migrations/library.ts:21-29`），分片也只取 `id, kind, title, year`（`apps/pc/src/main/library/shards.ts:44`）。B 要改分片 schema 与 Android 导入，属 P6 已定契约的破坏性扩展 |
-| Q-4 | sidecar 运行形态 | A：**独立子进程 + supervisor**（spawn、stdout 握手 `{port,token}`、崩溃退避重启 3 次、退出三选一）<br>B：先同进程模块（主进程 import `@keeper/crawler`），保留 HTTP 契约 | 设计明确 sidecar 与 `CrawlerSupervisor`（`crawler/index.md:19-21`、`:365-371`）。A 的代价是 IPC 与进程树管理（Windows 需 `taskkill /T /F` 兜底） |
-| Q-5 | 置信度刻度与门槛 | A：**存 0–1**，页面 ×100 显示，批量确认门槛 ≥ 0.8<br>B：存 0–100 整数 | `CrawlResultVM.confidence` 注释写「0–1」（`types/pc/index.md:148-149`）；页面写「≥ 80」（`ui/pc/pages/crawler/index.md:71`）；`data-source.md:26` 用「综合分 < 0.8 为低置信」。三处可统一为 A |
-| Q-6 | assrt token 的录入入口 | A：**`secrets.json` + `safeStorage`**，抓取页字幕 Tab 给最小「配置 token」抽屉（设置页七组仍归 P7）<br>B：先读环境变量 `KEEPER_ASSRT_TOKEN`，不做界面 | 设计写 token 存 `%USERPROFILE%\.video-keeper\secrets.json` 且 `safeStorage` 加密、不入日志（`data-source.md:54-58`）；现有 `PCSettings` 无任何凭证字段（`apps/pc/src/main/config/settings.ts:8-15`）。A 让字幕能力当天可用，且 P7 只做展示迁移 |
+| Q-1 | 干跑是否强制才可提交 | A：**强制**（`POST /jobs` 必须带 10 分钟内的 `draftId`，缺或过期 422）<br>B：按设计稿不强制（可只带 `sourceId + url`，按钮降为「直接开始抓取」） | 已裁：**A**。设计源自相矛盾：出口判据要求「干跑通过才可提交」（`roadmap.md:48`），服务文档写「**干跑不是必填步骤**」（`servcies/pc/crawler/index.md:134`），页面文档同样写「干跑不是必填」（`ui/pc/pages/crawler/index.md:159`）。A 与出口判据一致且可机判；代价是页面少一条「直接开始抓取」的旁路 |
+| Q-2 | 抓取引擎范围 | A：**先只实装 `http` 引擎 + 可替换引擎接口**（`browser` 保留字段与分支，不装 Playwright/Chromium）<br>B：立即接 Crawlee + Playwright | 已裁：**A**。设计写「默认 Crawlee + Playwright」「引擎可替换」（`crawler/index.md:21`）。A 不改变 API、任务表与配方契约，`browser` 配方在干跑返 `E_UNSUPPORTED`；接引擎时只换实现不改上层 |
+| Q-3 | 确认后写回 `ipinfo` 的字段范围 | A：**只覆盖 `library_ip` 现有列**（`title` / `year`）+ 完整 payload 留在 `crawl_result`<br>B：给 `library_ip` 增简介 / 海报 / 评分等列并一并下发 | 已裁：**A**。现有 `library_ip` 只有 `id, kind, content_type, title, year, shard, updated_at`（`apps/pc/src/main/db/migrations/library.ts:21-29`），分片也只取 `id, kind, title, year`（`apps/pc/src/main/library/shards.ts:44`）。B 会破坏 P6 已定的分片契约，留 v2 |
+| Q-4 | sidecar 运行形态 | A：**独立子进程 + supervisor**（spawn、stdout 握手 `{port,token}`、崩溃退避重启 3 次、退出三选一）<br>B：先同进程模块（主进程 import `@keeper/crawler`），保留 HTTP 契约 | 已裁：**A**。设计明确 sidecar 与 `CrawlerSupervisor`（`crawler/index.md:19-21`、`:365-371`）。代价是 IPC 与进程树管理（Windows 需 `taskkill /T /F` 兜底） |
+| Q-5 | 置信度刻度与门槛 | A：**存 0–1**，页面 ×100 显示，批量确认门槛 ≥ 0.8<br>B：存 0–100 整数 | 已裁：**A**。`CrawlResultVM.confidence` 注释写「0–1」（`types/pc/index.md:148-149`）；页面写「≥ 80」（`ui/pc/pages/crawler/index.md:71`）；`data-source.md:26` 用「综合分 < 0.8 为低置信」。A 是唯一不用改契约的刻度 |
+| Q-6 | assrt token 的录入入口 | A：**`secrets.json` + `safeStorage`**，抓取页字幕 Tab 给最小「配置 token」抽屉（设置页七组仍归 P7）<br>B：先读环境变量 `KEEPER_ASSRT_TOKEN`，不做界面 | 已裁：**A**。设计写 token 存 `%USERPROFILE%\.video-keeper\secrets.json` 且 `safeStorage` 加密、不入日志（`data-source.md:54-58`）；现有 `PCSettings` 无凭证字段（`apps/pc/src/main/config/settings.ts:8-15`）。P7 只做展示迁移 |
 
 一句话结论：P5 交付「crawler sidecar + 配方库（YAML/校验/干跑/版本）+ 抓取任务（检查点/限速/暂停恢复）+ 待确认（匹配/批量确认）+ 确认后合并进 `ipinfo` 分片 + assrt 字幕（令牌桶/打分/落盘/绑定）+ 抓取页四个 Tab」，所有出口判据用 `node --test` 与 `pnpm check` 机判。
 
@@ -94,7 +95,7 @@
 1. `crawler.db` 建出 6 张业务表（`crawl_source` / `crawl_job` / `crawl_result` / `subtitle_job` / `subtitle_result` / `crawl_meta`），迁移版本可读、空库可建。
 2. crawler sidecar 可启动、可握手、可优雅停止：只监听 `127.0.0.1`，token 校验失败返回 401，启动时把残留 `running` 置 `interrupted`。
 3. 配方库可用：YAML 解析 + 结构校验给行号 / 键路径，CRUD 带 `version`，`baseVersion` 落后返 409，运行中任务用快照。
-4. 干跑可验：返回 `{ ok, itemCount, samples≤5, fieldErrors, selectorErrors }`，**不写 `crawl_result`**，结论 10 分钟内可被提交复用。
+4. 干跑可验且强制（Q-1）：返回 `{ ok, itemCount, samples≤5, fieldErrors, selectorErrors }`，**不写 `crawl_result`**；结论 10 分钟内可被提交复用，缺失或过期 422。
 5. 任务可跑可停：检查点续跑、并发 ≤2、单条失败不终止、连续失败自动暂停、退出三选一（继续 / 暂停并退出 / 强制退出）。
 6. 待确认可操作：匹配出 `matched` 或留 `pending`，`confidence` 0–1；批量确认仅放行 ≥ 0.8。
 7. 确认后进 `ipinfo`：更新 `library_ip` 的 `title`/`year`，触发分片重建且 `dataVersion` 只增；合并失败不回写 `confirmed`。
@@ -237,20 +238,20 @@
 
 ## 7 已裁结论与遗留
 
-**已裁（2026-12-24，待用户裁定）**
+**已裁（2026-12-24，用户：全部采用推荐项 A）**
 
 | 编号 | 结论 |
 |---|---|
-| Q-1 | 待裁：推荐 A「干跑强制」 |
-| Q-2 | 待裁：推荐 A「先 http 引擎 + 接口」 |
-| Q-3 | 待裁：推荐 A「只写 title/year」 |
-| Q-4 | 待裁：推荐 A「独立 sidecar + supervisor」 |
-| Q-5 | 待裁：推荐 A「0–1 刻度，门槛 0.8」 |
-| Q-6 | 待裁：推荐 A「`secrets.json` + safeStorage + 最小抽屉」 |
+| Q-1 | 干跑强制：`POST /jobs` 必须带 10 分钟内 `draftId`，缺失或过期 422 |
+| Q-2 | 先实装 `http` 引擎 + 引擎接口；`browser` 仅保留字段，干跑返 `E_UNSUPPORTED` |
+| Q-3 | 合并只覆盖 `library_ip.title` / `year`，完整 payload 留 `crawl_result` |
+| Q-4 | 独立 sidecar + `CrawlerSupervisor`，含崩溃退避 3 次与退出三选一 |
+| Q-5 | `confidence` 存 0–1，页面 ×100，批量确认门槛 ≥ 0.8 |
+| Q-6 | token 存 `secrets.json`（`safeStorage`），抓取页给最小配置抽屉，P7 迁移到设置页 |
 
 **遗留待确认**
 
-1. 真实站点配方从哪来：本 PRD 只带示例与模板，用户需自备；若 Q-2 选 B，还需确认 Chromium 下载源与离线兜底（用户裁定后定）。
+1. 真实站点配方从哪来：本 PRD 只带示例与模板，用户需自备；Q-2 已裁「先 http 引擎」，接 `browser` 引擎时需再定 Chromium 下载源与离线兜底（下一轮 PRD 处理）。
 2. 海报与简介何时进 `ipinfo`：Q-3 选 A 时留 v2，届时需同步改 Android 导入与分片 schema（由 P7 或 v2 PRD 处理）。
 3. `PROBE / 内嵌字幕轨判定`：现有 `probe_json` 是否已含字幕轨字段，需 B3 开工前实测 ffprobe 输出确认（P5 实现期，先按「无字幕轨字段则不做内嵌判定」降级）。
 4. 人工对照项 V-21 的截图凭证需真机 / 真实窗体，留给验收轮（执行者：用户）。
