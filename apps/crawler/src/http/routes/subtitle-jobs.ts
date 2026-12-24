@@ -114,10 +114,21 @@ export function subtitleJobRoutes(deps: SubtitleJobDeps = {}): Route[] {
           params.push(ipId)
         }
         const where = clauses.length === 0 ? '' : ` WHERE ${clauses.join(' AND ')}`
-        const items = ctx.db
-          .prepare(`SELECT * FROM subtitle_job${where} ORDER BY created_at DESC, id LIMIT 100`)
-          .all(...params) as unknown as JobRow[]
-        return { status: 200, body: { items, quota: new Quota({ db: ctx.db, now: ctx.now }).snapshot() } }
+        const total = (ctx.db.prepare(`SELECT count(*) AS n FROM subtitle_job${where}`).get(...params) as { n: number }).n
+        const paginated = ctx.query.get('page') !== null || ctx.query.get('pageSize') !== null
+        const page = Math.max(1, Number(ctx.query.get('page') ?? '1') || 1)
+        const pageSize = Math.min(100, Math.max(1, Number(ctx.query.get('pageSize') ?? '20') || 20))
+        const items = (
+          paginated
+            ? ctx.db
+                .prepare(`SELECT * FROM subtitle_job${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`)
+                .all(...params, pageSize, (page - 1) * pageSize)
+            : ctx.db.prepare(`SELECT * FROM subtitle_job${where} ORDER BY created_at DESC, id LIMIT 100`).all(...params)
+        ) as unknown as JobRow[]
+        return {
+          status: 200,
+          body: { items, total, page, pageSize, quota: new Quota({ db: ctx.db, now: ctx.now }).snapshot() },
+        }
       },
     },
     {

@@ -11,6 +11,43 @@ function asRecord(v: unknown): Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 }
 
+export interface DeleteJobsOutcome {
+  deleted: number
+  results: number
+  skipped: { id: string; reason: 'not_found' | 'busy' }[]
+}
+
+/**
+ * 删任务：连带删它**未确认**的结果（pending / matched），已确认与已忽略的保留。
+ * 运行中/排队中的任务不删——先取消，避免把在途渲染的结果写进已删任务。
+ */
+export function deleteJobs(db: DatabaseSync, ids: string[]): DeleteJobsOutcome {
+  const outcome: DeleteJobsOutcome = { deleted: 0, results: 0, skipped: [] }
+  const removeResults = db.prepare("DELETE FROM crawl_result WHERE job_id = ? AND match_status IN ('pending','matched')")
+  const removeJob = db.prepare('DELETE FROM crawl_job WHERE id = ?')
+  db.exec('BEGIN')
+  try {
+    for (const id of ids) {
+      const job = getJobRow(db, id)
+      if (!job) {
+        outcome.skipped.push({ id, reason: 'not_found' })
+        continue
+      }
+      if (job.state === 'running' || job.state === 'queued') {
+        outcome.skipped.push({ id, reason: 'busy' })
+        continue
+      }
+      outcome.results += Number(removeResults.run(id).changes)
+      outcome.deleted += Number(removeJob.run(id).changes)
+    }
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+  return outcome
+}
+
 /** 任务创建时的配方快照：源配方被删也能把运行中任务跑完（进程内即够）；v1 / v2 都存原样 */
 const recipeSnapshots = new Map<string, Recipe | RecipeV2>()
 
@@ -141,12 +178,26 @@ export function jobRoutes(engine: EngineDeps): Route[] {
       handler: (ctx) => {
         const states = (ctx.query.get('state') ?? '').split(',').filter(Boolean)
         const params = states.length > 0 ? states : []
-        const sql =
-          states.length > 0
-            ? `SELECT * FROM crawl_job WHERE state IN (${states.map(() => '?').join(',')}) ORDER BY created_at DESC, id`
-            : 'SELECT * FROM crawl_job ORDER BY created_at DESC, id'
-        const items = (ctx.db.prepare(sql).all(...params) as unknown as ReturnType<typeof getJobRow>[]).map(toJobVM)
-        return { status: 200, body: { items, counts: jobCounts(ctx.db) } }
+        const where = states.length > 0 ? ` WHERE state IN (${states.map(() => '?').join(',')})` : ''
+        const paginated = ctx.query.get('page') !== null || ctx.query.get('pageSize') !== null
+        if (!paginated) {
+          // 不带分页参数时保持旧行为：一次返回全部（既有调用方与用例不用改）
+          const items = (
+            ctx.db.prepare(`SELECT * FROM crawl_job${where} ORDER BY created_at DESC, id`).all(...params) as unknown as ReturnType<
+              typeof getJobRow
+            >[]
+          ).map(toJobVM)
+          return { status: 200, body: { items, counts: jobCounts(ctx.db), total: items.length } }
+        }
+        const page = Math.max(1, Number(ctx.query.get('page') ?? '1') || 1)
+        const pageSize = Math.min(100, Math.max(1, Number(ctx.query.get('pageSize') ?? '20') || 20))
+        const total = (ctx.db.prepare(`SELECT count(*) AS n FROM crawl_job${where}`).get(...params) as { n: number }).n
+        const items = (
+          ctx.db
+            .prepare(`SELECT * FROM crawl_job${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`)
+            .all(...params, pageSize, (page - 1) * pageSize) as unknown as ReturnType<typeof getJobRow>[]
+        ).map(toJobVM)
+        return { status: 200, body: { items, counts: jobCounts(ctx.db), total, page, pageSize } }
       },
     },
     {
@@ -159,6 +210,32 @@ export function jobRoutes(engine: EngineDeps): Route[] {
           .prepare('SELECT * FROM crawl_result WHERE job_id = ? ORDER BY created_at DESC, id LIMIT 20')
           .all(ctx.params.id) as Record<string, unknown>[]
         return { status: 200, body: { ...toJobVM(job), results } }
+      },
+    },
+    {
+      method: 'DELETE',
+      path: '/jobs/:id',
+      handler: (ctx) => {
+        const outcome = deleteJobs(ctx.db, [ctx.params.id])
+        if (outcome.deleted === 0) {
+          const skipped = outcome.skipped[0]
+          if (skipped?.reason === 'busy') return errorReply(409, 'E_JOB_BUSY', '任务在运行或排队中，先取消再删除')
+          return errorReply(404, 'E_JOB_NOT_FOUND', `任务不存在：${ctx.params.id}`)
+        }
+        return { status: 200, body: { ok: true, deleted: outcome.deleted, results: outcome.results } }
+      },
+    },
+    {
+      method: 'DELETE',
+      path: '/jobs',
+      handler: (ctx) => {
+        const body = asRecord(ctx.body)
+        const ids = Array.isArray(body.ids)
+          ? [...new Set(body.ids.filter((id): id is string => typeof id === 'string' && id !== ''))]
+          : []
+        if (ids.length === 0) return errorReply(400, 'bad_request', 'ids 不能为空')
+        const outcome = deleteJobs(ctx.db, ids)
+        return { status: 200, body: { ok: true, ...outcome } }
       },
     },
   ]

@@ -118,3 +118,87 @@ test('P5 TC-B1-18 pause-all 与「暂停并退出」写 paused（pause all leave
     await h.close()
   }
 })
+
+test('P5.1 TC-B1-11 delete job removes pending results only', async () => {
+  const h = await startHarness()
+  const call = client(h)
+  try {
+    seedJob(h.db, 'j-del', 'done', 1)
+    const insert = h.db.prepare(
+      "INSERT INTO crawl_result (id, job_id, source_url, payload_json, match_status, created_at) VALUES (?, 'j-del', 'u', '{}', ?, 1)",
+    )
+    insert.run('r-pending', 'pending')
+    insert.run('r-confirmed', 'confirmed')
+    insert.run('r-rejected', 'rejected')
+
+    const res = await call('DELETE', '/jobs/j-del')
+    assert.equal(res.status, 200)
+    assert.equal(res.body.deleted, 1, 'delete job removes pending results only')
+    assert.equal(res.body.results, 1, '只删未确认结果')
+    assert.equal(jobById(h.db, 'j-del'), undefined, '任务行已删')
+    const left = (h.db.prepare("SELECT id FROM crawl_result WHERE job_id = 'j-del' ORDER BY id").all() as { id: string }[]).map(
+      (row) => row.id,
+    )
+    assert.deepEqual(left, ['r-confirmed', 'r-rejected'], '已确认/已忽略结果保留')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B1-11 running job cannot be deleted', async () => {
+  const h = await startHarness()
+  const call = client(h)
+  try {
+    seedJob(h.db, 'j-running', 'running')
+    const res = await call('DELETE', '/jobs/j-running')
+    assert.equal(res.status, 409, '运行中任务先取消再删')
+    assert.equal(res.body.error, 'E_JOB_BUSY')
+    assert.notEqual(jobById(h.db, 'j-running'), undefined, '运行中任务仍在')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B1-11 batch delete skips busy and missing', async () => {
+  const h = await startHarness()
+  const call = client(h)
+  try {
+    seedJob(h.db, 'j-a', 'done')
+    seedJob(h.db, 'j-b', 'running')
+    const res = await call('DELETE', '/jobs', { ids: ['j-a', 'j-b', 'nope'] })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.deleted, 1, 'batch delete skips busy and missing')
+    assert.deepEqual(
+      (res.body.skipped as { id: string; reason: string }[]).map((item) => `${item.id}:${item.reason}`).sort(),
+      ['j-b:busy', 'nope:not_found'],
+    )
+    assert.equal(jobById(h.db, 'j-a'), undefined)
+    assert.notEqual(jobById(h.db, 'j-b'), undefined)
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B1-11 jobs and subtitle lists paginate', async () => {
+  const h = await startHarness()
+  const call = client(h)
+  try {
+    seedJob(h.db, 'j-1', 'done')
+    seedJob(h.db, 'j-2', 'done')
+    seedJob(h.db, 'j-3', 'done')
+    const page2 = await call('GET', '/jobs?page=2&pageSize=2')
+    assert.equal((page2.body.items as unknown[]).length, 1, 'jobs paginate by page')
+    assert.equal(page2.body.total, 3, 'jobs return total')
+
+    const insert = h.db.prepare(
+      "INSERT INTO subtitle_job (id, ip_id, provider, query, state, attempts, created_at) VALUES (?, ?, 'assrt', 'q', 'done', 0, ?)",
+    )
+    insert.run('s-1', 'ip-1', 1)
+    insert.run('s-2', 'ip-2', 2)
+    const subs = await call('GET', '/subtitle-jobs?page=1&pageSize=1')
+    assert.equal((subs.body.items as unknown[]).length, 1, 'subtitle jobs paginate')
+    assert.equal(subs.body.total, 2, 'subtitle jobs return total')
+  } finally {
+    await h.close()
+  }
+})

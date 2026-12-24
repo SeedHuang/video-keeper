@@ -147,6 +147,10 @@ export function registerCrawler(app: FastifyInstance, deps: CrawlerDeps) {
   app.post('/api/crawler/jobs/pause-all', async (req, reply) =>
     forward(req, reply, 'POST', '/jobs/pause-all'),
   )
+  app.delete('/api/crawler/jobs', async (req, reply) => forward(req, reply, 'DELETE', '/jobs', req.body))
+  app.delete('/api/crawler/jobs/:id', async (req, reply) =>
+    forward(req, reply, 'DELETE', `/jobs/${(req.params as { id: string }).id}`),
+  )
   for (const action of ['pause', 'resume', 'cancel', 'retry'] as const) {
     app.post(`/api/crawler/jobs/:id/${action}`, async (req, reply) =>
       forward(req, reply, 'POST', `/jobs/${(req.params as { id: string }).id}/${action}`),
