@@ -63,6 +63,8 @@ data class AlbumPageData(
     val hero: CardVM,
     val items: List<CardVM>,
     val empty: Boolean,
+    /** 条数 ≥ 51 才出现的分段栏（`1-50` / `51-51`），否则为空 */
+    val segments: List<TabVM> = emptyList(),
 )
 
 /** 首页播放记录组：季 / 专辑回卷成一组，`lastIpId` 取组内最近一条 */

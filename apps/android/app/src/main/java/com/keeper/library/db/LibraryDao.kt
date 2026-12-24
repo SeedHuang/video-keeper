@@ -83,6 +83,31 @@ interface LibraryDao {
     )
     suspend fun countBrowse(scopeKind: String?, scopeType: String?, collectionType: String?): Int
 
+    /** Tab 角标：上次查看之后新增的条数（口径与 `countBrowse` 一致，外加 `created_at` 下界） */
+    @Query(
+        """
+        SELECT COUNT(DISTINCT n.id)
+        FROM ip_node n
+        WHERE (:scopeKind IS NULL OR n.kind = :scopeKind)
+          AND (:scopeType IS NULL OR n.content_type = :scopeType)
+          AND (:collectionType IS NULL OR EXISTS (
+            SELECT 1 FROM ip_edge e JOIN ip_node c ON c.id = e.child_id
+            WHERE e.parent_id = n.id AND e.relation = 'album_item' AND c.content_type = :collectionType
+          ))
+          AND n.created_at > :since
+          AND EXISTS (
+            SELECT 1 FROM material_binding b JOIN material m ON m.id = b.material_id
+            WHERE b.ip_id = n.id AND m.sync_state = 'synced'
+          )
+        """,
+    )
+    suspend fun countNewSince(
+        scopeKind: String?,
+        scopeType: String?,
+        collectionType: String?,
+        since: Long,
+    ): Int
+
     /** 聚合页 / 选集：按 `ord` 升序取子项 */
     @Query(
         """

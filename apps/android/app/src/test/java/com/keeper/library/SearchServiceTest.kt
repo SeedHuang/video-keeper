@@ -34,7 +34,7 @@ class SearchServiceTest {
             .allowMainThreadQueries()
             .build()
         tick = 0L
-        service = SearchService(db, clock = { tick++ }) { word -> if (word == "沙丘") "sha qiu" else "" }
+        service = SearchService(db, clock = { tick++ }, romanizer = { word -> if (word == "沙丘") "sha qiu" else "" })
     }
 
     @After

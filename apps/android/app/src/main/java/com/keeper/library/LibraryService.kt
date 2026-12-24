@@ -3,6 +3,7 @@ package com.keeper.library
 import com.keeper.library.db.BrowseRow
 import com.keeper.library.db.ChildRow
 import com.keeper.library.db.KeeperLibraryDatabase
+import com.keeper.library.db.LibraryMetaEntity
 
 /**
  * 媒体库唯一读入口：可播判定单点、六类入口、轮播与分页。
@@ -108,8 +109,42 @@ class LibraryService(
             hero = CardVM(node.id, node.zhName, node.poster, node.kind),
             items = items,
             empty = items.isEmpty(),
+            segments = segmentTabs(items.size),
         )
     }
+
+    /** 分段栏：条数 ≥ 51 才出现，每段 50 条（50 条只有一段，不出分段栏） */
+    fun segmentTabs(total: Int): List<TabVM> {
+        if (total < SEGMENT_THRESHOLD) return emptyList()
+        val tabs = mutableListOf<TabVM>()
+        var start = 1
+        while (start <= total) {
+            val end = minOf(start + SEGMENT_SIZE - 1, total)
+            tabs += TabVM("segment:$start", "$start-$end")
+            start = end + 1
+        }
+        return tabs
+    }
+
+    /** Tab 角标：0 不显示、>99 显示 `99+`，切到即清零且只清被切的那一个 */
+    suspend fun tabBadge(scope: String): String? {
+        val filter = scopeFilter(scope)
+        val since = dao.getMeta(seenKey(scope))?.toLongOrNull() ?: 0L
+        val count = dao.countNewSince(filter.kind, filter.type, filter.collection, since)
+        return badgeText(count)
+    }
+
+    suspend fun markTabSeen(scope: String) {
+        dao.putMeta(LibraryMetaEntity(seenKey(scope), clock().toString()))
+    }
+
+    fun badgeText(count: Int): String? = when {
+        count <= 0 -> null
+        count > 99 -> "99+"
+        else -> count.toString()
+    }
+
+    private fun seenKey(scope: String): String = "tabSeenAt:$scope"
 
     suspend fun getMaterials(ipId: String): List<MaterialVM> = playableMaterials(ipId)
 
@@ -185,6 +220,8 @@ class LibraryService(
         const val CAROUSEL_LIMIT = 3
         const val AUTO_PLAY_MS = 5_000L
         const val HOME_RECORD_LIMIT = 200
+        const val SEGMENT_SIZE = 50
+        const val SEGMENT_THRESHOLD = 51
         private const val SYNCED = "synced"
 
         private val QUICK_ENTRIES = listOf(

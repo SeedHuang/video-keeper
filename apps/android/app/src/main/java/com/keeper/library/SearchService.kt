@@ -12,6 +12,8 @@ class SearchService(
     private val db: KeeperLibraryDatabase,
     private val clock: () -> Long = System::currentTimeMillis,
     private val romanizer: (String) -> String = { "" },
+    /** 搜索与可播同一口径：注入 `LibraryService::isPlayable`，未同步 / 文件缺失的条目不出结果 */
+    private val playable: suspend (String) -> Boolean = { true },
 ) {
     private val dao get() = db.libraryDao()
 
@@ -70,6 +72,7 @@ class SearchService(
         }
 
         return merged.values.sortedWith(compareBy({ it.rank }, { -it.row.createdAt }))
+            .filter { playable(it.row.id) }
     }
 
     private suspend fun ftsIds(word: String): List<String> {

@@ -7,6 +7,8 @@ import com.keeper.ui.pages.PageState
 import com.keeper.ui.pages.PageStore
 import com.keeper.ui.pages.PageTexts
 
+data class ResultChip(val kind: String, val count: Int)
+
 /** 结果页：0 结果给完整文案；查询失败内嵌重试，保留上一次结果 */
 data class SearchResultData(
     val keyword: String,
@@ -18,6 +20,10 @@ data class SearchResultData(
 ) {
     /** 计数行 0 时不显示 */
     val showCount: Boolean get() = total > 0
+
+    /** chip 只列有结果的类型 */
+    val chips: List<ResultChip>
+        get() = items.groupBy { it.kind }.map { (kind, list) -> ResultChip(kind, list.size) }
 }
 
 class SearchResultViewModel(

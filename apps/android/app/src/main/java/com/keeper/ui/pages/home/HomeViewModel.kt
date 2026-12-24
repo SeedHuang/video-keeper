@@ -25,6 +25,9 @@ class HomeViewModel(
     /** 同步卡只做显隐，卡内进度归 P4 */
     val showSyncCard: Boolean get() = syncTaskRunning
 
+    /** 首页三块定序：同步卡 → 六入口 → 播放记录 */
+    val sections: List<String> get() = SECTIONS
+
     suspend fun load() {
         store.loading()
         try {
@@ -38,5 +41,9 @@ class HomeViewModel(
         } catch (_: Exception) {
             store.failure()
         }
+    }
+
+    private companion object {
+        val SECTIONS = listOf("syncCard", "quickEntries", "plays")
     }
 }
