@@ -182,3 +182,14 @@ test('P5.1 TC-B4-04b field panel resets on drawer open and trial failure', () =>
   assert.match(resetTrial, /renderFields\(\{\}\)/, '重置走「无 fields」分支')
   assert.match(resetTrial, /el\('trial-samples'\)\.innerHTML = ''/, '重置时清空上一条的样本')
 })
+
+test('P5.1 TC-B4-07 new test titles are greppable and in scope', () => {
+  const crawlerTests = readFileSync(join(root, 'apps', 'crawler', 'test', 'recipe-v2.test.ts'), 'utf8')
+  assert.match(crawlerTests, /^test\(.P5\.1 TC-B/m, 'new test titles are greppable')
+  assert.match(crawlerTests, /TC-B0-01/)
+  for (const word of ['playwright', 'puppeteer', 'library_person', 'library_credit', 'douban.com']) {
+    assert.equal(crawlerTests.includes(word), false, `越界词 ${word} 命中 0`)
+  }
+  const pkg = JSON.parse(readFileSync(join(root, 'apps', 'pc', 'package.json'), 'utf8')) as { devDependencies?: Record<string, string> }
+  assert.equal(Object.keys(pkg.devDependencies ?? {}).includes('jsdom'), false, '页面用例不引入 DOM 依赖')
+})
