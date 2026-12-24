@@ -22,6 +22,21 @@ normalize:
 rate: { concurrency: 2, delayMs: 800 }
 `
 
+const scopeListYaml = `id: douban-celebs
+name: 豆瓣演员
+engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
+entry:
+  detail: { url: "{{url}}" }
+fields:
+  cast: { from: "css", scopeList: { selector: ".celebrity", item: "celebrity" }, key: "name" }
+normalize:
+  target: auto
+rate: { concurrency: 2, delayMs: 800 }
+`
+
+/** 预算 1 + 0 + 5000 = 5001ms：竞速用例只等这个数，不真等 25s */
+const tinyBudgetYaml = v2Yaml.replace('timeoutMs: 20000', 'timeoutMs: 1')
+
 const browserRecipe = {
   id: 'x',
   name: 'x',
@@ -251,6 +266,26 @@ test('P5.1 TC-B2-01 scopeList rows feed characters', () => {
   assert.equal(out.cast[0].character, '安迪·杜佛兰')
 })
 
+test('P5.1 TC-B2-01 scopeList row does not fall back to whole row text', () => {
+  const recipe: RecipeV2 = {
+    id: 'celebs',
+    name: '演员行',
+    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
+    entry: { detail: { url: '{{url}}' } },
+    fields: {
+      cast: { from: 'css', scopeList: { selector: '.celebrity', item: 'celebrity' }, key: 'name' },
+    },
+    normalize: { target: 'auto' },
+  }
+  // 行里只有 class=role 的元素，没有 class=name：不得把整行文本当演员名兜进去
+  const document = stubDocument({ '.celebrity': [stubNode('', ['celebrity'], [stubNode('蒂姆·罗宾斯 饰 安迪·杜佛兰', ['role'])])] })
+  const run = new Function('document', `return ${compileRecipeScript(recipe)}`) as (doc: unknown) => Record<string, unknown>
+  const raw = run(document)
+  const row = (raw['.celebrity'] as Record<string, unknown>[])[0]
+  assert.equal(row.name, undefined, '行内找不到 key 不兜整行文本')
+  assert.equal(row.role, '蒂姆·罗宾斯 饰 安迪·杜佛兰', '行内 class 照常登记')
+})
+
 test('P5.1 TC-B2-01 fields directors count 1', async () => {
   const h = await startHarness({
     render: async () => ({
@@ -284,23 +319,69 @@ test('P5.1 TC-B2-03 timeout budget formula', () => {
 })
 
 test('P5.1 TC-B2-03 slow sample not timed out', async () => {
+  // 桥自己说花了 16s（durationMs），接口必须立刻回；预算按 wait.timeoutMs 放大，不能退回固定 15s
   const h = await startHarness({
-    dryRunTimeoutMs: 25000,
-    render: async () => {
-      const at = Date.now()
-      while (Date.now() - at < 16000) await new Promise((r) => setTimeout(r, 5))
-      return {
-        ok: true,
-        raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'] },
-        finalUrl: 'https://movie.douban.com/subject/1292052/',
-        durationMs: 16000,
-      }
-    },
+    render: async () => ({
+      ok: true,
+      raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'] },
+      finalUrl: 'https://movie.douban.com/subject/1292052/',
+      durationMs: 16000,
+    }),
   })
   try {
     const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
+    assert.equal(res.body.durationMs, 16000, '16s 样本原样回报')
     assert.equal(res.body.ok, true, 'slow sample not timed out')
     assert.notEqual(res.body.timedOut, true)
+    assert.equal((res.body.budget as number) >= 16000 + 5000, true, 'budget >= 16000 + 5000')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B2-03 over budget is timed out', async () => {
+  // 渲染永不回：预算必须真参与竞速，不能只是印在响应里的数字
+  const h = await startHarness({ render: () => new Promise<never>(() => {}) })
+  try {
+    const at = Date.now()
+    const res = await client(h)('POST', '/sources/validate', { yaml: tinyBudgetYaml, url: DETAIL_URL })
+    const elapsed = Date.now() - at
+    assert.equal(res.status, 200, '超预算仍回 200')
+    assert.equal(res.body.timedOut, true, 'over budget is timed out')
+    assert.equal(res.body.ok, false)
+    assert.equal(res.body.itemCount, 0)
+    const budget = res.body.budget as number
+    assert.equal(budget, 5001, '1 + 0 + 5000')
+    assert.equal(elapsed < budget + 1000, true, `响应在预算 + 1s 内（实际 ${elapsed}ms）`)
+    const fields = res.body.fields as Record<string, { value?: unknown }>
+    assert.deepEqual(Object.keys(fields).sort(), ['cast', 'directors', 'title'], '超预算也每键必现')
+    assert.equal(fields.directors.value, null)
+    const fieldErrors = res.body.fieldErrors as { keyPath?: string; message?: string }[]
+    assert.equal(fieldErrors[0]?.keyPath, '', '预算错误 keyPath 为空')
+    assert.equal(String(fieldErrors[0]?.message ?? '').includes('干跑超预算'), true, 'message 说明超预算')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B2-01 scopeList row missing key class makes dry run fail', async () => {
+  // raw 就是脚本产出的行：行里没有 name 这一格（不再兜整行），cast 必须判缺失而不是 ok:true
+  const h = await startHarness({
+    render: async () => ({
+      ok: true,
+      raw: { '.celebrity': [{ role: '蒂姆·罗宾斯 饰 安迪·杜佛兰', celebrity: '蒂姆·罗宾斯 饰 安迪·杜佛兰' }] },
+      finalUrl: DETAIL_URL,
+      durationMs: 300,
+    }),
+  })
+  try {
+    const res = await client(h)('POST', '/sources/validate', { yaml: scopeListYaml, url: DETAIL_URL })
+    assert.equal(res.body.ok, false, '行内找不到 key 时干跑不通过')
+    const fields = res.body.fields as Record<string, { value?: unknown; count?: number }>
+    assert.equal(fields.cast.value, null, 'cast 给 value: null')
+    assert.equal(fields.cast.count, undefined, '没有拿整行文本凑 count')
+    const fieldErrors = res.body.fieldErrors as { keyPath?: string; message?: string }[]
+    assert.equal(fieldErrors.some((e) => e.keyPath === 'fields.cast' && String(e.message ?? '').includes('行内找不到 name')), true, '原因写明行内找不到 name')
   } finally {
     await h.close()
   }

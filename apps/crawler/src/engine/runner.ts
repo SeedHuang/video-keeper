@@ -226,7 +226,8 @@ function extract(recipe: Recipe, body: string, maxSamples: number = MAX_SAMPLES)
   return { itemCount: scopes.length, samples, selectorErrors, fieldErrors }
 }
 
-function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | 'timeout'> {
+/** 与给定上限竞速：`timeoutMs` 内没结果就回 `'timeout'`（干跑预算靠它落地，光算不竞速等于没约束） */
+export function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | 'timeout'> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => resolve('timeout'), timeoutMs)
     timer.unref?.()

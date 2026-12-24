@@ -20,7 +20,6 @@ export function compileRecipeScript(recipe: RecipeV2): string {
         transforms: field.transforms ?? [],
         sources: field.sources ?? [],
         scope: field.scopeList ?? null,
-        key: field.key ?? null,
       },
     ]),
   )
@@ -33,8 +32,9 @@ export function compileRecipeScript(recipe: RecipeV2): string {
     return values.map((v) => (v === null ? '' : String(v).trim())).filter((v) => v !== '');
   };
   // 行对象：行整体文本登记在 scope.item 名下，行内元素按 class 名登记（'.name' → row.name），
-  // 这样 normalize 的行级分支（row[key] / row[value] / row[where.scope]）才取得到值
-  const readRows = (scope, keyName) => Array.from(document.querySelectorAll(scope.selector)).map((rowNode) => {
+  // 这样 normalize 的行级分支（row[key] / row[value] / row[where.scope]）才取得到值。
+  // 行内找不到 key 对应的元素时**不兜整行文本**：那是脏值，交给 buildFields 报「行内找不到 key」
+  const readRows = (scope) => Array.from(document.querySelectorAll(scope.selector)).map((rowNode) => {
     const row = {};
     const put = (name, value) => {
       if (typeof name === 'string' && name !== '' && row[name] === undefined) row[name] = value;
@@ -47,14 +47,13 @@ export function compileRecipeScript(recipe: RecipeV2): string {
     register(rowNode);
     Array.from(rowNode.querySelectorAll('*')).forEach(register);
     put(scope.item, textOf(rowNode));
-    put(keyName, textOf(rowNode));
     return row;
   });
   const out = {};
   for (const [key, field] of Object.entries(FIELDS)) {
     const selectors = (field.sources.length > 0 ? field.sources.map((s) => s.selector) : [field.selector]).filter((s) => typeof s === 'string' && s !== '');
     out[key] = selectors.flatMap((selector) => read(selector, field.attr));
-    if (field.scope !== null) out[field.scope.selector] = readRows(field.scope, field.key);
+    if (field.scope !== null) out[field.scope.selector] = readRows(field.scope);
   }
   return out;
 })()`
@@ -110,7 +109,11 @@ export function buildFields(recipe: RecipeV2, raw: Record<string, unknown>): { f
     const values = readFieldValues(field, raw, key)
     if (values.length === 0) {
       fields[key] = { value: null }
-      fieldErrors.push(`fields.${key}：没有取到值（selector=${field.selector ?? field.sources?.[0]?.selector ?? field.scopeList?.selector ?? ''}）`)
+      const scope = field.scopeList
+      const where = scope
+        ? `行内找不到 ${field.key ?? scope.item}（scopeList.selector=${scope.selector}）`
+        : `没有取到值（selector=${field.selector ?? field.sources?.[0]?.selector ?? ''}）`
+      fieldErrors.push(`fields.${key}：${where}`)
     } else if (values.length === 1 && !field.list && !field.scopeList) {
       fields[key] = { value: values[0] }
     } else {

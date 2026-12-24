@@ -1,6 +1,6 @@
 import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
 import { buildFields, normalizeFromRender } from '../../engine/browser.ts'
-import { dryRun, dryRunTimeoutFor } from '../../engine/runner.ts'
+import { dryRun, dryRunTimeoutFor, withTimeout } from '../../engine/runner.ts'
 import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
 import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
 import { errorReply, type EngineDeps, type Route } from '../types.ts'
@@ -58,12 +58,39 @@ export function validateRoute(engine: EngineDeps): Route {
       if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
         const render = engine.render
         if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
-        const outcome = await render(recipe, url)
+        // S-16：渲染还没回来时拿不到 queuedMs，入队前的预算按 0 算（= wait.timeoutMs + 5000）；
+        // 预算必须真参与竞速，否则只是个印在响应里的数字
+        const limitMs = dryRunTimeoutFor(recipe)
+        const outcome = await withTimeout(render(recipe, url), limitMs)
+        if (outcome === 'timeout') {
+          const built = buildFields(recipe, {})
+          return {
+            status: 200,
+            body: {
+              ok: false,
+              itemCount: 0,
+              samples: [],
+              selectorErrors: [],
+              fieldErrors: [
+                { keyPath: '', message: `干跑超预算（${limitMs}ms）` },
+                ...built.fieldErrors.map((message) => ({ keyPath: message.slice(0, message.indexOf('：')), message })),
+              ],
+              recipeErrors: [],
+              fields: built.fields,
+              normalized: {},
+              timedOut: true,
+              durationMs: limitMs,
+              budget: limitMs,
+              renderCode: 'E_RENDER_TIMEOUT',
+              draftId: engine.drafts.put({ sourceId, url, recipeVersion }),
+            },
+          }
+        }
         const raw = outcome.ok ? outcome.raw : {}
         const built = buildFields(recipe, raw)
         // 桥失败时先给一条可读原因，再逐字段说清哪些取不到
         const bridgeErrors = outcome.ok ? [] : [{ keyPath: 'engine.render', message: outcome.message }]
-        // S-16：预算 = wait.timeoutMs + queuedMs + 5000；排队时间不计成渲染超时
+        // 排队时长只有桥回了才知道：报告里的 budget 把 queuedMs 计进去（竞速时它是 0）
         const budget = dryRunTimeoutFor(recipe, outcome.ok ? outcome.queuedMs : undefined)
         return {
           status: 200,
