@@ -1,5 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
-import { bootstrapAccount, exitApp, launchApp } from './helpers/app'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { bootstrapAccount, exitApp, launchApp, registerAppCleanup } from './helpers/app'
+
+// R-14：ESM 缓存会让 helper 的模块级 afterEach 只挂到首个加载它的 spec，这里显式注册失败兜底
+registerAppCleanup()
 
 const BUSINESS = ['#/overview', '#/library', '#/crawler', '#/sync', '#/recipes']
 
@@ -23,9 +26,35 @@ function goHash(page: Page, hash: string) {
   }, hash)
 }
 
+/**
+ * 监听器注册后重载一次引导页：launchApp 返回时首屏已渲染，重载才能让 onboarding 首屏的
+ * console.error 落进收集器。未完成引导时 hash 应保持 #/onboarding（被弹走则重新置回）。
+ */
+async function reloadOnOnboarding(page: Page): Promise<void> {
+  await page.reload()
+  await page.waitForLoadState('domcontentloaded')
+  if (!page.url().includes('#/onboarding')) await goHash(page, '#/onboarding')
+  await waitTestId(page, 'page.onboarding')
+  expect(page.url()).toContain('#/onboarding')
+}
+
 /** 用当前实例的真实内嵌后端完成引导并登录，token 写进 localStorage 后 reload 让守卫重拉 state */
 async function loginOn(page: Page): Promise<void> {
-  const token = await bootstrapAccount()
+  // 等首屏出现：守卫已成功拉到 /api/onboarding/state，说明内嵌后端已 listen，降低 bootstrap ECONNREFUSED 概率
+  await page.waitForSelector('[data-testid="page.onboarding"], [data-testid="page.login"]')
+  let token: string | null = null
+  let lastErr: unknown
+  for (let attempt = 0; attempt < 5 && token === null; attempt += 1) {
+    try {
+      token = await bootstrapAccount()
+    } catch (err) {
+      lastErr = err
+      // 只有网络级失败（端口还没 listen）值得重试；业务响应错误直接抛
+      if (!(err instanceof TypeError)) throw err
+      await page.waitForTimeout(200)
+    }
+  }
+  if (token === null) throw lastErr
   await page.evaluate((t) => {
     localStorage.setItem('keeper.token', t)
   }, token)
@@ -34,14 +63,15 @@ async function loginOn(page: Page): Promise<void> {
 }
 
 test('TC-045 7 条路由全部渲染且 console error 0', async () => {
-  const { app, page } = await launchApp('routes-tc045')
-  const errors = collectErrors(page)
+  let appEl: ElectronApplication | undefined
   try {
+    const { app, page } = await launchApp('routes-tc045')
+    appEl = app
+    const errors = collectErrors(page)
     expect(page.url().startsWith('file://')).toBe(true)
 
     // 干净 profile：引导未完成，首屏即引导页（未完成态下访问 /login 会被守卫送到 /onboarding）
-    await waitTestId(page, 'page.onboarding')
-    expect(page.url()).toContain('#/onboarding')
+    await reloadOnOnboarding(page)
 
     await loginOn(page)
     // reload 后守卫读到已完成 + 有 token，把 /onboarding 送到 /overview
@@ -61,49 +91,54 @@ test('TC-045 7 条路由全部渲染且 console error 0', async () => {
 
     expect(errors).toEqual([])
   } finally {
-    await exitApp(app)
+    if (appEl) await exitApp(appEl)
   }
 })
 
 test('TC-045b 引导未完成时业务路由落 #/onboarding', async () => {
-  const { app, page } = await launchApp('routes-tc045b')
+  let appEl: ElectronApplication | undefined
   try {
-    await page.evaluate(() => {
-      window.location.hash = '#/overview'
-    })
+    const { app, page } = await launchApp('routes-tc045b')
+    appEl = app
+    await goHash(page, '#/overview')
     // 等守卫重定向落地：若没重定向，hash 会停在 #/overview，poll 超时失败
     await page.waitForTimeout(500)
     await expect.poll(() => page.url()).toContain('#/onboarding')
     await waitTestId(page, 'page.onboarding')
     expect(await page.locator('[data-testid="page.overview"]').count()).toBe(0)
   } finally {
-    await exitApp(app)
+    if (appEl) await exitApp(appEl)
   }
 })
 
 test('TC-046 未注册 hash 兜底不白屏', async () => {
-  const { app, page } = await launchApp('routes-tc046')
-  const errors = collectErrors(page)
+  let appEl: ElectronApplication | undefined
   try {
+    const { app, page } = await launchApp('routes-tc046')
+    appEl = app
+    const errors = collectErrors(page)
+    await reloadOnOnboarding(page)
+
     await loginOn(page)
     await waitTestId(page, 'app-shell')
 
     await goHash(page, '#/not-a-route')
     await waitTestId(page, 'page.not-found')
-    await page.waitForTimeout(500)
 
     const text = await page.evaluate(() => document.body.textContent ?? '')
     expect(text).not.toBe('')
-    expect(text).toMatch(/登录|不存在|页面|守藏/)
+    expect(text).toMatch(/登录|不存在|页面/)
     expect(errors).toEqual([])
   } finally {
-    await exitApp(app)
+    if (appEl) await exitApp(appEl)
   }
 })
 
 test('TC-047 路由切换不整页刷新，壳层唯一', async () => {
-  const { app, page } = await launchApp('routes-tc047')
+  let appEl: ElectronApplication | undefined
   try {
+    const { app, page } = await launchApp('routes-tc047')
+    appEl = app
     await loginOn(page)
     await waitTestId(page, 'app-shell')
     await goHash(page, '#/overview')
@@ -124,6 +159,6 @@ test('TC-047 路由切换不整页刷新，壳层唯一', async () => {
     expect(navs).toBe(1)
     expect(page.url()).toContain('#/library')
   } finally {
-    await exitApp(app)
+    if (appEl) await exitApp(appEl)
   }
 })

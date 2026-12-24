@@ -26,9 +26,15 @@ export async function launchApp(profile: string, env: Record<string, string> = {
     env: { ...process.env, ...env, KEEPER_DATA_DIR: userData } as Record<string, string>,
   })
   active.push(app)
-  const page = await app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  return { app, page }
+  try {
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+    return { app, page }
+  } catch (err) {
+    // 已进 active 但启动后半段失败：立刻 pop+exit，不把 7311 留给后续用例，也不重复关
+    await exitApp(app)
+    throw err
+  }
 }
 
 export async function exitApp(app: ElectronApplication): Promise<void> {
@@ -41,8 +47,7 @@ export async function exitApp(app: ElectronApplication): Promise<void> {
   }
 }
 
-// 失败路径兜底：任一断言炸了也把实例关掉，不把 7311 留给后续用例
-pwTest.afterEach(async () => {
+async function cleanupActive(): Promise<void> {
   while (active.length > 0) {
     const app = active.pop() as ElectronApplication
     try {
@@ -51,7 +56,22 @@ pwTest.afterEach(async () => {
       // 进程可能已退出
     }
   }
-})
+}
+
+let cleanupRegistered = false
+
+/**
+ * R-14：ESM 缓存会让模块级 afterEach 只挂到首个加载本 helper 的 spec，
+ * 其余 spec 必须在顶层显式调用本函数（幂等：同模块只注册一次）。
+ */
+export function registerAppCleanup(): void {
+  if (cleanupRegistered) return
+  cleanupRegistered = true
+  pwTest.afterEach(cleanupActive)
+}
+
+// 模块级兜底（首个加载 helper 的 spec 由它保护）；与 registerAppCleanup 共用同一清理函数，重复执行是空转
+pwTest.afterEach(cleanupActive)
 
 async function post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
   const res = await fetch(`http://127.0.0.1:7311${path}`, {

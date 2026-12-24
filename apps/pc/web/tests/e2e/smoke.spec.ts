@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { bootstrapAccount, exitApp, launchApp } from './helpers/app'
+import { bootstrapAccount, exitApp, launchApp, registerAppCleanup } from './helpers/app'
+
+// R-14：显式注册失败兜底，不依赖 helper 的模块副作用
+registerAppCleanup()
 
 async function openLogin(page: import('@playwright/test').Page, token: string) {
   await page.evaluate((t) => localStorage.setItem('keeper.token', t), token)
