@@ -43,7 +43,13 @@ export function readFieldValues(field: RecipeFieldV2, raw: Record<string, unknow
   const sources = field.sources ?? [{ selector: field.selector ?? '', attr: field.attr }]
   const values: string[] = []
   const write = (v: string): void => {
-    const next = (field.transforms ?? []).reduce(applyOne, v).trim()
+    // `pattern` 是「从整段文本里提取」，匹配不到就当没取到，别把整段原样带下去
+    let base = v
+    if (field.pattern !== undefined) {
+      const found = new RegExp(field.pattern).exec(base)
+      base = found === null ? '' : found[0]
+    }
+    const next = (field.transforms ?? []).reduce(applyOne, base).trim()
     if (next !== '' && next !== field.drop) values.push(next)
   }
   if (field.scopeList) {
