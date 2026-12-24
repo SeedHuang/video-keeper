@@ -506,6 +506,44 @@ async function assertBridgeClosedAfterStop(choice: 'interrupt' | 'continue'): Pr
   }
 }
 
+test('P5.1 TC-B1-08 interrupt does not wait for in-flight render', async () => {
+  let onLoad: () => void = () => {}
+  const loadStarted = new Promise<void>((resolve) => {
+    onLoad = resolve
+  })
+  const hanging = fakeRenderer()
+  // 卡在 wait.selector 的渲染：load 永不 resolve（生产里要等满 wait.timeoutMs，最长 20s）
+  hanging.load = () => {
+    onLoad()
+    return new Promise<never>(() => {})
+  }
+  const captured = { env: [] as Record<string, string>[] }
+  const supervisor = new CrawlerSupervisor({
+    dataRoot: 'C:\\tmp\\keeper-root',
+    renderer: hanging,
+    spawn: (_cmd, _args, env) => {
+      captured.env.push(env)
+      return fakeChild()
+    },
+  })
+  await supervisor.start()
+  const env = captured.env[0]
+  // 不 await：请求一直挂在桥里，模拟「用户点立即停止时正在渲染」
+  const inflight = post(env.KEEPER_RENDER_ENDPOINT, sample, env.KEEPER_RENDER_TOKEN).catch(() => null)
+  await loadStarted
+  const outcome = await Promise.race([
+    supervisor.stop('interrupt').then(() => 'stopped' as const),
+    new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 1000)),
+  ])
+  assert.equal(outcome, 'stopped', '「立即停止」不能等一次卡住的渲染收尾')
+  assert.equal(supervisor.isUp(), false, 'stop 后不再算已起')
+  await assert.rejects(
+    () => fetch(`${env.KEEPER_RENDER_ENDPOINT}/render`, { method: 'POST' }),
+    'stop 后桥必须已关闭',
+  )
+  await inflight
+})
+
 test('P5.1 TC-B1-08 token never logged', async () => {
   const lines: string[] = []
   const record = (...args: unknown[]): void => {

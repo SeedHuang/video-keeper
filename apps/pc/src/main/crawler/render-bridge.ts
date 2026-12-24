@@ -304,6 +304,9 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve())
+        // 不等在途请求：一次卡在 wait.selector 的 /render 会让 server.close 干等满 20s，
+        // 退出路径（stop）不能因此被拖住；先 close 停止 accept，再掐断已建的连接
+        server.closeAllConnections?.()
       }),
   }
 }

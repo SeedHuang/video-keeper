@@ -272,18 +272,21 @@ export class CrawlerSupervisor {
 
   async stop(choice: QuitChoice): Promise<void> {
     this.stopping = true
-    // 先关桥：无论走哪条退出分支都不留监听端口
-    await this.closeBridge()
     const child = this.child
     if (!child) {
+      await this.closeBridge()
       this.handshake = null
       return
     }
     if (choice === 'interrupt') {
+      // 「立即停止」先杀进程再关桥：不能让一次卡住的 /render 拖住退出
       this.killTree(child)
       this.handshake = null
+      await this.closeBridge()
       return
     }
+    // pause / continue 先关桥：不留监听端口，再让 sidecar 走正常收尾
+    await this.closeBridge()
     try {
       await this.request('/jobs/pause-all', { method: 'POST' })
     } catch {
