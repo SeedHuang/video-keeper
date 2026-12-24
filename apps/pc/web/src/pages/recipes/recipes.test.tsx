@@ -369,7 +369,7 @@ describe('TC-040 非法/空 id 兜底，不打开抽屉且不抛错', () => {
     expect(errorSpy).toHaveBeenCalledTimes(0)
   })
 
-  it('?id= 空值 → 视为没有目标：不开抽屉、不请求详情、不抛错，console.error 0', async () => {
+  it('空 ?id= 视为无目标（R-24）：不开抽屉、不提示、不请求详情、不抛错，console.error 0', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { methods } = stubApi()
     renderRecipes('/recipes?id=')
@@ -378,7 +378,37 @@ describe('TC-040 非法/空 id 兜底，不打开抽屉且不抛错', () => {
     await waitFor(() => expect(methods.filter((m) => m === 'GET /api/crawler/sources')).toHaveLength(1))
     expect(screen.getByTestId('recipes.drawer')).not.toBeVisible()
     expect(screen.getByTestId('recipes.import-hint')).not.toBeVisible()
+    expect(screen.getByTestId('recipes.import-hint').textContent).toBe('')
+    expect(screen.queryByText(/不存在|已被删除/)).toBeNull()
     expect(methods.some((m) => m.startsWith('GET /api/crawler/sources/'))).toBe(false)
+    expect(errorSpy).toHaveBeenCalledTimes(0)
+  })
+
+  it('?id=r1 遇列表失败（500 / 网络拒绝）→ 不开抽屉，保留清单加载失败提示，不出现「不存在或已被删除」，console.error 0', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { methods } = stubApi({ list: () => jsonResponse({ message: 'boom' }, 500) })
+    const first = renderRecipes('/recipes?id=r1')
+
+    await waitFor(() => expect(screen.getByTestId('recipes.import-hint')).toBeVisible())
+    expect(screen.getByTestId('recipes.import-hint')).toHaveTextContent('配方清单加载失败：抓取服务可能未启动，恢复后点刷新')
+    expect(screen.getByTestId('recipes.import-hint')).toHaveTextContent(/加载失败|服务/)
+    expect(screen.getByTestId('recipes.import-hint')).not.toHaveTextContent(/不存在|已被删除/)
+    expect(screen.getByTestId('recipes.drawer')).not.toBeVisible()
+    expect(methods.some((m) => m.startsWith('GET /api/crawler/sources/'))).toBe(false)
+    first.unmount()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('offline')
+      }),
+    )
+    renderRecipes('/recipes?id=r1')
+
+    await waitFor(() => expect(screen.getByTestId('recipes.import-hint')).toBeVisible())
+    expect(screen.getByTestId('recipes.import-hint')).toHaveTextContent('配方清单加载失败：抓取服务可能未启动，恢复后点刷新')
+    expect(screen.getByTestId('recipes.import-hint')).not.toHaveTextContent(/不存在|已被删除/)
+    expect(screen.getByTestId('recipes.drawer')).not.toBeVisible()
     expect(errorSpy).toHaveBeenCalledTimes(0)
   })
 })

@@ -81,21 +81,6 @@ describe('TC-029 ?path= 落 byFile 并开抽屉', () => {
     expect(screen.getByTestId('library.drawer')).toHaveTextContent('a.mp4')
   })
 
-  // TC-041 突变说明：把 index.tsx resolveLibraryView 的 path 优先分支删掉后，本用例（及 TC-039 复跑）必红
-  it('TC-041 view=byIp 但带非空 path 仍落 byFile（path 优先）且抽屉打开', async () => {
-    stubFetch((url) => {
-      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
-      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
-      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 1, fileCount: 1 })
-      const files = filesStub([FILE_ROW])(url)
-      if (files !== undefined) return files
-      return jsonResponse({ items: [] })
-    })
-    renderAt('/library?view=byIp&path=D:/media/a.mp4')
-    await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按文件'))
-    expect(await screen.findByTestId('library.file-drawer')).toHaveTextContent('a.mp4')
-  })
-
   it('path 含反斜杠、中文与字面 %20（encodeURIComponent）仍能定位并开抽屉', async () => {
     // 字面 `%20` 用 encodeURIComponent 编成 `%2520`，只能被 URLSearchParams 解一次码；二次 decode 会把它错解成空格
     const rawPath = 'D:\\media\\中文%20 文件.mp4'
@@ -113,8 +98,28 @@ describe('TC-029 ?path= 落 byFile 并开抽屉', () => {
     expect(callsTo(fetchMock, '/api/library/files').some((call) => queryOf(String(call[0])).get('path') === rawPath)).toBe(true)
     expect(await screen.findByTestId('library.file-drawer')).toHaveTextContent('中文%20 文件.mp4')
   })
+})
 
-  it('TC-041 ?path= 空串落 byIp，不打开抽屉且任何请求都不带 path 参数', async () => {
+describe('TC-041 path 优先于 view 与空 path 不误触抽屉', () => {
+  // 突变说明：把 index.tsx resolveLibraryView 的 path 优先分支删掉后，本用例（及 TC-039 复跑）必红（实测 3 failed）
+  it('view=byIp 但带非空 path 仍落 byFile（path 优先），文件抽屉打开且含文件名', async () => {
+    stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 1, fileCount: 1 })
+      const files = filesStub([FILE_ROW])(url)
+      if (files !== undefined) return files
+      return jsonResponse({ items: [] })
+    })
+    renderAt('/library?view=byIp&path=D:/media/a.mp4')
+    await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按文件'))
+    expect(await screen.findByTestId('library.file-drawer')).toHaveTextContent('a.mp4')
+    expect(screen.getByTestId('library.file-drawer')).not.toHaveAttribute('hidden')
+    expect(screen.getByTestId('library.drawer')).toHaveClass('on')
+    expect(screen.getByTestId('library.drawer')).toHaveTextContent('a.mp4')
+  })
+
+  it('?path= 空串（即使 view=byFile）落 byIp，不打开抽屉且任何请求都不带 path 参数', async () => {
     const fetchMock = stubFetch((url) => {
       if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
       if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
@@ -193,7 +198,11 @@ describe('TC-040 非法 view 落按作品，不白屏不抛错', () => {
     expect(activeChip).not.toBeNull()
     expect(activeChip).toHaveTextContent('按作品')
     await waitFor(() => expect(callsTo(fetchMock, '/api/library/ips').length).toBeGreaterThan(0))
-    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('not-a-view'))).toBe(false)
+    // 有判别力：实际发出的 byIp 列表请求把 view 参数收敛成 byIp，非法值不进入任何请求参数
+    const ipsUrls = callsTo(fetchMock, '/api/library/ips').map((call) => String(call[0]))
+    expect(ipsUrls.length).toBeGreaterThan(0)
+    expect(ipsUrls.every((url) => queryOf(url).get('view') === 'byIp')).toBe(true)
+    expect(fetchMock.mock.calls.some((call) => queryOf(String(call[0])).get('view') === 'not-a-view')).toBe(false)
     expect(screen.getByTestId('library.drawer')).not.toHaveClass('on')
     expect(errorSpy).toHaveBeenCalledTimes(0)
   })

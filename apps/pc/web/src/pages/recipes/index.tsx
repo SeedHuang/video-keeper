@@ -106,6 +106,7 @@ export default function Recipes() {
 
   const [items, setItems] = useState<RecipeRow[]>([])
   const [listLoaded, setListLoaded] = useState(false)
+  const [listFailed, setListFailed] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [page, setPage] = useState(1)
   const [importHint, setImportHint] = useState('')
@@ -209,19 +210,21 @@ export default function Recipes() {
       const res = await api('/api/crawler/sources')
       if (!aliveRef.current) return
       if (!res.ok) {
+        setListFailed(true)
         setItems([])
         setImportHint('配方清单加载失败：抓取服务可能未启动，恢复后点刷新')
         return
       }
       const body = asRow(await res.json().catch(() => ({})))
       if (!aliveRef.current) return
+      setListFailed(false)
+      setListLoaded(true)
       setItems(Array.isArray(body.items) ? (body.items as RecipeRow[]) : [])
     } catch {
       if (!aliveRef.current) return
+      setListFailed(true)
       setItems([])
       setImportHint('配方清单加载失败：抓取服务可能未启动，恢复后点刷新')
-    } finally {
-      if (aliveRef.current) setListLoaded(true)
     }
   }
 
@@ -229,14 +232,15 @@ export default function Recipes() {
     void loadList()
   }, [])
 
-  // 抓取页配方库 Tab 的「编辑」带 ?id= 进来：等列表加载后命中才开抽屉；未命中给可读提示，空/非法当没有目标（TC-039/TC-040）
+  // 抓取页配方库 Tab 的「编辑」带 ?id= 进来：等列表加载成功且命中才开抽屉；未命中给可读提示，空/非法当没有目标（TC-039/TC-040）
+  // 列表失败时直接返回：保留「清单加载失败」提示，不覆盖成「不存在或已被删除」，也不按空清单误开（Important-2）
   useEffect(() => {
     const id = parseRecipeId(params.get('id'))
     if (id === null) {
       deepLinkRef.current = null
       return
     }
-    if (!listLoaded || deepLinkRef.current === id) return
+    if (!listLoaded || listFailed || deepLinkRef.current === id) return
     deepLinkRef.current = id
     // 用户已有未保存草稿时不覆盖，只给提示
     if (hasUnsaved()) {
@@ -248,7 +252,7 @@ export default function Recipes() {
       return
     }
     void openDrawer('edit', id)
-  }, [params, listLoaded, items])
+  }, [params, listLoaded, listFailed, items])
 
   // ---------- 校验 / 试跑辅助 ----------
 
