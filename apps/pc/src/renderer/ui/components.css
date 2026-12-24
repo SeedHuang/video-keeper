@@ -1066,6 +1066,11 @@ tbody tr.sel {
   color: var(--cyan);
 }
 
+/* 空列表别留一张只有表头的空表：tbody 没有行时整张表收起，空态只由 .empty 文案承担 */
+table:has(> tbody:empty) {
+  display: none;
+}
+
 /* ---------- 空态 / 引导 ---------- */
 .state,
 .gate {
