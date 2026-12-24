@@ -179,7 +179,7 @@ test('P5 TC-B3-05 no provider branch upstream', async () => {
 
   const calls: string[] = []
   const first = stubProvider(calls, 'assrt-fake')
-  const second = stubProvider(calls, 'opensubtitles-fake')
+  const second = stubProvider(calls, 'other-fake')
   for (const provider of [first, second]) {
     await providerSearch(provider, { title: 'x', year: 2019 })
     await providerDetail(provider, '1')
@@ -187,7 +187,7 @@ test('P5 TC-B3-05 no provider branch upstream', async () => {
   }
   assert.deepEqual(
     calls,
-    ['search:assrt-fake', 'detail:assrt-fake', 'download:assrt-fake', 'search:opensubtitles-fake', 'detail:opensubtitles-fake', 'download:opensubtitles-fake'],
+    ['search:assrt-fake', 'detail:assrt-fake', 'download:assrt-fake', 'search:other-fake', 'detail:other-fake', 'download:other-fake'],
     'no provider branch upstream：两个 provider 走同一条函数路径',
   )
 })

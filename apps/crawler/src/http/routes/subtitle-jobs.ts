@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { enqueueSubtitleJobs } from '../../subtitle/enqueue.ts'
 import type { ProviderFetch } from '../../subtitle/provider.ts'
-import { AssrtProvider } from '../../subtitle/providers/assrt.ts'
+import { createSubtitleProvider } from '../../subtitle/providers/index.ts'
 import { Quota } from '../../subtitle/quota.ts'
 import { retrySubtitleJob, SubtitleQueue } from '../../subtitle/queue.ts'
 import { errorReply, type Ctx, type HttpReply, type Route } from '../types.ts'
@@ -77,7 +77,7 @@ export function subtitleJobRoutes(deps: SubtitleJobDeps = {}): Route[] {
           db: ctx.db,
           libraryDb,
           resourceRoot,
-          provider: new AssrtProvider({ token, fetch: deps.fetch ?? nodeFetch, logger: ctx.logger }),
+          provider: createSubtitleProvider({ token, fetch: deps.fetch ?? nodeFetch, logger: ctx.logger }),
           quota: new Quota({ db: ctx.db, now: ctx.now }),
           now: ctx.now,
         })
