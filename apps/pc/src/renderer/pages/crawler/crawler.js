@@ -189,6 +189,14 @@ function syncSelectAll(kind) {
   }
 }
 
+/** 批量按钮统一在「新建抓取」那一行：按当前 Tab 显隐，任务那条再按选中数细化 */
+function syncBulkButtons() {
+  for (const node of document.querySelectorAll('[data-bulk]')) {
+    node.hidden = node.dataset.bulk !== state.activeTab
+  }
+  syncBulkAction()
+}
+
 /** 顶部批量按钮只服务任务列表：有选中才出现 */
 function syncBulkAction() {
   const button = el('bulk-action')
@@ -340,7 +348,7 @@ function switchTab(tab) {
   if (tab === 'pending') void loadPending(true)
   if (tab === 'subtitles') void loadSubtitles(true)
   if (tab === 'sources') void loadSources(true)
-  syncBulkAction()
+  syncBulkButtons()
 }
 
 /** 删任务：连带删未确认结果（已确认/已忽略保留，由后端裁决） */
