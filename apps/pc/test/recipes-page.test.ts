@@ -102,3 +102,45 @@ test('P5 TC-B4-08 copy suffix tried once, trial timeout fifteen seconds', () => 
   assert.match(js, /\.slice\(0, 5\)/, '试跑结果最多 5 条样本')
   assert.match(js, /draftId/, '试跑结论带 draftId，10 分钟内可复用')
 })
+
+test('P5.1 TC-B4-01 v2 field panel container', () => {
+  assert.ok(html.includes('data-fields') || /id="[^"]*fields/.test(html), 'v2 field panel container')
+  assert.match(js, /fields\.directors/, 'trial renders directors and cast')
+  assert.match(js, /fields\.cast/)
+  assert.match(js, /fieldErrors/)
+})
+
+test('P5.1 TC-B4-02 trial shows field errors', () => {
+  assert.match(js, /fieldErrors/, 'trial shows field errors')
+  assert.match(js, /body\.fields \?\? null/) // 有 fields 才显示面板，失败分支不渲染值行
+  assert.equal(js.includes('undefined'), false)
+})
+
+test('P5.1 TC-B4-03 json import keeps v2 fields', () => {
+  const v2Json = JSON.stringify({
+    id: 'douban-subject',
+    name: '豆瓣详情',
+    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
+    entry: { detail: { url: '{{url}}' } },
+    fields: { title: { from: 'css', selector: 'h1', transforms: ['trim', 'takeBeforeLatin'] }, directors: { from: 'css', sources: [{ selector: 'd1' }, { selector: 'd2' }] } },
+    normalize: { target: 'auto' },
+  })
+  const path = tempRecipe('douban-subject.json', v2Json)
+  const imported = importRecipeFile({ path, read: (p) => readFileSync(p) })
+  assert.equal(imported.ok, true, 'json import keeps v2 fields')
+  // importRecipeFile 原样透传文件文本，`.json` 回读即 JSON.parse(imported.text)
+  const parsed = JSON.parse(imported.text ?? '') as {
+    entry: { detail: { url: string } }
+    fields: { title: { transforms: unknown[] }; directors: { sources: unknown[] } }
+  }
+  assert.equal(parsed.entry.detail.url, '{{url}}')
+  assert.equal(parsed.fields.title.transforms.length, 2)
+  assert.equal(parsed.fields.directors.sources.length, 2)
+})
+
+test('P5.1 TC-B4-04 v1 recipe falls back to samples', () => {
+  assert.match(js, /body\.fields/, 'v1 recipe falls back to samples')
+  assert.match(js, /parse-samples/)
+  assert.match(js, /trial-samples/)
+  assert.match(js, /fields-panel/)
+})

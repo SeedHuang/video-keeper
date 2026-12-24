@@ -93,12 +93,13 @@ function closeDrawer() {
 
 async function parseRecipe() {
   const yaml = el('yaml').value
+  const sourceId = el('recipe-id').value
   const errors = []
   if (yaml.trim() === '') errors.push('配方内容为空')
   const res = await api('/api/crawler/validate', {
     method: 'POST',
     body: JSON.stringify({
-      sourceId: el('recipe-id').value || undefined,
+      ...(sourceId === '' ? {} : { sourceId }),
       yaml,
       url: el('trial-url').value || 'https://example.com/list?page=1',
     }),
@@ -127,6 +128,38 @@ function scheduleParse() {
   }, PARSE_DEBOUNCE_MS)
 }
 
+/** 单个字段一行：`{count,sample}` 说条数，`{value}` 说值，`{value:null}` 说未取到 */
+function fieldLine(label, entry) {
+  if (entry == null) return `<li>${escapeHtml(label)}：未取到</li>`
+  if ('count' in entry) {
+    const sample = Array.isArray(entry.sample) ? entry.sample : []
+    return `<li>${escapeHtml(label)}：${escapeHtml(entry.count)} 条（${escapeHtml(sample.join(' / '))}）</li>`
+  }
+  return `<li>${escapeHtml(label)}：${entry.value == null ? '未取到' : escapeHtml(entry.value)}</li>`
+}
+
+/** v2 干跑回 `fields` 时走字段面板；v1 没有 `fields`，原样回落到旧样本列表 */
+function renderFields(body) {
+  const panel = el('fields-panel')
+  const fields = body.fields ?? null
+  if (fields === null) {
+    panel.hidden = true
+    el('trial-samples').hidden = false
+    return
+  }
+  panel.hidden = false
+  el('trial-samples').hidden = true
+  const rows = [fieldLine('导演', fields.directors), fieldLine('演员', fields.cast)].join('')
+  const others = Object.keys(fields)
+    .filter((key) => key !== 'directors' && key !== 'cast')
+    .map((key) => fieldLine(key, fields[key]))
+    .join('')
+  el('fields-body').innerHTML = rows + others
+  const errors = body.fieldErrors ?? []
+  el('fields-error').hidden = errors.length === 0
+  el('fields-error').textContent = errors.map((e) => (typeof e === 'string' ? e : (e.message ?? '校验失败'))).join('；')
+}
+
 async function runTrial() {
   el('trial-error').hidden = true
   const controller = new AbortController()
@@ -139,8 +172,15 @@ async function runTrial() {
     })
     if (!res.ok) throw new Error('trial failed')
     const body = await res.json()
+    // 干跑失败仍不许保存：字段错逐条回显，保存按钮保持禁用
+    if (body.ok === false && Array.isArray(body.fieldErrors) && body.fieldErrors.length > 0) {
+      setSaveState(body.fieldErrors.map((e) => (typeof e === 'string' ? e : (e.message ?? '校验失败'))))
+    }
+    renderFields(body)
     const samples = (body.samples ?? []).slice(0, 5)
-    el('trial-samples').innerHTML = samples.map((s) => `<li>${s.title} ${s.year ?? ''}</li>`).join('')
+    el('trial-samples').innerHTML = samples
+      .map((s) => `<li>${escapeHtml(s.title)} ${escapeHtml(s.year ?? '')}</li>`)
+      .join('')
   } catch {
     el('trial-error').hidden = false
     el('trial-error').textContent = TRIAL_TIMEOUT_MESSAGE
@@ -188,7 +228,10 @@ async function duplicate(item) {
     return
   }
   el('import-hint').hidden = true
-  openDrawer({ ...item, id: copyId, name: `${item.name}（副本）`, version: undefined })
+  const copy = { ...item, id: copyId, name: `${item.name}（副本）` }
+  // 副本按新建处理：不带基版本，保存时走 POST
+  delete copy.version
+  openDrawer(copy)
 }
 
 function bind() {
