@@ -154,6 +154,13 @@ export function mountTable(host, options = {}) {
 
   renderHead()
 
+  function resetSelection() {
+    if (selected.size === 0) return
+    selected.clear()
+    paintSelection()
+    notify()
+  }
+
   return {
     setRows,
     /** 换列：资源页三个视图共用一张表，列随视图切换；同时可切多选列 */
@@ -161,17 +168,13 @@ export function mountTable(host, options = {}) {
       columns = next ?? []
       if (nextSelectable !== undefined) selectable = nextSelectable === true
       renderHead()
-      // 旧行是按旧列渲染的，不能拿新列硬套：先清空，由页面用新数据 setRows
+      // 旧行是按旧列渲染的，不能拿新列硬套：行与选中一起清空，由页面用新数据 setRows
       setRows([])
+      resetSelection()
     },
     selectedRows: () => [...selected.values()],
     selectedKeys: () => [...selected.keys()],
-    clearSelection() {
-      if (selected.size === 0) return
-      selected.clear()
-      paintSelection()
-      notify()
-    },
+    clearSelection: resetSelection,
     unselect(key) {
       if (!selected.delete(String(key))) return
       paintSelection()

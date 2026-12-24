@@ -358,8 +358,11 @@ async function load() {
   }
 
   try {
-    const summary = await getJson('/api/library/summary', {})
-    if (summary.error === 'E_NO_RESOURCE') throw new Error('no resource')
+    // summary 在目录不可用时回 409 + { error: 'E_NO_RESOURCE' }：必须按状态码判断，
+    // 走 getJson 会把错误体换成兜底对象，导致「目录丢失」提示被清掉
+    const res = await api('/api/library/summary')
+    if (!res.ok) throw new Error(`summary ${res.status}`)
+    const summary = await res.json()
     el('sum-used').textContent = fmtBytes(summary.usedBytes)
     el('sum-reclaim').textContent = fmtBytes(summary.reclaimableBytes)
     el('sum-ip').textContent = String(summary.ipCount ?? 0)
@@ -489,7 +492,12 @@ el('drawer-remove').addEventListener('click', async () => {
     danger: true,
   })
   if (!ok) return
-  await api('/api/library/remove-from-index', { method: 'POST', body: JSON.stringify({ paths: [path] }) })
+  const res = await api('/api/library/remove-from-index', { method: 'POST', body: JSON.stringify({ paths: [path] }) })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    await alertDialog({ title: '移除失败', message: body.message ?? '索引没有移除，请稍后重试。' })
+    return
+  }
   drawerPane.close()
   await load()
 })

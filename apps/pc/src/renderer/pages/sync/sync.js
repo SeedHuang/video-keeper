@@ -1,4 +1,4 @@
-import { api, confirmDialog, el, escapeHtml, fmtBytes, getJson, setNotice } from '../../ui/ui.js'
+import { alertDialog, api, confirmDialog, el, escapeHtml, fmtBytes, getJson, setNotice } from '../../ui/ui.js'
 import { btn } from '../../ui/button.js'
 import { mountPanelHead } from '../../ui/panel.js'
 import { mountSidebar } from '../../ui/shell.js'
@@ -67,7 +67,11 @@ async function unbind(device) {
     danger: true,
   })
   if (!ok) return
-  await api('/api/devices/unbind', { method: 'POST', body: JSON.stringify({ deviceId: device.deviceId ?? '' }) })
+  const res = await api('/api/devices/unbind', { method: 'POST', body: JSON.stringify({ deviceId: device.deviceId ?? '' }) })
+  if (!res.ok) {
+    await alertDialog({ title: '解绑失败', message: '设备可能已不存在，请刷新后重试。' })
+    return
+  }
   await loadStatus()
 }
 
