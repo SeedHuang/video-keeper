@@ -307,6 +307,7 @@ async function dryRunJob() {
       (errors.length > 0
         ? `<ul>${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join('')}</ul>`
         : '<div>没有抓到条目，可换入口或检查选择器</div>')
+    showJobError('干跑通过后才能提交')
   }
 }
 

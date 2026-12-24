@@ -298,13 +298,19 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
           }
         } catch (err) {
           const page = landed.page
-          outcome = {
-            ok: false,
-            code: 'E_RENDER_FAILED',
-            message: messageOf(err),
-            finalUrl: page === null ? '' : page.finalUrl,
-            title: page === null ? '' : page.title,
-          }
+          // load 抛错时也带上落点 URL：挑战页不满足 wait.selector 会先超时，不能把「要人工验证」报成普通失败
+          const thrownUrl = typeof (err as { finalUrl?: unknown }).finalUrl === 'string' ? String((err as { finalUrl?: string }).finalUrl) : ''
+          const failedUrl = page === null ? thrownUrl : page.finalUrl
+          const failedTitle = page === null ? '' : page.title
+          outcome = isChallengeUrl(failedUrl)
+            ? {
+                ok: false,
+                code: 'E_RENDER_BLOCKED',
+                message: '站点要求人工验证，已停止该任务',
+                finalUrl: failedUrl,
+                title: failedTitle,
+              }
+            : { ok: false, code: 'E_RENDER_FAILED', message: messageOf(err), finalUrl: failedUrl, title: failedTitle }
         } finally {
           try {
             await renderer.dispose() // 每次 /render 新建，请求结束即销毁（S-14）

@@ -346,6 +346,33 @@ test('P5.1 TC-B1-04 queue continues after timeout', async () => {
   }
 })
 
+test('P5.1 TC-B1-05 challenge page on load timeout is blocked', async () => {
+  // 挑战页不会满足 wait.selector：load 会先超时。落点 URL 在 sec. 域时必须归「要人工验证」，不能报成普通失败
+  const bridge = await createRenderBridge({
+    renderer: {
+      async load() {
+        const error = new Error('等待 #info 超时') as Error & { finalUrl?: string }
+        error.finalUrl = 'https://sec.example.test/c?r=1'
+        throw error
+      },
+      async eval() {
+        return null
+      },
+      async dispose() {},
+    },
+    pageTimeoutMs: 20,
+  })
+  try {
+    const res = await post(bridge.endpoint, { ...sample, wait: { selector: '#info', timeoutMs: 20 } }, bridge.token)
+    assert.equal(res.status, 200)
+    assert.equal(res.body.ok, false)
+    assert.equal(res.body.code, 'E_RENDER_BLOCKED', 'challenge page on load timeout is blocked')
+    assert.match(String(res.body.finalUrl), /^https:\/\/sec\./, '失败体带挑战页落点')
+  } finally {
+    await bridge.close()
+  }
+})
+
 test('P5.1 TC-B1-05 blocked on sec domain', async () => {
   const { fake } = scriptedRenderer(['blocked'])
   const bridge = await createRenderBridge({ renderer: fake })

@@ -234,3 +234,25 @@ test('P5.1 TC-B0-03 v1 roundtrip still equal', () => {
   assert.equal(round2.ok, true, 'v1 roundtrip still equal')
   if (round2.ok) assert.deepEqual(JSON.parse(round2.json), JSON.parse(round1.json))
 })
+
+test('P5.1 TC-B0-02 label from requires label', () => {
+  const yaml = `id: label-missing
+name: 缺标签
+engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
+entry:
+  detail: { url: "{{url}}" }
+fields:
+  directors: { from: "label", list: true }
+normalize:
+  target: auto
+`
+  const checked = checkRecipeText(yaml)
+  assert.equal(checked.ok, false, 'from: label 缺 label 必须报错')
+  if (!checked.ok) {
+    assert.equal(
+      checked.errors.some((error) => error.keyPath === 'fields.directors.label'),
+      true,
+      'keyPath 指到 fields.directors.label',
+    )
+  }
+})

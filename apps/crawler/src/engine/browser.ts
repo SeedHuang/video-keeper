@@ -14,6 +14,8 @@ export function compileRecipeScript(recipe: RecipeV2): string {
       key,
       {
         from: field.from,
+        label: field.label ?? null,
+        split: field.split ?? null,
         selector: field.selector ?? null,
         attr: field.attr ?? null,
         list: field.list === true,
@@ -49,8 +51,30 @@ export function compileRecipeScript(recipe: RecipeV2): string {
     put(scope.item, textOf(rowNode));
     return row;
   });
+  // from=label：按 #info .pl 的标签文本（导演 / 主演 …）取同字段 .attrs 的值。
+  // 优先取可见链接（隐藏的「更多」项与 more-attrs 按钮都不是取值），没有链接再退回整段文本按 split 切。
+  const readLabel = (label, split) => {
+    const pls = Array.from(document.querySelectorAll('#info .pl')).filter(
+      (n) => textOf(n).replace(/[:：]\\s*$/, '') === label,
+    );
+    if (pls.length === 0) return [];
+    const holder = pls[0].parentElement;
+    if (holder === null) return [];
+    const attrs = holder.querySelector('.attrs');
+    if (attrs === null) return [];
+    const links = Array.from(attrs.querySelectorAll('a:not(.more-attrs)')).filter((a) => a.offsetParent !== null);
+    if (links.length > 0) return links.map((a) => textOf(a)).map((s) => s.trim()).filter((s) => s !== '');
+    const text = textOf(attrs).replace(/更多\\.{3}\\s*$/, '');
+    const parts = split === null || split === '' ? [text] : text.split(split);
+    return parts.map((s) => s.trim()).filter((s) => s !== '');
+  };
   const out = {};
   for (const [key, field] of Object.entries(FIELDS)) {
+    if (field.from === 'label' && field.label !== null) {
+      out[key] = readLabel(field.label, field.split);
+      if (field.scope !== null) out[field.scope.selector] = readRows(field.scope);
+      continue;
+    }
     const selectors = (field.sources.length > 0 ? field.sources.map((s) => s.selector) : [field.selector]).filter((s) => typeof s === 'string' && s !== '');
     out[key] = selectors.flatMap((selector) => read(selector, field.attr));
     if (field.scope !== null) out[field.scope.selector] = readRows(field.scope);

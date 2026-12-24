@@ -55,6 +55,8 @@ export type RecipeEngineV2 = { type: 'http' } | { type: 'browser'; wait: { selec
 
 export interface RecipeFieldV2 {
   from: 'css' | 'attr' | 'label'
+  /** `from: 'label'` 用：`#info .pl` 里的标签文本（如「导演」「主演」），取同字段的 `.attrs` 值 */
+  label?: string
   selector?: string
   attr?: string
   transforms?: string[]
@@ -218,6 +220,10 @@ export function validateRecipe(input: unknown): SchemaResult {
       if (v2Form) {
         if (typeof rawField.from !== 'string' || !(FIELD_V2_FROM as readonly string[]).includes(rawField.from)) {
           add(`${at}.from`, `取数方式只能是 ${FIELD_V2_FROM.join(' / ')}`)
+        }
+        // `from: 'label'` 必须给 label：它的值取自 `#info` 里同名标签后的 `.attrs`，没有 selector 可退
+        if (rawField.from === 'label' && !nonEmptyString(rawField.label)) {
+          add(`${at}.label`, 'from: label 必须给 label（如「导演」「主演」）')
         }
         for (const [i, rawTransform] of (Array.isArray(rawField.transforms) ? rawField.transforms : []).entries()) {
           const transform = String(rawTransform)

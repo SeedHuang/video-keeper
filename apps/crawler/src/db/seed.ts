@@ -19,8 +19,9 @@ export const DEMO_RECIPE: RecipeV2 = {
   fields: {
     title: { from: 'css', selector: 'h1 span' },
     year: { from: 'css', selector: '#content h1', pattern: '(?:19|20)\\d{2}', type: 'number' },
-    directors: { from: 'css', selector: '#info span[rel="v:director"]', list: true, unique: true },
-    cast: { from: 'css', selector: '#info span.actor', list: true },
+    // 豆瓣 `#info` 的导演/主演没有稳定 class，按标签文本取同字段 `.attrs`（实测剧集与电影页同构）
+    directors: { from: 'label', label: '导演', split: '/', list: true, unique: true },
+    cast: { from: 'label', label: '主演', split: '/', list: true, unique: true },
   },
   normalize: { target: 'auto' },
   rate: { concurrency: 2, delayMs: 800 },

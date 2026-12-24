@@ -648,6 +648,52 @@ test('P5.1 TC-B2-04 fields all keys present', async () => {
   }
 })
 
+test('P5.1 TC-B2-01 label fields read visible links', () => {
+  type LabNode = {
+    textContent: string
+    classList: string[]
+    offsetParent: unknown
+    parentElement?: LabNode | null
+    querySelector?: (selector: string) => LabNode | null
+    querySelectorAll?: (selector: string) => LabNode[]
+  }
+  const link = (text: string, visible = true): LabNode => ({ textContent: text, classList: [], offsetParent: visible ? {} : null })
+  const fieldOf = (label: string, links: LabNode[]): LabNode => {
+    const attrs: LabNode = {
+      textContent: links.map((l) => l.textContent).join('') + '更多...',
+      classList: ['attrs'],
+      offsetParent: {},
+      querySelectorAll: (selector) => (selector.startsWith('a') ? links : []),
+    }
+    const holder: LabNode = { textContent: '', classList: [], offsetParent: {}, querySelector: () => attrs }
+    return { textContent: label, classList: ['pl'], offsetParent: {}, parentElement: holder }
+  }
+  const document = {
+    querySelectorAll: (selector: string) =>
+      selector === '#info .pl'
+        ? [fieldOf('导演', [link('弗兰克·德拉邦特')]), fieldOf('主演', [link('蒂姆·罗宾斯'), link('摩根·弗里曼'), link('隐藏甲', false)])]
+        : [],
+  }
+  const recipe: RecipeV2 = {
+    id: 'label-probe',
+    name: '标签取值',
+    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
+    entry: { detail: { url: '{{url}}' } },
+    fields: {
+      directors: { from: 'label', label: '导演', list: true, unique: true },
+      cast: { from: 'label', label: '主演', split: '/', list: true, unique: true },
+    },
+    normalize: { target: 'auto' },
+  }
+  const run = new Function('document', `return ${compileRecipeScript(recipe)}`) as (doc: unknown) => Record<string, unknown>
+  const raw = run(document)
+  assert.deepEqual(raw.directors, ['弗兰克·德拉邦特'], 'label 取到导演')
+  assert.deepEqual(raw.cast, ['蒂姆·罗宾斯', '摩根·弗里曼'], 'label 取主演且过滤隐藏项')
+  const out = normalizeRecipe(recipe, raw)
+  assert.equal(out.directors[0].name, '弗兰克·德拉邦特', 'normalized 导演')
+  assert.deepEqual(out.cast.map((c) => c.actor), ['蒂姆·罗宾斯', '摩根·弗里曼'], 'normalized 演员')
+})
+
 test('seed demo source once and validates v2', () => {
   const root = mkdtempSync(join(tmpdir(), 'keeper-seed-'))
   ensureDatabases(root)

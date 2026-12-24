@@ -133,7 +133,12 @@ async function createElectronRenderer(): Promise<Renderer | null> {
       const probe = `!!document.querySelector(${JSON.stringify(wait.selector)})`
       const deadline = Date.now() + wait.timeoutMs
       while (!(await contents.executeJavaScript(probe, true))) {
-        if (Date.now() >= deadline) throw new Error(`等待 ${wait.selector} 超时`)
+        if (Date.now() >= deadline) {
+          // 带上落点 URL：挑战页不会满足 wait.selector，超时后要靠它区分「挑战页」与「真超时」
+          const error = new Error(`等待 ${wait.selector} 超时`) as Error & { finalUrl?: string }
+          error.finalUrl = contents.getURL()
+          throw error
+        }
         await new Promise((done) => setTimeout(done, 100))
       }
       return { finalUrl: contents.getURL(), title: contents.getTitle() }
