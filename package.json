@@ -9,7 +9,7 @@
     "check": "node tools/dev/src/check.mjs",
     "gen": "node tools/gen/src/index.ts",
     "clean": "node tools/dev/src/clean.mjs",
-    "dev": "pnpm --filter @keeper/pc dev",
+    "dev": "pnpm --filter @keeper/pc-web build && pnpm --filter @keeper/pc dev",
     "typecheck": "pnpm -r typecheck"
   },
   "dependencies": {
