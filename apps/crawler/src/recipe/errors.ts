@@ -3,7 +3,7 @@ export const E_RECIPE_INVALID = 'E_RECIPE_INVALID'
 
 export interface RecipeIssue {
   code: typeof E_RECIPE_INVALID
-  /** 结构错的键路径，如 `fields.title.selector` */
+  /** 结构错的键路径：v1 如 `fields.title.selector`；v2 另有 `entry` / `engine.wait.selector` / `fields.cast.where.role` / `fields.title.transforms[0]` 等形态 */
   keyPath?: string
   /** 语法错的行号（从 1 起） */
   line?: number

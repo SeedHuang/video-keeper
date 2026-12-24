@@ -1,0 +1,103 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { findElements } from '../src/engine/runner.ts'
+import { RECIPE_TARGETS, type RecipeV2 } from '../src/recipe/schema.ts'
+import { RECIPE_TEMPLATES } from '../src/recipe/templates.ts'
+import { checkRecipeObject, checkRecipeText } from '../src/recipe/validate.ts'
+import { validRecipeYaml } from './support.ts'
+
+const v2Sample: RecipeV2 = {
+  id: 'douban-subject',
+  name: '豆瓣详情',
+  engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
+  entry: { detail: { url: '{{url}}' } },
+  fields: {
+    title: { from: 'css', selector: 'h1 span[property="v:itemreviewed"]', transforms: ['removePattern:\\((?:19|20)\\d{2}\\)', 'takeBeforeLatin'] },
+    genres: { from: 'css', selector: '#info span[property="v:genre"]', list: true },
+    poster: { from: 'attr', selector: '#mainpic img', attr: 'src' },
+  },
+  normalize: { target: 'auto' },
+}
+
+test('P5.1 TC-B0-01 v1 sample still parses', () => {
+  const checked = checkRecipeText(validRecipeYaml())
+  assert.equal(checked.ok, true, 'v1 sample still parses')
+  if (!checked.ok || !('list' in checked.recipe)) return
+  assert.match(checked.recipe.list.url, /\{page\}/)
+  assert.ok((RECIPE_TARGETS as readonly string[]).includes(checked.recipe.normalize.target))
+})
+
+test('P5.1 TC-B0-01 four templates parse', () => {
+  for (const [id, text] of Object.entries(RECIPE_TEMPLATES)) {
+    assert.equal(checkRecipeText(text).ok, true, `four templates parse：${id}`)
+  }
+})
+
+test('P5.1 TC-B0-02 keyPath entry', () => {
+  const missing = checkRecipeObject({ ...v2Sample, entry: undefined })
+  assert.equal(missing.ok, false)
+  if (!missing.ok) assert.equal(missing.errors[0].keyPath, 'entry', 'keyPath entry')
+  const both = checkRecipeObject({ ...v2Sample, list: { url: 'https://example.com/l?page={page}', item: '.item' } })
+  assert.equal(both.ok, false)
+  if (!both.ok) assert.equal(both.errors[0].keyPath, 'entry')
+})
+
+test('P5.1 TC-B0-02 unknown from keyPath', () => {
+  const bad = checkRecipeObject({ ...v2Sample, fields: { ...v2Sample.fields, poster: { from: 'regex', selector: '#mainpic img' } } })
+  assert.equal(bad.ok, false)
+  if (!bad.ok) assert.ok(bad.errors.some((e) => e.keyPath === 'fields.poster.from'), 'unknown from keyPath')
+})
+
+test('P5.1 TC-B0-02 unknown transform keyPath', () => {
+  // transforms[<i>] 的索引从 0 起：'(' 是未闭合的分组，正则不合法，落在第 0 项
+  const bad = checkRecipeObject({
+    ...v2Sample,
+    fields: { ...v2Sample.fields, title: { from: 'css', selector: 'h1', transforms: ['removePattern:(', 'takeBeforeLatin'] } },
+  })
+  assert.equal(bad.ok, false)
+  if (!bad.ok) assert.ok(bad.errors.some((e) => e.keyPath === 'fields.title.transforms[0]'), 'unknown transform keyPath')
+  const scopeMissing = checkRecipeObject({ ...v2Sample, fields: { cast: { from: 'css', scopeList: { item: 'span' }, key: 'name' } } })
+  if (!scopeMissing.ok) assert.ok(scopeMissing.errors.some((e) => e.keyPath === 'fields.cast.selector'))
+  const badOp = checkRecipeObject({ ...v2Sample, fields: { cast: { from: 'css', scopeList: { selector: 'ul', item: 'li' }, where: { role: 'eq' }, key: 'name' } } })
+  if (!badOp.ok) assert.ok(badOp.errors.some((e) => e.keyPath === 'fields.cast.where.role'))
+  const noKey = checkRecipeObject({ ...v2Sample, fields: { characters: { from: 'css', scopeList: { selector: 'ul', item: 'li' } } } })
+  if (!noKey.ok) assert.ok(noKey.errors.some((e) => e.keyPath === 'fields.characters.key'))
+})
+
+test('P5.1 TC-B0-04 attr both spellings same value', () => {
+  // `findElements` 是极简选择器：只认有闭合标签的元素，故快照写成成对形态（`<img …></img>`）
+  const snapshot = '<img id="mainpic" src="https://img.example.com/p.jpg"></img>'
+  const v1 = checkRecipeObject({ ...v2Sample, fields: { poster: { from: 'css', type: 'attr', selector: 'img', attr: 'src' } } })
+  const v2 = checkRecipeObject({ ...v2Sample, fields: { poster: { from: 'attr', selector: 'img', attr: 'src' } } })
+  assert.equal(v1.ok, true, 'attr both spellings same value')
+  assert.equal(v2.ok, true, 'attr both spellings same value')
+  const readAttr = (selector: string): string | null => {
+    const found = findElements(snapshot, selector)
+    const m = found.length === 0 ? null : /\bsrc\s*=\s*"([^"]*)"/.exec(found[0].attrs)
+    return m ? m[1] : null
+  }
+  assert.equal(readAttr('img'), 'https://img.example.com/p.jpg')
+})
+
+test('P5.1 TC-B0-04 attr from wins over type', () => {
+  const both = checkRecipeObject({
+    ...v2Sample,
+    fields: { poster: { from: 'attr', type: 'attr', selector: 'img', attr: 'src' } as unknown as RecipeV2['fields']['poster'] },
+  })
+  assert.equal(both.ok, true, 'attr from wins over type')
+})
+
+test('P5.1 TC-B0-05 v2 off falls back to v1', () => {
+  process.env.KEEPER_RECIPE_V2 = '0'
+  try {
+    const checked = checkRecipeObject(v2Sample)
+    assert.equal(checked.ok, false)
+    if (!checked.ok) assert.ok(checked.errors.some((e) => e.keyPath === 'list'), 'v2 off falls back to v1')
+  } finally {
+    delete process.env.KEEPER_RECIPE_V2
+  }
+})
+
+test('P5.1 TC-B0-05 v2 on by default', () => {
+  assert.equal(checkRecipeObject(v2Sample).ok, true, 'v2 on by default')
+})
