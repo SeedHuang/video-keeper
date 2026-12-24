@@ -37,7 +37,7 @@ export interface KeeperApi {
     importFiles(paths: string[]): Promise<ImportTaskLike | null>
     importTasks(): Promise<ImportTaskLike[]>
     cancelImport(id: string): Promise<boolean>
-    onDrop(handler: (task: ImportTaskLike | null) => void): void
+    onDrop(handler: (task: ImportTaskLike | null) => void): () => void
   }
   crawler: {
     saveToken(token: string): Promise<boolean>
@@ -109,6 +109,9 @@ export function createKeeperApi(invoke: Invoke): KeeperApi {
       // 拖入由 preload 统一接管（`webUtils.getPathForFile` 只在 preload 可用）
       onDrop: (handler) => {
         dropHandlers.add(handler)
+        return () => {
+          dropHandlers.delete(handler)
+        }
       },
     },
     crawler: {

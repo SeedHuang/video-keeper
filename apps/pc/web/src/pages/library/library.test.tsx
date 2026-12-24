@@ -95,8 +95,9 @@ describe('TC-029 ?path= 落 byFile 并开抽屉', () => {
     expect(await screen.findByTestId('library.file-drawer')).toHaveTextContent('a.mp4')
   })
 
-  it('path 含反斜杠与中文（encodeURIComponent）仍能定位并开抽屉', async () => {
-    const rawPath = 'D:\\media\\中文 文件.mp4'
+  it('path 含反斜杠、中文与字面 %20（encodeURIComponent）仍能定位并开抽屉', async () => {
+    // 字面 `%20` 用 encodeURIComponent 编成 `%2520`，只能被 URLSearchParams 解一次码；二次 decode 会把它错解成空格
+    const rawPath = 'D:\\media\\中文%20 文件.mp4'
     const fetchMock = stubFetch((url) => {
       if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
       if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
@@ -109,22 +110,40 @@ describe('TC-029 ?path= 落 byFile 并开抽屉', () => {
     await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按文件'))
     await waitFor(() => expect(callsTo(fetchMock, '/api/library/files').length).toBeGreaterThan(0))
     expect(callsTo(fetchMock, '/api/library/files').some((call) => queryOf(String(call[0])).get('path') === rawPath)).toBe(true)
-    expect(await screen.findByTestId('library.file-drawer')).toHaveTextContent('中文 文件.mp4')
+    expect(await screen.findByTestId('library.file-drawer')).toHaveTextContent('中文%20 文件.mp4')
+  })
+
+  it('?path= 空串落 byIp，不打开抽屉且任何请求都不带 path 参数', async () => {
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 0, reclaimableBytes: 0, ipCount: 0, fileCount: 0 })
+      return jsonResponse({ items: [], counts: {} })
+    })
+    renderAt('/library?view=byFile&path=')
+    await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按作品'))
+    await waitFor(() => expect(callsTo(fetchMock, '/api/library/ips').length).toBeGreaterThan(0))
+    expect(fetchMock.mock.calls.some((call) => queryOf(String(call[0])).has('path'))).toBe(false)
+    expect(screen.getByTestId('library.drawer')).not.toHaveClass('on')
+    expect(screen.getByTestId('library.file-drawer')).toHaveAttribute('hidden')
   })
 })
 
 describe('resolveLibraryView 深链解析', () => {
-  it('非空 path 优先 byFile；空 path 看 view；非法/空值落 byIp', () => {
+  it('T16 口径：非空 path 优先 byFile；?path= 空串落 byIp；否则按合法 view，非法/空落 byIp', () => {
     expect(resolveLibraryView(new URLSearchParams('view=byFile&path=D:/media/a.mp4'))).toBe('byFile')
     expect(resolveLibraryView(new URLSearchParams('view=byIp&path=D:/media/a.mp4'))).toBe('byFile')
-    expect(resolveLibraryView(new URLSearchParams('view=byFile&path='))).toBe('byFile')
+    // T16 判据：?path= 存在但为空串视为空值 → byIp（即使 view=byFile）
+    expect(resolveLibraryView(new URLSearchParams('view=byFile&path='))).toBe('byIp')
+    expect(resolveLibraryView(new URLSearchParams('view=byPerson&path='))).toBe('byIp')
+    expect(resolveLibraryView(new URLSearchParams('path='))).toBe('byIp')
     expect(resolveLibraryView(new URLSearchParams('view=byFile'))).toBe('byFile')
     expect(resolveLibraryView(new URLSearchParams('view=byPerson'))).toBe('byPerson')
     expect(resolveLibraryView(new URLSearchParams('view=not-a-view'))).toBe('byIp')
     expect(resolveLibraryView(new URLSearchParams('view='))).toBe('byIp')
     expect(resolveLibraryView(new URLSearchParams(''))).toBe('byIp')
     expect(
-      resolveLibraryView(new URLSearchParams(`view=byIp&path=${encodeURIComponent('D:\\media\\中文 文件.mp4')}`)),
+      resolveLibraryView(new URLSearchParams(`view=byIp&path=${encodeURIComponent('D:\\media\\中文%20 文件.mp4')}`)),
     ).toBe('byFile')
   })
 })
@@ -172,6 +191,22 @@ describe('TC-030 目录丢失空态', () => {
     )
     fireEvent.click(screen.getByTestId('library.reselect'))
     await waitFor(() => expect(screen.getByTestId('library.notice')).toHaveTextContent(/不支持系统选择器/))
+  })
+
+  it('config 有 root 但 summary 返回 409 E_NO_RESOURCE 时同样落 rootLost 空态', async () => {
+    stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ error: 'E_NO_RESOURCE' }, 409)
+      return jsonResponse({ error: 'E_NO_RESOURCE' }, 409)
+    })
+    renderAt('/library?view=byFile')
+    await waitFor(() =>
+      expect(screen.getByTestId('library.empty')).toHaveTextContent('资源目录丢失或没有权限，请重新选择目录'),
+    )
+    expect(screen.getByTestId('library.empty').textContent).toBe('资源目录丢失或没有权限，请重新选择目录')
+    expect(screen.getByTestId('library.reselect')).toBeInTheDocument()
+    expect(screen.queryByText('没有符合条件的文件')).toBeNull()
   })
 })
 
@@ -273,6 +308,96 @@ describe('TC-037 导入轮询卸载即停', () => {
     })
     expect(importTasks.mock.calls.length).toBe(n)
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('删除确认流与 modal 键盘', () => {
+  function mountWithFile() {
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 0, fileCount: 1 })
+      if (url.includes('/api/library/delete')) return jsonResponse({ ok: true, failures: [] })
+      if (url.includes('/api/library/files')) return jsonResponse({ items: [FILE_ROW], total: 1, counts: { all: 1, video: 1 } })
+      return jsonResponse({ items: [] })
+    })
+    renderAt('/library?view=byFile')
+    return fetchMock
+  }
+
+  async function selectFirstRow() {
+    await waitFor(() =>
+      expect(screen.getByTestId('library.table-library').querySelector('tbody input[type="checkbox"]')).not.toBeNull(),
+    )
+    fireEvent.click(screen.getByTestId('library.table-library').querySelector('tbody input[type="checkbox"]') as HTMLInputElement)
+    await waitFor(() => expect(screen.getByTestId('library.selection-text')).toHaveTextContent('已选 1 项'))
+  }
+
+  it('勾选 1 行 → library.delete 打开确认 modal → 确认后 POST /api/library/delete body {paths}', async () => {
+    const fetchMock = mountWithFile()
+    await selectFirstRow()
+
+    fireEvent.click(screen.getByTestId('library.delete'))
+    const dialog = await screen.findByRole('dialog', { name: '删除文件' })
+    expect(dialog).toHaveTextContent('会同时删除磁盘文件，不可撤销。')
+    expect(callsTo(fetchMock, '/api/library/delete')).toHaveLength(0)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(callsTo(fetchMock, '/api/library/delete')).toHaveLength(1))
+    const call = callsTo(fetchMock, '/api/library/delete')[0]
+    const init = call[1] as RequestInit | undefined
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(String(init?.body ?? '{}'))).toEqual({ paths: ['D:/media/a.mp4'] })
+  })
+
+  it('modal 打开时 Esc 取消且不清空勾选，Enter 确认', async () => {
+    const fetchMock = mountWithFile()
+    await selectFirstRow()
+
+    fireEvent.click(screen.getByTestId('library.delete'))
+    expect(await screen.findByRole('dialog', { name: '删除文件' })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByTestId('library.selection-text')).toHaveTextContent('已选 1 项')
+    expect(callsTo(fetchMock, '/api/library/delete')).toHaveLength(0)
+
+    fireEvent.click(screen.getByTestId('library.delete'))
+    expect(await screen.findByRole('dialog', { name: '删除文件' })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Enter' })
+    await waitFor(() => expect(callsTo(fetchMock, '/api/library/delete')).toHaveLength(1))
+  })
+})
+
+describe('onDrop 卸载清理', () => {
+  it('卸载时调用 off 一次，卸载后拖入 handler 不再调 importTasks', async () => {
+    const off = vi.fn()
+    let handler: ((paths: string[]) => void) | null = null
+    const importTasks = vi.fn(async () => [])
+    const onDrop = vi.fn((cb: (paths: string[]) => void) => {
+      handler = cb
+      return off
+    })
+    vi.stubGlobal('keeper', { file: { pickFolder: async () => null }, library: { importTasks, onDrop } })
+    stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 0, reclaimableBytes: 0, ipCount: 0, fileCount: 0 })
+      return jsonResponse({ items: [], counts: {} })
+    })
+
+    const view = renderAt('/library?view=byIp')
+    await waitFor(() => expect(onDrop).toHaveBeenCalledTimes(1))
+    expect(handler).not.toBeNull()
+    const callsBefore = importTasks.mock.calls.length
+
+    view.unmount()
+    expect(off).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      handler?.([])
+      await Promise.resolve()
+    })
+    expect(importTasks.mock.calls.length).toBe(callsBefore)
   })
 })
 

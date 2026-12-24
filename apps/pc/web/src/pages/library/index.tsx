@@ -84,19 +84,13 @@ type ModalState =
       resolve: (value: { role: string; name: string } | null) => void
     }
 
-function decodeParam(raw: string | null): string {
-  if (raw === null) return ''
-  try {
-    return decodeURIComponent(raw)
-  } catch {
-    return raw
-  }
-}
-
-/** 深链解析：非空 path 优先落 byFile；空 path / 非法 view 回到默认 */
+/**
+ * 深链解析（T16 判据口径）：非空 path 优先落 byFile；`?path=` 存在但为空串按空值落 byIp；
+ * 否则按合法 view，非法/空落 byIp。searchParams.get 已解码一次，这里不再 decodeURIComponent。
+ */
 export function resolveLibraryView(searchParams: URLSearchParams): View {
-  const path = decodeParam(searchParams.get('path'))
-  if (path !== '') return 'byFile'
+  const raw = searchParams.get('path')
+  if (raw !== null) return raw === '' ? 'byIp' : 'byFile'
   const view = searchParams.get('view')
   return (VIEWS as readonly string[]).includes(view ?? '') ? (view as View) : 'byIp'
 }
@@ -179,6 +173,17 @@ function importPercent(task: KeeperImportTask): number {
   return Math.min(100, Math.round((task.copiedBytes / task.totalBytes) * 100))
 }
 
+function sameImportTasks(prev: KeeperImportTask[], next: KeeperImportTask[]): boolean {
+  if (prev === next) return true
+  if (prev.length !== next.length) return false
+  for (let i = 0; i < prev.length; i += 1) {
+    const a = prev[i]
+    const b = next[i]
+    if (a.id !== b.id || a.phase !== b.phase || a.copiedBytes !== b.copiedBytes || a.error !== b.error) return false
+  }
+  return true
+}
+
 function NameCell({ title, year = null, meta = '' }: { title: string; year?: unknown; meta?: string }) {
   const yearText = year === null || year === undefined || year === '' ? '' : String(year)
   return (
@@ -257,7 +262,7 @@ function ImportCards({ tasks, onCancel }: { tasks: KeeperImportTask[]; onCancel:
 export default function Library() {
   const [searchParams, setSearchParams] = useSearchParams()
   const view = resolveLibraryView(searchParams)
-  const path = decodeParam(searchParams.get('path'))
+  const path = searchParams.get('path') ?? ''
 
   const aliveRef = useRef(true)
   const loadSeqRef = useRef(0)
@@ -585,13 +590,15 @@ export default function Library() {
   }, [load])
 
   const refreshImports = useCallback(async () => {
+    if (!aliveRef.current) return
     const fn = window.keeper?.library?.importTasks
     if (typeof fn !== 'function') return
     try {
       const raw = await fn()
       const tasks = Array.isArray(raw) ? raw : []
       if (!aliveRef.current) return
-      setImportTasks(tasks)
+      // 500ms 常开轮询：任务摘要没变就保留旧引用，避免整页重渲染
+      setImportTasks((prev) => (sameImportTasks(prev, tasks) ? prev : tasks))
       const active = tasks.some((task) => ACTIVE_PHASES.includes(task.phase))
       if (active) {
         activeImportRef.current = true
@@ -621,6 +628,7 @@ export default function Library() {
     let off: (() => void) | void
     try {
       off = onDrop(() => {
+        if (!aliveRef.current) return
         void refreshImports()
       })
     } catch {
@@ -639,6 +647,22 @@ export default function Library() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (modal !== null) {
+        // 与旧 ui.js:162-187 一致：Esc 取消、Enter 确认；对话框在最上层，不再处理背后页面的快捷键
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          cancelModal()
+          return
+        }
+        if (event.key === 'Enter') {
+          if (event.isComposing || event.keyCode === 229) return
+          event.preventDefault()
+          event.stopPropagation()
+          submitModal()
+        }
+        return
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
         event.preventDefault()
         const input = searchRef.current
@@ -665,7 +689,7 @@ export default function Library() {
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [drawerOpen, selectedKeys, keyword, closeDrawer])
+  }, [modal, drawerOpen, selectedKeys, keyword, closeDrawer])
 
   const activeRows = view === 'byIp' ? ips : view === 'byPerson' ? people : rows
   const selectedRows = useMemo(() => {
@@ -1615,6 +1639,7 @@ export default function Library() {
                     <div className="inp sel">
                       <select
                         id="library-credit-role"
+                        autoFocus
                         value={modal.role}
                         onChange={(event) => setModal({ ...modal, role: event.target.value })}
                       >
@@ -1651,6 +1676,7 @@ export default function Library() {
                 <button
                   type="button"
                   className={`btn sm${modal.kind === 'confirm' && modal.danger ? ' danger' : ' primary'}`}
+                  autoFocus={modal.kind !== 'credit'}
                   onClick={submitModal}
                 >
                   {modal.okText}
