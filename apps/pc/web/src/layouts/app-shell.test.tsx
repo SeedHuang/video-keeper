@@ -31,4 +31,16 @@ describe('TC-047 壳层单例与侧栏高亮', () => {
     renderAt('#/library')
     expect(screen.getByTestId('nav.library')).toHaveAttribute('aria-selected', 'true')
   })
+
+  it('/recipes 时高亮「抓取」且资源不高亮', () => {
+    renderAt('#/recipes')
+    expect(screen.getByTestId('nav.crawler')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('nav.library')).toHaveAttribute('aria-selected', 'false')
+  })
+
+  it('/overview 时高亮「概览」', () => {
+    renderAt('#/overview')
+    expect(screen.getByTestId('nav.overview')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('nav.crawler')).toHaveAttribute('aria-selected', 'false')
+  })
 })

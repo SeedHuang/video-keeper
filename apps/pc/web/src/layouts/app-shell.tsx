@@ -9,11 +9,12 @@ export default function AppShell() {
 
   return (
     <Layout data-testid="app-shell" className="shell">
-      <Layout.Sider className="sidebar" width={168}>
-        <div className="brand">守藏</div>
+      <Layout.Sider className="sidebar" width={208}>
+        <div className="brand"><b>守藏</b></div>
         <Menu
           mode="inline"
           theme="dark"
+          style={{ background: 'transparent' }}
           selectedKeys={[active]}
           onClick={({ key }) => {
             const target = NAV_GROUPS.find((g) => g.key === key)

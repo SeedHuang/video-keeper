@@ -21,3 +21,24 @@ describe('TC-006 Umi 配置边界', () => {
     expect(paths.filter((p) => p === '*')).toHaveLength(1)
   })
 })
+
+describe('壳层嵌套', () => {
+  it('5 条业务路由都挂在 app-shell 下，login/onboarding 不在壳层下', () => {
+    const guard = (routes as Array<{ component?: string; routes?: unknown[] }>).find(
+      (r) => r.component === '@/guards/guard',
+    )
+    expect(guard).toBeTruthy()
+    const guardChildren = (guard?.routes ?? []) as Array<{ path?: string; component?: string; routes?: unknown[] }>
+
+    // app-shell 挂在 guard 下面的第二层（见 .umirc.ts），不是顶层
+    const shell = guardChildren.find((c) => c.component === '@/layouts/app-shell')
+    expect(shell).toBeTruthy()
+    const children = (shell?.routes ?? []) as Array<{ path?: string }>
+    const paths = children.map((c) => c.path)
+    expect(paths).toEqual(['/overview', '/library', '/crawler', '/sync', '/recipes'])
+
+    const authPaths = guardChildren.filter((c) => c.component?.includes('login') || c.component?.includes('onboarding'))
+    expect(authPaths.map((c) => c.path)).toEqual(['/login', '/onboarding'])
+    expect(guardChildren.some((c) => c.component === '@/layouts/app-shell')).toBe(true)
+  })
+})
