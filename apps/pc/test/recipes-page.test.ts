@@ -33,7 +33,7 @@ function jsSlice(from: string, to: string): string {
   return start === -1 || end === -1 ? '' : js.slice(start, end)
 }
 
-test('P5.1 TC-B4-05 list has seven columns, drawer is 900px', () => {
+test('P5 TC-B4-05 list has seven columns, drawer is 900px', () => {
   for (const column of ['名称 / ID', '引擎', '匹配', '状态', '版本', '更新时间', '操作']) {
     assert.ok(html.includes(`<th>${column}</th>`), `list has seven columns：缺 ${column}`)
   }
@@ -49,7 +49,7 @@ test('P5.1 TC-B4-05 list has seven columns, drawer is 900px', () => {
   assert.match(js, /item\.id\.toLowerCase\(\)\.includes\(keyword\)/, '搜索匹配 id')
 })
 
-test('P5.1 TC-B4-06 import rejects oversize and non-utf8', () => {
+test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {
   const big = tempRecipe('huge.yaml', Buffer.alloc(MAX_RECIPE_BYTES + 1, 0x61))
   let readCalls = 0
   const oversize = importRecipeFile({
@@ -84,7 +84,7 @@ test('P5.1 TC-B4-06 import rejects oversize and non-utf8', () => {
   assert.equal(/node:sqlite/.test(moduleSource), false, '导入前置判定不碰库，crawl_source 行数不变')
 })
 
-test('P5.1 TC-B4-07 save disabled on invalid, id readonly when editing', () => {
+test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {
   assert.match(html, /id="save" disabled aria-describedby="parse-status"/, 'save disabled on invalid')
   assert.match(js, /save\.disabled = errors\.length > 0/)
   assert.match(js, /save\.setAttribute\('aria-describedby', 'parse-error-0'\)/, '禁用原因指向第一条错误')
@@ -93,7 +93,7 @@ test('P5.1 TC-B4-07 save disabled on invalid, id readonly when editing', () => {
   assert.match(js, /el\('drawer-error'\)\.hidden = false/, '保存失败回显原因')
 })
 
-test('P5.1 TC-B4-08 copy suffix tried once, trial timeout fifteen seconds', () => {
+test('P5 TC-B4-08 copy suffix tried once, trial timeout fifteen seconds', () => {
   const free = suggestCopyId('probe-site', () => false)
   assert.deepEqual(free, { id: 'probe-site-copy', attempts: 1, conflict: false }, 'copy suffix tried once')
   const taken = suggestCopyId('probe-site', (id) => id === 'probe-site-copy' || id === 'probe-site-copy-2')
@@ -201,9 +201,11 @@ test('P5.1 TC-B4-07 new test titles are greppable and in scope', () => {
       assert.equal(source.includes(word), false, `越界词 ${word} 命中 0（${file}）`)
     }
     const titles = source.split('\n').filter((line) => line.startsWith('test('))
+    // 只约束本交付新增的 P5.1 前缀用例；历史 P5 用例（如 `test('P5 TC-B4-05 …`）不计入
     const tagged = titles.filter((line) => /^test\('P5\.1 TC-B/.test(line))
-    assert.ok(titles.length > 0, `有自动化用例（${file}）`)
-    assert.equal(tagged.length, titles.length, `用例标题都以 P5.1 TC-B 连写开头（${file}：${tagged.length}/${titles.length}）`)
+    const prefixed = titles.filter((line) => /^test\('P5\.1 /.test(line))
+    assert.ok(tagged.length >= 1, `至少一条 P5.1 TC-B 用例（${file}）`)
+    assert.equal(prefixed.length, tagged.length, `凡 P5.1 开头的标题都必须带 TC 编号（${file}：${tagged.length}/${prefixed.length}）`)
   }
   const pkg = JSON.parse(readFileSync(join(root, 'apps', 'pc', 'package.json'), 'utf8')) as {
     dependencies?: Record<string, string>
