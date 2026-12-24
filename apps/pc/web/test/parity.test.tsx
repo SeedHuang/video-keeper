@@ -69,7 +69,7 @@ const INACTIVE_BY_DESIGN_CONTROL: Record<string, string> = {
   'crawler.job-submit': '新建抓取抽屉默认关闭 hidden；且未选源/配方时 disabled',
   'crawler.job-cancel': '新建抓取抽屉默认关闭 hidden',
   // library：选中栏与抽屉
-  'library.open-dir': '选中栏「打开所在目录」：未选中任何项时 disabled（旧页同款）',
+  'library.open-dir': '选中栏「打开所在目录」：disabled={view !== \'byFile\'}，默认视图 byIp 时禁用（旧 library.js:70 同条件）',
   'library.add-credit': '抽屉内「添加人物」：未打开抽屉/未选中对象时 hidden（旧页同款）',
   'library.drawer-open': '资源抽屉 library.drawer 默认关闭 hidden',
   'library.drawer-remove': '资源抽屉默认关闭 hidden',
@@ -83,7 +83,7 @@ const INACTIVE_BY_DESIGN_CONTROL: Record<string, string> = {
   'overview.quick-add': '快捷动作区 overview.body 在未配置资源目录时 inline display:none（旧页该区 hidden）',
   'overview.quick-open': '快捷动作区 overview.body 在未配置资源目录时 inline display:none（旧页该区 hidden）',
   // onboarding：四步里只有当前步骤 section 显示；第 1 步未选目录时「下一步」禁用；二维码未过期时不显示「重新生成」
-  'onboarding.next-1': '第 1 步未选资源目录时 disabled（root 为空；旧页 js 同款）',
+  'onboarding.next-1': '第 1 步未选目录时 disabled（R-19；旧页为点击后 showError 拦截）',
   'onboarding.back-2': '第 2 步 section：非当前步骤 inline display:none（默认第 1 步）',
   'onboarding.next-2': '第 2 步 section：非当前步骤 inline display:none（默认第 1 步）',
   'onboarding.pair-refresh': '第 3 步按钮：二维码 ready 且未过期时 inline display:none（仅过期/失败时显示）',
@@ -97,6 +97,7 @@ const INACTIVE_BY_DESIGN_CONTROL: Record<string, string> = {
 /**
  * R-25 copy 豁免：仅限旧 html 初始文本为空、或旧 html 为 hidden/默认静态占位而新页按运行时状态渲染的条目。
  * 其余 copy 一律与 parity-copy.json 逐字比对（见 probeRow）。
+ * 其中 onboarding.sum-*、sync.pair-check 属旧页可见静态占位「—」，运行时由旧 js 覆盖成动态文案（按 R-25 豁免）。
  */
 const EXEMPT_COPY: Record<string, string> = {
   'library.notice': '旧 html 初始为空，旧 library.js:359 运行时填「尚未选择资源目录…」，新页默认态按状态渲染同一文案（动态）',
@@ -391,6 +392,14 @@ describe('TC-042 controlProblem 单测（可见性 / 禁用 / 白名单）', () 
     expect(reason).toContain('hidden')
   })
 
+  it('自身 aria-hidden="true" 不算可交互', () => {
+    const reason = controlProblem(
+      make('<button data-testid="x.self-aria-hidden" aria-hidden="true">确定</button>'),
+      'x.self-aria-hidden',
+    )
+    expect(reason).toContain('自身 带 aria-hidden="true"')
+  })
+
   it('祖先 aria-hidden="true" 不算可交互', () => {
     const reason = controlProblem(
       make('<div aria-hidden="true"><button data-testid="x.aria-hidden">确定</button></div>'),
@@ -434,6 +443,14 @@ describe('TC-042 controlProblem 单测（可见性 / 禁用 / 白名单）', () 
     ).toBeNull()
   })
 
+  it('外层容器内含 disabled 按钮不算可交互', () => {
+    const reason = controlProblem(
+      make('<div data-testid="x.wrap-disabled"><button disabled>重新生成</button></div>'),
+      'x.wrap-disabled',
+    )
+    expect(reason).toContain('disabled')
+  })
+
   it('既不是原生控件也不含原生控件不通过', () => {
     const reason = controlProblem(make('<div data-testid="x.div">文字</div>'), 'x.div')
     expect(reason).toContain('既不是原生控件也不含原生控件')
@@ -474,18 +491,33 @@ describe('TC-043 缺行/突变会被判红', () => {
     }
   })
 
-  it('copy 文案改一个字即与快照不等（normalizeText 比对判别力）', () => {
-    const row = ACTIVE.find(
+  it('copy 改一个字经 probeRow 走「文案不符」分支（不依赖本批数据，任意 PARITY_PAGES 都绿）', async () => {
+    const row = ALL.find(
       (r) =>
         r.kind === 'copy' &&
         !Object.prototype.hasOwnProperty.call(EXEMPT_COPY, r.testid) &&
         normalizeText(COPY_SNAPSHOT[r.testid]?.text ?? '').length > 0,
     )
-    expect(row, '本批需至少有一条参与比对且文案非空的 copy 行').toBeDefined()
+    expect(row, '全量清单里需至少有一条参与比对且快照非空的 copy 行').toBeDefined()
     const target = row as Row
-    const original = normalizeText(COPY_SNAPSHOT[target.testid].text)
-    const mutated = `${original.slice(0, -1)}改`
-    expect(normalizeText(mutated)).not.toEqual(original)
+    const expected = COPY_SNAPSHOT[target.testid].text
+    const el = document.createElement('span')
+    el.setAttribute('data-testid', target.testid)
+    el.textContent = expected
+    document.body.appendChild(el)
+    try {
+      const ok = await probeRow(target, 100)
+      expect(ok.ok, `原文案应通过：${ok.reason}`).toBe(true)
+
+      el.textContent = `${expected.slice(0, -1)}改`
+      const bad = await probeRow(target, 100)
+      expect(bad.ok).toBe(false)
+      expect(bad.reason).toContain('文案不符')
+      expect(missingMessage(bad)).toContain(`缺 ${target.testid}`)
+      expect(missingMessage(bad)).toContain(`oldId=${target.oldId}`)
+    } finally {
+      el.remove()
+    }
   })
 })
 
