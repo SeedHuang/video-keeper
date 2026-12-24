@@ -24,3 +24,40 @@ export function checkRecipeText(text: string): RecipeCheck {
 export function canonicalRecipeJson(recipe: Recipe): string {
   return JSON.stringify(recipe)
 }
+
+/** 回显用 YAML（GET /sources/:id 与编辑抽屉），保证能被 `checkRecipeText` 再次校验通过 */
+export function renderRecipeYaml(recipe: Recipe): string {
+  const lines: string[] = []
+  lines.push(`id: ${recipe.id}`)
+  lines.push(`name: ${recipe.name}`)
+  if (recipe.match) lines.push(`match: "${recipe.match}"`)
+  lines.push(`engine: ${recipe.engine}`)
+  lines.push('list:')
+  lines.push(`  url: "${recipe.list.url}"`)
+  lines.push(`  item: "${recipe.list.item}"`)
+  const pagination = recipe.list.pagination
+  if (pagination) {
+    const parts = [`type: "${pagination.type}"`]
+    if (pagination.max !== undefined) parts.push(`max: ${pagination.max}`)
+    if (pagination.endSelector) parts.push(`endSelector: "${pagination.endSelector}"`)
+    if (pagination.cursor) parts.push(`cursor: "${pagination.cursor}"`)
+    lines.push(`  pagination: { ${parts.join(', ')} }`)
+  }
+  lines.push('fields:')
+  for (const [key, field] of Object.entries(recipe.fields)) {
+    const parts = [`from: "${field.from}"`]
+    if (field.selector) parts.push(`selector: "${field.selector}"`)
+    if (field.path) parts.push(`path: "${field.path}"`)
+    if (field.type) parts.push(`type: "${field.type}"`)
+    if (field.attr) parts.push(`attr: "${field.attr}"`)
+    lines.push(`  ${key}: { ${parts.join(', ')} }`)
+  }
+  lines.push('normalize:')
+  lines.push(`  target: "${recipe.normalize.target}"`)
+  if (recipe.normalize.map) {
+    const parts = Object.entries(recipe.normalize.map).map(([k, v]) => `${k}: "${v}"`)
+    lines.push(`  map: { ${parts.join(', ')} }`)
+  }
+  lines.push(`rate: { concurrency: ${recipe.rate.concurrency}, delayMs: ${recipe.rate.delayMs} }`)
+  return `${lines.join('\n')}\n`
+}

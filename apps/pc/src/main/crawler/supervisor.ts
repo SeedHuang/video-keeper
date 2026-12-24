@@ -1,0 +1,201 @@
+import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
+import { join } from 'node:path'
+
+/** 退出三选一（与 `apps/crawler/src/lifecycle.ts` 同义） */
+export type QuitChoice = 'continue' | 'pause' | 'interrupt'
+
+export const MAX_RESTART_ATTEMPTS = 3
+export const SHUTDOWN_TIMEOUT_MS = 5000
+export const HANDSHAKE_TIMEOUT_MS = 10000
+
+export interface Handshake {
+  port: number
+  token: string
+}
+
+export interface SupervisorDeps {
+  dataRoot: string
+  /** sidecar 入口脚本；默认仓库内 `apps/crawler/src/main.ts` */
+  scriptPath?: string
+  execPath?: string
+  env?: Record<string, string>
+  /** 可注入 spawn：测试不真起进程 */
+  spawn?: (cmd: string, args: string[], env: Record<string, string>) => ChildProcess
+  fetchJson?: (
+    url: string,
+    init?: { method?: string; headers?: Record<string, string>; body?: string },
+  ) => Promise<{ status: number; text(): Promise<string> }>
+}
+
+function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (child.exitCode !== null) {
+      resolve(true)
+      return
+    }
+    const timer = setTimeout(() => resolve(false), timeoutMs)
+    timer.unref?.()
+    child.once('exit', () => {
+      clearTimeout(timer)
+      resolve(true)
+    })
+  })
+}
+
+function readHandshake(child: ChildProcess, timeoutMs: number): Promise<Handshake> {
+  return new Promise((resolve, reject) => {
+    let buffer = ''
+    const timer = setTimeout(() => {
+      cleanup()
+      reject(new Error('抓取服务握手超时'))
+    }, timeoutMs)
+    timer.unref?.()
+
+    const cleanup = (): void => {
+      clearTimeout(timer)
+      child.stdout?.off('data', onData)
+      child.off('exit', onExit)
+    }
+    const onExit = (): void => {
+      cleanup()
+      reject(new Error('抓取服务启动即退出'))
+    }
+    const onData = (chunk: Buffer | string): void => {
+      buffer += String(chunk)
+      const lines = buffer.split(/\r?\n/)
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        const text = line.trim()
+        if (!text.startsWith('{')) continue
+        try {
+          const parsed = JSON.parse(text) as { ready?: boolean; port?: number; token?: string }
+          if (parsed.ready && typeof parsed.port === 'number' && typeof parsed.token === 'string') {
+            cleanup()
+            resolve({ port: parsed.port, token: parsed.token })
+            return
+          }
+        } catch {
+          /* 非握手行忽略 */
+        }
+      }
+    }
+    child.stdout?.on('data', onData)
+    child.once('exit', onExit)
+  })
+}
+
+/**
+ * 主进程侧 sidecar 编排：spawn → 读握手行 → 带 token 转发；
+ * 退出三选一 + 崩溃退避（连续 3 次后不再 spawn）。
+ */
+export class CrawlerSupervisor {
+  private readonly deps: SupervisorDeps
+  private handshake: Handshake | null = null
+  private child: ChildProcess | null = null
+  private attempts = 0
+  private stopping = false
+
+  constructor(deps: SupervisorDeps) {
+    this.deps = deps
+  }
+
+  private doSpawn(): ChildProcess {
+    const cmd = this.deps.execPath ?? process.execPath
+    const script = this.deps.scriptPath ?? join(process.cwd(), 'apps', 'crawler', 'src', 'main.ts')
+    const env = {
+      ...(process.env as Record<string, string>),
+      ELECTRON_RUN_AS_NODE: '1',
+      ...(this.deps.env ?? {}),
+    }
+    const args = [script, '--root', this.deps.dataRoot]
+    return this.deps.spawn ? this.deps.spawn(cmd, args, env) : nodeSpawn(cmd, args, { env })
+  }
+
+  private call(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) {
+    if (this.deps.fetchJson) return this.deps.fetchJson(url, init)
+    return fetch(url, init)
+  }
+
+  async start(): Promise<Handshake> {
+    if (this.handshake) return this.handshake
+    if (this.attempts >= MAX_RESTART_ATTEMPTS) {
+      throw new Error(`抓取服务连续崩溃 ${MAX_RESTART_ATTEMPTS} 次，已停止自动重启`)
+    }
+    this.stopping = false
+    const child = this.doSpawn()
+    this.child = child
+    const handshake = await readHandshake(child, HANDSHAKE_TIMEOUT_MS)
+    this.handshake = handshake
+    this.attempts = 0
+
+    child.once('exit', () => {
+      const wasReady = this.handshake !== null
+      this.handshake = null
+      this.child = null
+      if (this.stopping || !wasReady) return
+      this.attempts += 1
+      if (this.attempts < MAX_RESTART_ATTEMPTS) void this.start().catch(() => {})
+    })
+
+    return handshake
+  }
+
+  async request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+    if (!this.handshake) throw new Error('E_SIDECAR_DOWN')
+    const headers: Record<string, string> = { authorization: `Bearer ${this.handshake.token}` }
+    const body = init.body === undefined ? undefined : JSON.stringify(init.body)
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    const res = await this.call(`http://127.0.0.1:${this.handshake.port}${path}`, {
+      method: init.method ?? 'GET',
+      headers,
+      ...(body === undefined ? {} : { body }),
+    })
+    const text = await res.text()
+    if (res.status >= 400) {
+      throw new Error(`sidecar ${path} 返回 ${res.status}：${text}`)
+    }
+    return (text === '' ? ({} as T) : (JSON.parse(text) as T))
+  }
+
+  async counts(): Promise<{ running: number; queued: number }> {
+    const body = await this.request<{ counts?: Record<string, number>; items?: unknown[] }>('/jobs?state=running,queued')
+    const counts = body.counts ?? {}
+    return { running: counts.running ?? 0, queued: counts.queued ?? 0 }
+  }
+
+  async stop(choice: QuitChoice): Promise<void> {
+    this.stopping = true
+    const child = this.child
+    if (!child) {
+      this.handshake = null
+      return
+    }
+    if (choice === 'interrupt') {
+      this.killTree(child)
+      this.handshake = null
+      return
+    }
+    try {
+      await this.request('/jobs/pause-all', { method: 'POST' })
+    } catch {
+      /* 已停机就跳过 */
+    }
+    try {
+      await this.request('/shutdown', { method: 'POST' })
+    } catch {
+      /* 已停机就跳过 */
+    }
+    const exited = await waitForExit(child, SHUTDOWN_TIMEOUT_MS)
+    if (!exited) this.killTree(child)
+    this.handshake = null
+  }
+
+  private killTree(child: ChildProcess): void {
+    if (child.pid === undefined) return
+    if (process.platform === 'win32') {
+      nodeSpawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+      return
+    }
+    child.kill('SIGKILL')
+  }
+}

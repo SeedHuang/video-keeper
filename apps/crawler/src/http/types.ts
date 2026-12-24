@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { FetchLike } from '../engine/runner.ts'
+import type { DraftStore } from '../draft/store.ts'
 
 /** 可注入 logger：默认实现见 `createLogger`；测试注入内存实现以断言「token 不进日志」 */
 export interface SidecarLogger {
@@ -40,3 +42,11 @@ export const errorReply = (status: number, error: string, message: string, reaso
   status,
   body: reason === undefined ? { error, message } : { error, message, reason },
 })
+
+/** 路由层可注入的执行依赖：假 fetch / 假 sleep / 假时钟都从这里进 */
+export interface EngineDeps {
+  fetch: FetchLike
+  sleep: (ms: number) => Promise<void>
+  drafts: DraftStore
+  dryRunTimeoutMs: number
+}

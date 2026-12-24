@@ -1,4 +1,4 @@
-# P5 抓取与字幕 — 实施计划（plan）
+﻿# P5 抓取与字幕 — 实施计划（plan）
 
 > **For agentic workers:** REQUIRED SUB-SKILL：用 `subagent-driven-development`（推荐）或 `executing-plans` 逐 Task 实施；步骤用 `- [ ]` 勾选跟踪。
 > **设计档**：全量｜**N**：3
@@ -96,40 +96,40 @@
 ## Task 5: 配方 CRUD 与版本（两种 409）（B1）
 
 **目的**：新建 `version = 1`、保存 `version + 1`、重复 id 与落后 `baseVersion` 各回一种 409，删除不级联。**文件**：`apps/crawler/src/http/routes/sources.ts`、`apps/crawler/test/sources.test.ts`（建）
-- [ ] `POST /sources` 存规范化 `recipe_json`、回 `{id, version: 1}`；`GET /sources` 项含 `id`/`name`/`engine`/`enabled`/`match`/`version`；重复 id 归一后比，回 `409 E_SOURCE_EXISTS` 且原行不变（S-15、S-16）
-- [ ] `PUT /sources/:id` 先比后写：`baseVersion` 缺失或落后都回 `409 E_SOURCE_STALE`，非数字回 400，成功 `version + 1`（S-17）
-- [ ] `DELETE` 不动 `crawl_job`/`crawl_result` 行数；`PUT` 改 `id` 回 4xx；`enabled=false` 只从 `?enabled=1` 查询消失（S-18）
-- [ ] `sources.test.ts` 断言名 `save bumps version to 2` / `delete keeps results`，两种 409 各一例
+- [x] `POST /sources` 存规范化 `recipe_json`、回 `{id, version: 1}`；`GET /sources` 项含 `id`/`name`/`engine`/`enabled`/`match`/`version`；重复 id 归一后比，回 `409 E_SOURCE_EXISTS` 且原行不变（S-15、S-16）
+- [x] `PUT /sources/:id` 先比后写：`baseVersion` 缺失或落后都回 `409 E_SOURCE_STALE`，非数字回 400，成功 `version + 1`（S-17）
+- [x] `DELETE` 不动 `crawl_job`/`crawl_result` 行数；`PUT` 改 `id` 回 4xx；`enabled=false` 只从 `?enabled=1` 查询消失（S-18）
+- [x] `sources.test.ts` 断言名 `save bumps version to 2` / `delete keeps results`，两种 409 各一例
 
 **验收**：`cd apps\crawler; node --test test/sources.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B1-01 / TC-B1-02 / TC-B1-03 / TC-B1-04；**回滚**：删 `routes/sources.ts` 与挂载行，回「无配方接口」
 ## Task 6: 干跑 + `draftId` 池（B1）
 
 **目的**：干跑六字段、样本 ≤5、不落库，结论 10 分钟内可复用。**文件**：`apps/crawler/src/http/routes/validate.ts`、`src/draft/store.ts`、`src/engine/runner.ts`、`apps/crawler/test/validate.test.ts`（建）
-- [ ] `validate.ts` 回 `{ok, itemCount, samples, selectorErrors, fieldErrors, recipeErrors, draftId}`；抓 8 条时 `itemCount = 8`、`samples.length = 5`，样本只含 `title`/`year`，通过时两个错误数组是 `[]`（S-19）
-- [ ] `draft/store.ts` 只用进程内 `Map<draftId,{sourceId,url,recipeVersion,at}>`，不落 `crawl_meta`；干跑前后三表行数差 0（S-20）
-- [ ] `runner.ts` 支持注入超时（15 秒）；`itemCount = 0` 或选择器全空 → `ok:false` + `selectorErrors`；`engine: browser` → `415 E_UNSUPPORTED` 且不落库（S-21）
-- [ ] `validate.test.ts` 断言名 `validate writes nothing` / `samples <= 5` / `zero items is invalid` / `browser engine unsupported`
+- [x] `validate.ts` 回 `{ok, itemCount, samples, selectorErrors, fieldErrors, recipeErrors, draftId}`；抓 8 条时 `itemCount = 8`、`samples.length = 5`，样本只含 `title`/`year`，通过时两个错误数组是 `[]`（S-19）
+- [x] `draft/store.ts` 只用进程内 `Map<draftId,{sourceId,url,recipeVersion,at}>`，不落 `crawl_meta`；干跑前后三表行数差 0（S-20）
+- [x] `runner.ts` 支持注入超时（15 秒）；`itemCount = 0` 或选择器全空 → `ok:false` + `selectorErrors`；`engine: browser` → `415 E_UNSUPPORTED` 且不落库（S-21）
+- [x] `validate.test.ts` 断言名 `validate writes nothing` / `samples <= 5` / `zero items is invalid` / `browser engine unsupported`
 
 **验收**：`cd apps\crawler; node --test test/validate.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B1-05 / TC-B1-06 / TC-B1-07；**回滚**：删 `/sources/validate` 挂载与 `draft/store.ts`，结论只在内存不残留
 ## Task 7: 任务创建与执行（幂等、快照、检查点、并发 2、连续失败 5）（B1）
 
 **目的**：同 `sourceId + url` 只 1 行、带 `draftId` 才建、断点续跑不重抓、失败不终止任务。**文件**：`apps/crawler/src/http/routes/jobs.ts`、`src/job/{checkpoint,scheduler}.ts`、`apps/crawler/test/{jobs-create,jobs-run}.test.ts`（建）
-- [ ] `POST /jobs` 在 `queued`/`running` 期回同一 `id`、落 `source_version` 快照；缺/过期/错配 `draftId` 一律 `422` 且 `crawl_job` 0 行；入口只收 `http`/`https`，成功后 `subtitle_job` 行数 0（S-22、S-23、S-24、S-25）
-- [ ] `checkpoint.ts` 写 `{nextPage,cursor,processedUrls[]}`，`resume` 从游标续跑，10 页任务总请求恰 10，末页暂停恢复只补末页（S-26）
-- [ ] `scheduler.ts` 全局并发峰值 ≤2、同域同时进行恒 1、相邻间隔 ≥ `delayMs`（注入时钟）；导出 `CONSECUTIVE_FAILURE_LIMIT = 5`，第 5 条转 `paused` 且 `error` 含「连续失败 5 次」，任一条成功清零（S-27、S-28）
-- [ ] 断言名 `idempotent create returns same id` / `draft expired returns 422` / `rejects non-http url` / `recreate after done` / `draft window boundary` / `resume continues from checkpoint` / `pauses after 5 consecutive failures` / `concurrency never exceeds 2` / `single failure does not abort`
+- [x] `POST /jobs` 在 `queued`/`running` 期回同一 `id`、落 `source_version` 快照；缺/过期/错配 `draftId` 一律 `422` 且 `crawl_job` 0 行；入口只收 `http`/`https`，成功后 `subtitle_job` 行数 0（S-22、S-23、S-24、S-25）
+- [x] `checkpoint.ts` 写 `{nextPage,cursor,processedUrls[]}`，`resume` 从游标续跑，10 页任务总请求恰 10，末页暂停恢复只补末页（S-26）
+- [x] `scheduler.ts` 全局并发峰值 ≤2、同域同时进行恒 1、相邻间隔 ≥ `delayMs`（注入时钟）；导出 `CONSECUTIVE_FAILURE_LIMIT = 5`，第 5 条转 `paused` 且 `error` 含「连续失败 5 次」，任一条成功清零（S-27、S-28）
+- [x] 断言名 `idempotent create returns same id` / `draft expired returns 422` / `rejects non-http url` / `recreate after done` / `draft window boundary` / `resume continues from checkpoint` / `pauses after 5 consecutive failures` / `concurrency never exceeds 2` / `single failure does not abort`
 
 **验收**：`cd apps\crawler; node --test test/jobs-create.test.ts; $LASTEXITCODE` → `0`；`node --test test/jobs-run.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B1-08 / TC-B1-09 / TC-B1-10 / TC-B1-11 / TC-B1-12 / TC-B1-13 / TC-B1-14 / TC-B1-15；**回滚**：停 supervisor，`running` 由下次启动转 `interrupted`，任务表保留
 ## Task 8: 控制动作 + `decideOnQuit` + supervisor 退出三选一（B1）
 
 **目的**：四个控制动作状态正确、`cancel` 保留结果、退出三选一各写各的状态、崩溃退避 3 次。**文件**：`apps/crawler/src/job/state.ts`、`src/http/routes/jobs.ts`（改）、`apps/pc/src/main/crawler/supervisor.ts`（建）、`apps/crawler/test/jobs-control.test.ts`（建）
-- [ ] `state.ts`：`pause→paused`、`resume→running`、`cancel→canceled`、`retry` 只接受 `failed`/`interrupted`（对 `done` 回 4xx）；`cancel` 前后 `crawl_result` 行数不变（S-29）
-- [ ] `pause-all` 后 `running = 0` 且 `queued` 一并暂停；`decideOnQuit` 纯函数，`pause` 落 `paused`、`interrupt` 落 `interrupted`（S-31）
-- [ ] `supervisor.ts` 用可注入 `spawn`、读握手行拿 `{port, token}`、`request()` 拼 `Authorization`、未启动抛 `E_SIDECAR_DOWN`；`stop(choice)` 走 pause-all + `/shutdown`，超时 `taskkill /T /F`；到 3 次不再 spawn（R-36）
-- [ ] `jobs-control.test.ts` 断言名 `cancel keeps results` / `pause all leaves zero running` / `pause-and-exit writes paused` / `no fake done`
+- [x] `state.ts`：`pause→paused`、`resume→running`、`cancel→canceled`、`retry` 只接受 `failed`/`interrupted`（对 `done` 回 4xx）；`cancel` 前后 `crawl_result` 行数不变（S-29）
+- [x] `pause-all` 后 `running = 0` 且 `queued` 一并暂停；`decideOnQuit` 纯函数，`pause` 落 `paused`、`interrupt` 落 `interrupted`（S-31）
+- [x] `supervisor.ts` 用可注入 `spawn`、读握手行拿 `{port, token}`、`request()` 拼 `Authorization`、未启动抛 `E_SIDECAR_DOWN`；`stop(choice)` 走 pause-all + `/shutdown`，超时 `taskkill /T /F`；到 3 次不再 spawn（R-36）
+- [x] `jobs-control.test.ts` 断言名 `cancel keeps results` / `pause all leaves zero running` / `pause-and-exit writes paused` / `no fake done`
 
 **验收**：`cd apps\crawler; node --test test/jobs-control.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B1-16 / TC-B1-17 / TC-B1-18；**回滚**：supervisor 不接线，控制接口单独下线
@@ -269,10 +269,10 @@
 | B0 | Task 2 sidecar 骨架 | 已完成 | `cd apps\crawler; node --test test/sidecar.test.ts; $LASTEXITCODE` |
 | B0 | Task 3 配方两层校验 | 已完成 | `cd apps\crawler; node --test test/recipe.test.ts; $LASTEXITCODE` |
 | B0 | Task 4 协议包 8 码 | 已完成 | `cd packages\protocol; node --test test/errors.test.ts; $LASTEXITCODE` |
-| B1 | Task 5 配方 CRUD | 待做 | `cd apps\crawler; node --test test/sources.test.ts; $LASTEXITCODE` |
-| B1 | Task 6 干跑 + `draftId` | 待做 | `cd apps\crawler; node --test test/validate.test.ts; $LASTEXITCODE` |
-| B1 | Task 7 任务创建与执行 | 待做 | `cd apps\crawler; node --test test/jobs-create.test.ts; $LASTEXITCODE`；`node --test test/jobs-run.test.ts; $LASTEXITCODE` |
-| B1 | Task 8 控制 + supervisor | 待做 | `cd apps\crawler; node --test test/jobs-control.test.ts; $LASTEXITCODE` |
+| B1 | Task 5 配方 CRUD | 已完成 | `cd apps\crawler; node --test test/sources.test.ts; $LASTEXITCODE` |
+| B1 | Task 6 干跑 + `draftId` | 已完成 | `cd apps\crawler; node --test test/validate.test.ts; $LASTEXITCODE` |
+| B1 | Task 7 任务创建与执行 | 已完成 | `cd apps\crawler; node --test test/jobs-create.test.ts; $LASTEXITCODE`；`node --test test/jobs-run.test.ts; $LASTEXITCODE` |
+| B1 | Task 8 控制 + supervisor | 已完成 | `cd apps\crawler; node --test test/jobs-control.test.ts; $LASTEXITCODE` |
 | B2 | Task 9 匹配与置信度 | 待做 | `cd apps\crawler; node --test test/match.test.ts; $LASTEXITCODE` |
 | B2 | Task 10 待确认 / 批量确认 | 待做 | `cd apps\crawler; node --test test/confirm.test.ts; $LASTEXITCODE` |
 | B2 | Task 11 合并进 `ipinfo` | 待做 | `cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` |

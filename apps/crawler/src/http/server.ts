@@ -4,8 +4,13 @@ import type { DatabaseSync } from 'node:sqlite'
 import { createLogger, createToken, isAuthorized } from './auth.ts'
 import { healthRoute } from './routes/health.ts'
 import { shutdownRoute } from './routes/shutdown.ts'
-import type { Ctx, HttpReply, Route, SidecarLogger } from './types.ts'
+import { jobRoutes } from './routes/jobs.ts'
+import { sourceRoutes } from './routes/sources.ts'
+import { validateRoute } from './routes/validate.ts'
+import type { Ctx, EngineDeps, HttpReply, Route, SidecarLogger } from './types.ts'
 import { SHUTDOWN_TIMEOUT_MS } from '../lifecycle.ts'
+import { DraftStore } from '../draft/store.ts'
+import { DRY_RUN_TIMEOUT_MS, type FetchLike } from '../engine/runner.ts'
 
 export const SIDECAR_VERSION = '0.0.0'
 export const SIDECAR_HOST = '127.0.0.1'
@@ -20,6 +25,10 @@ export interface SidecarOptions {
   shutdownTimeoutMs?: number
   onShutdown?: (info: { elapsedMs: number; timedOut: boolean }) => void
   routes?: Route[]
+  /** 以下四项都可注入：测试不真出网、不真等延迟 */
+  fetch?: FetchLike
+  sleep?: (ms: number) => Promise<void>
+  dryRunTimeoutMs?: number
 }
 
 export interface Sidecar {
@@ -70,6 +79,11 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(text)
 }
 
+const defaultFetch: FetchLike = async (url) => {
+  const res = await fetch(url)
+  return { status: res.status, text: () => res.text() }
+}
+
 /** 起一个只绑 loopback 的 sidecar；端口由系统分配（`port: 0`） */
 export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
   const token = opts.token ?? createToken()
@@ -77,6 +91,13 @@ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
   const startedAt = now()
   const logger = opts.logger ?? createLogger()
   const shutdownTimeoutMs = opts.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS
+
+  const engine: EngineDeps = {
+    fetch: opts.fetch ?? defaultFetch,
+    sleep: opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+    drafts: new DraftStore(now),
+    dryRunTimeoutMs: opts.dryRunTimeoutMs ?? DRY_RUN_TIMEOUT_MS,
+  }
 
   let closing: Promise<{ elapsedMs: number }> | null = null
   let signalClosed: (info: { elapsedMs: number }) => void = () => {}
@@ -115,7 +136,14 @@ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
     return closing
   }
 
-  const routes: Route[] = [...(opts.routes ?? []), healthRoute(opts.version ?? SIDECAR_VERSION), shutdownRoute(() => void stop())]
+  const routes: Route[] = [
+    ...(opts.routes ?? []),
+    ...sourceRoutes(),
+    validateRoute(engine),
+    ...jobRoutes(engine),
+    healthRoute(opts.version ?? SIDECAR_VERSION),
+    shutdownRoute(() => void stop()),
+  ]
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET'
