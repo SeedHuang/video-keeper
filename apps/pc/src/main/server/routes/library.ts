@@ -5,7 +5,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Clock } from '../../clock.ts'
 import { ConfigError, type ConfigService } from '../../config/settings.ts'
 import { bindAll } from '../../library/bind.ts'
-import { getIpDetail, getStats, listFiles, type LibraryQueryInput } from '../../library/query.ts'
+import { addCredit, getIpCredits, getPersonDetail, listPeople, removeCredit } from '../../library/people.ts'
+import { getIpDetail, getStats, listFiles, listIps, type LibraryQueryInput } from '../../library/query.ts'
 import { buildShards } from '../../library/shards.ts'
 import { deleteFiles, getStorageSummary, removeFromIndex } from '../../library/storage.ts'
 import { resolveFfmpeg } from '../../media/ffprobe.ts'
@@ -79,13 +80,97 @@ export function registerLibrary(app: FastifyInstance, deps: LibraryDeps) {
     return listFiles(data, input)
   })
 
+  app.get('/api/library/ips', async (req, reply) => {
+    if (!needAuth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const q = (req.query ?? {}) as Record<string, string | undefined>
+    // chip 是文件类型：视频 → 电影 / 剧集，音频 → 音乐，字幕与歌词不产出作品
+    const kinds =
+      q.kind === 'video'
+        ? ['movie', 'episode']
+        : q.kind === 'audio'
+          ? ['music']
+          : q.kind && q.kind !== 'all'
+            ? []
+            : null
+    return listIps(data, {
+      keyword: q.keyword,
+      kinds,
+      page: q.page ? Number(q.page) : 1,
+      pageSize: q.pageSize ? Number(q.pageSize) : 100,
+    })
+  })
+
   app.get('/api/library/ip/:id', async (req, reply) => {
     if (!needAuth(req)) {
       reply.code(401)
       return UNAUTHORIZED
     }
     const { id } = req.params as { id: string }
-    return getIpDetail(data, id)
+    // 作品详情带人物关系：抽屉里能直接看到这部作品的演员 / 导演 / 角色
+    return { ...getIpDetail(data, id), credits: getIpCredits(data, id) }
+  })
+
+  app.get('/api/library/people', async (req, reply) => {
+    if (!needAuth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const q = (req.query ?? {}) as Record<string, string | undefined>
+    return listPeople(data, {
+      role: q.role,
+      keyword: q.keyword,
+      page: q.page ? Number(q.page) : 1,
+      pageSize: q.pageSize ? Number(q.pageSize) : 100,
+    })
+  })
+
+  app.get('/api/library/people/:id', async (req, reply) => {
+    if (!needAuth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const { id } = req.params as { id: string }
+    return getPersonDetail(data, id)
+  })
+
+  app.post('/api/library/credits', async (req, reply) => {
+    if (!needAuth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const body = (req.body ?? {}) as { ipId?: string; name?: string; role?: string; isCharacter?: boolean }
+    const result = addCredit(
+      data,
+      {
+        ipId: body.ipId ?? '',
+        name: body.name ?? '',
+        role: body.role ?? '',
+        isCharacter: body.isCharacter,
+      },
+      clock.now(),
+    )
+    if (!result.ok) {
+      reply.code(result.code === 'E_IP_NOT_FOUND' ? 404 : 400)
+      return { error: result.code }
+    }
+    return result
+  })
+
+  app.delete('/api/library/credits', async (req, reply) => {
+    if (!needAuth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const q = (req.query ?? {}) as Record<string, string | undefined>
+    const removed = removeCredit(data, q.ipId ?? '', q.personId ?? '', q.role ?? '')
+    if (!removed) {
+      reply.code(404)
+      return { error: 'E_CREDIT_NOT_FOUND' }
+    }
+    return { ok: true }
   })
 
   app.get('/api/library/thumb', async (req, reply) => {

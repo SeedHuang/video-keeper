@@ -11,6 +11,8 @@
       .col-main { flex: 1; min-width: 0; }
       .col-rail { width: 370px; flex: 0 0 370px; display: flex; flex-direction: column; gap: 12px; }
       .card-body .line { justify-content: space-between; }
+      .stat[data-goto] { cursor: pointer; }
+      .stat[data-goto]:hover { border-color: var(--line-cyan); }
       @media (max-width: 1100px) {
         .grid { flex-direction: column; }
         .col-rail { width: 100%; flex: 1 1 auto; }
@@ -57,9 +59,9 @@
 
           <div class="scroll" id="content">
             <div class="stats" id="cards" hidden>
-              <div class="stat cyan"><div class="label">作品</div><div class="value" id="stat-ip">0</div><div class="hint">按作品归并的物料组</div></div>
-              <div class="stat"><div class="label">文件</div><div class="value" id="stat-file">0</div><div class="hint">视频 / 音频 / 字幕 / 歌词</div></div>
-              <div class="stat"><div class="label">已用</div><div class="value" id="stat-used">0 B</div><div class="hint" id="stat-used-hint">磁盘占用</div></div>
+              <div class="stat cyan" data-goto="../library/index.html?view=byIp"><div class="label">作品</div><div class="value" id="stat-ip">0</div><div class="hint">按作品归并的物料组</div></div>
+              <div class="stat" data-goto="../library/index.html?view=byFile"><div class="label">文件</div><div class="value" id="stat-file">0</div><div class="hint">视频 / 音频 / 字幕 / 歌词</div></div>
+              <div class="stat" data-goto="../library/index.html"><div class="label">已用</div><div class="value" id="stat-used">0 B</div><div class="hint" id="stat-used-hint">磁盘占用</div></div>
               <div class="stat yellow"><div class="label">待确认</div><div class="value" id="stat-pending">0</div><div class="hint">抓取结果待确认</div></div>
             </div>
 

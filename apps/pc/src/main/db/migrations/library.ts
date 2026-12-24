@@ -41,13 +41,34 @@ CREATE TABLE IF NOT EXISTS library_meta (key TEXT PRIMARY KEY, value TEXT NOT NU
 INSERT OR IGNORE INTO library_meta (key, value) VALUES ('schemaVersion', '1');
 `
 
+/** 人物维度：演员 / 导演 / 角色 / 作者 / 歌手（声优）都挂在这两张表上 */
+const SCHEMA_LIBRARY_V3 = `
+CREATE TABLE IF NOT EXISTS library_person (
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  is_character INTEGER NOT NULL DEFAULT 0,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lperson_name ON library_person(name);
+
+CREATE TABLE IF NOT EXISTS library_credit (
+  ip_id     TEXT NOT NULL,
+  person_id TEXT NOT NULL,
+  role      TEXT NOT NULL,
+  ord       INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ip_id, person_id, role)
+);
+CREATE INDEX IF NOT EXISTS idx_lcredit_person ON library_credit(person_id, role);
+`
+
 export const LIBRARY_CHAIN: MigrationChain = {
-  target: 2,
+  target: 3,
   steps: {
     1: SCHEMA_LIBRARY_V1,
     2: `
 ALTER TABLE library_file ADD COLUMN probe_error TEXT;
 ALTER TABLE library_file ADD COLUMN lang TEXT;
 `,
+    3: SCHEMA_LIBRARY_V3,
   },
 }

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ensureDatabases } from '../src/main/db/migrate.ts'
 import { BASE_META } from '../src/main/db/migrations/base.ts'
+import { CHAINS } from '../src/main/db/migrations/index.ts'
 
 const tables = (db: DatabaseSync) =>
   (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name)
@@ -68,7 +69,7 @@ test('TC-B0-03 迁移幂等、四库版本各自递进、迁移前备份只留 3
   ensureDatabases(root)
   ensureDatabases(root)
 
-  const want: Record<string, number> = { 'user.db': 2, 'library.db': 2, 'sync.db': 2, 'crawler.db': 2 }
+  const want = Object.fromEntries(Object.entries(CHAINS).map(([file, chain]) => [file, chain.target]))
   for (const [file, v] of Object.entries(want)) {
     const db = new DatabaseSync(join(root, file))
     assert.equal(version(db), v, `${file} 版本应为 ${v}`)

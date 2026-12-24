@@ -1,4 +1,4 @@
-import { api, el, escapeHtml, fmtBytes } from '../../ui/ui.js'
+import { api, el, escapeHtml, fmtBytes, promptDialog } from '../../ui/ui.js'
 
 function setText(id, text) {
   const node = el(id)
@@ -75,6 +75,12 @@ el('refresh').addEventListener('click', () => void load())
 el('add-file').addEventListener('click', () => {
   location.href = '../library/index.html'
 })
+// 统计卡即入口：作品 → 资源页按作品，文件 → 按文件（ui/pc/pages/overview/index.md 三、统计卡）
+for (const card of document.querySelectorAll('.stat[data-goto]')) {
+  card.addEventListener('click', () => {
+    location.href = card.dataset.goto
+  })
+}
 el('quick-add').addEventListener('click', () => {
   location.href = '../library/index.html'
 })
@@ -85,11 +91,19 @@ el('quick-open').addEventListener('click', async () => {
   if (window.keeper?.shell?.openPath) await window.keeper.shell.openPath(root)
 })
 el('pick-dir').addEventListener('click', async () => {
-  const path = prompt('资源目录的绝对路径')
-  if (!path) return
+  // 优先系统目录选择器；没有 preload 时才退回页内输入框，不用原生 prompt
+  const picked = window.keeper?.file?.pickFolder
+    ? await window.keeper.file.pickFolder()
+    : await promptDialog({
+        title: '选择资源目录',
+        message: '输入资源目录的绝对路径',
+        placeholder: 'D:\\Media',
+        okText: '确定',
+      })
+  if (typeof picked !== 'string' || picked === '') return
   const res = await api('/api/config/resource-root', {
     method: 'POST',
-    body: JSON.stringify({ path }),
+    body: JSON.stringify({ path: picked }),
   })
   const body = await res.json()
   if (!res.ok) {

@@ -1263,6 +1263,7 @@ tbody tr.sel {
   color: var(--text-2);
   line-height: 1.7;
   margin: 0;
+  white-space: pre-line;
 }
 
 .dialog p b {

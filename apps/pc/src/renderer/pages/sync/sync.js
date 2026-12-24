@@ -1,4 +1,4 @@
-import { api, el, escapeHtml, fmtBytes, setNotice } from '../../ui/ui.js'
+import { api, confirmDialog, el, escapeHtml, fmtBytes, setNotice } from '../../ui/ui.js'
 
 async function loadRejected() {
   const body = (await api('/sync/rejected').then((res) => res.json())) ?? { items: [] }
@@ -15,7 +15,13 @@ async function loadRejected() {
     btn.className = 'btn sm danger'
     btn.textContent = '解除'
     btn.addEventListener('click', async () => {
-      if (!confirm(`解除后，手机可以重新上传这个文件。\n确定解除 ${row.path}？`)) return
+      const ok = await confirmDialog({
+        title: '解除拒收',
+        message: `解除后，手机可以重新上传这个文件。\n确定解除 ${row.path}？`,
+        okText: '解除',
+        danger: true,
+      })
+      if (!ok) return
       await api(`/sync/rejected?path=${encodeURIComponent(row.path)}`, { method: 'DELETE' })
       await loadRejected()
     })

@@ -130,3 +130,106 @@ test('TC-B3-15 资源目录内列表：不把 ipinfo 当成素材', async () => 
     db.close()
   }
 })
+
+test('TC-B3-16 资源页按作品：作品为主体，0 物料的孤立作品也列出', async () => {
+  const { server, db, libraryDb, base, token } = await setup(true)
+  try {
+    const lib = libraryDb as DatabaseSync
+    lib
+      .prepare(
+        "INSERT INTO library_ip (id, kind, content_type, title, year, shard, updated_at) VALUES ('ip_empty','movie',NULL,'空作品',NULL,'',1)",
+      )
+      .run()
+
+    const list = (await (
+      await fetch(`${base}/api/library/ips?pageSize=200`, { headers: { 'x-keeper-token': token } })
+    ).json()) as {
+      total: number
+      items: { id: string; title: string; material_count: number; size_bytes: number }[]
+    }
+    assert.equal(list.total, 3, '作品列表以 library_ip 为准：2 个有物料 + 1 个孤立')
+    const empty = list.items.find((row) => row.id === 'ip_empty')
+    assert.ok(empty !== undefined, '孤立作品也要出现在列表里')
+    assert.equal(empty.material_count, 0)
+    assert.equal(empty.size_bytes, 0)
+
+    const withMaterials = list.items.filter((row) => row.material_count > 0)
+    assert.equal(withMaterials.length, 2)
+    assert.ok(withMaterials.every((row) => row.size_bytes > 0), '物料数与占用由绑定与文件算出')
+
+    const filtered = (await (
+      await fetch(`${base}/api/library/ips?kind=subtitle`, { headers: { 'x-keeper-token': token } })
+    ).json()) as { total: number }
+    assert.equal(filtered.total, 0, '字幕 chip 不产出作品')
+  } finally {
+    await server.close()
+    db.close()
+  }
+})
+
+test('TC-B3-17 人物维度接口：写入 / 按身份查 / 作品详情带人物 / 移除', async () => {
+  const { server, db, base, token } = await setup(true)
+  const auth = { 'x-keeper-token': token }
+  try {
+    const ips = (await (await fetch(`${base}/api/library/ips`, { headers: auth })).json()) as {
+      items: { id: string }[]
+    }
+    const ipId = ips.items[0].id
+
+    const saved = await fetch(`${base}/api/library/credits`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ ipId, name: '张三', role: 'actor' }),
+    })
+    assert.equal(saved.status, 200)
+    const savedBody = (await saved.json()) as { ok: boolean; personId: string }
+    assert.equal(savedBody.ok, true)
+
+    const invalid = await fetch(`${base}/api/library/credits`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ ipId, name: '某人', role: 'alien' }),
+    })
+    assert.equal(invalid.status, 400, '未知身份被拒')
+
+    const missingIp = await fetch(`${base}/api/library/credits`, {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ ipId: 'ip-nope', name: '某人', role: 'actor' }),
+    })
+    assert.equal(missingIp.status, 404, '作品不存在时 404')
+
+    const people = (await (
+      await fetch(`${base}/api/library/people?role=actor`, { headers: auth })
+    ).json()) as { total: number; items: { id: string; name: string; work_count: number }[]; roleCounts: Record<string, number> }
+    assert.equal(people.total, 1)
+    assert.equal(people.items[0].name, '张三')
+    assert.equal(people.items[0].work_count, 1)
+    assert.equal(people.roleCounts.actor, 1)
+
+    const person = (await (
+      await fetch(`${base}/api/library/people/${people.items[0].id}`, { headers: auth })
+    ).json()) as { person: { name: string } | null; works: { id: string }[] }
+    assert.equal(person.person?.name, '张三')
+    assert.equal(person.works[0].id, ipId)
+
+    const ipDetail = (await (
+      await fetch(`${base}/api/library/ip/${ipId}`, { headers: auth })
+    ).json()) as { credits: { name: string; role: string }[] }
+    assert.equal(ipDetail.credits.length, 1)
+    assert.equal(ipDetail.credits[0].role, 'actor')
+
+    const removed = await fetch(
+      `${base}/api/library/credits?ipId=${ipId}&personId=${savedBody.personId}&role=actor`,
+      { method: 'DELETE', headers: auth },
+    )
+    assert.equal(removed.status, 200)
+    const after = (await (await fetch(`${base}/api/library/people`, { headers: auth })).json()) as {
+      total: number
+    }
+    assert.equal(after.total, 0, '移除后不再出现在人物列表')
+  } finally {
+    await server.close()
+    db.close()
+  }
+})

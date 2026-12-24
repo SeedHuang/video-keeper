@@ -59,7 +59,7 @@
               <input type="search" id="search" placeholder="搜作品名或文件名" />
               <span class="kbd">Ctrl+F</span>
             </label>
-            <div class="chips">
+            <div class="chips" id="kind-chips">
               <button class="chip active" data-kind="all" id="chip-all">全部 <b>0</b></button>
               <button class="chip" data-kind="video">视频 <b>0</b></button>
               <button class="chip" data-kind="audio">音频 <b>0</b></button>
@@ -68,7 +68,20 @@
             </div>
             <div class="seg">
               <button class="chip active" data-view="byIp" id="view-byip">按作品</button>
+              <button class="chip" data-view="byPerson" id="view-byperson">按人物</button>
               <button class="chip" data-view="byFile" id="view-byfile">按文件</button>
+            </div>
+          </div>
+
+          <div class="toolbar" id="role-bar" hidden>
+            <span class="meta">身份</span>
+            <div class="chips" id="role-chips">
+              <button class="chip active" data-role="all">全部 <b>0</b></button>
+              <button class="chip" data-role="actor">演员 <b>0</b></button>
+              <button class="chip" data-role="director">导演 <b>0</b></button>
+              <button class="chip" data-role="character">角色 <b>0</b></button>
+              <button class="chip" data-role="author">作者 <b>0</b></button>
+              <button class="chip" data-role="voicer">歌手 <b>0</b></button>
             </div>
           </div>
 
@@ -99,10 +112,23 @@
             </div>
             <div class="drawer-body">
               <div class="dsec">
-                <h4>文件信息</h4>
+                <h4>信息</h4>
                 <p class="meta" id="drawer-meta"></p>
               </div>
-              <div class="dsec">
+              <div class="dsec" id="sec-credits">
+                <h4>人物</h4>
+                <div id="drawer-credits"></div>
+                <button class="btn sm ghost" id="add-credit" hidden>添加人物</button>
+              </div>
+              <div class="dsec" id="sec-materials">
+                <h4>物料</h4>
+                <div id="drawer-materials"></div>
+              </div>
+              <div class="dsec" id="sec-works">
+                <h4>作品</h4>
+                <div id="drawer-works"></div>
+              </div>
+              <div class="dsec" id="sec-actions">
                 <h4>操作</h4>
                 <div class="chips">
                   <button class="btn sm" id="drawer-open">打开所在目录</button>
@@ -113,6 +139,33 @@
               </div>
             </div>
           </aside>
+
+          <div class="modal" id="credit-modal">
+            <div class="dialog">
+              <h3>添加人物</h3>
+              <div class="field">
+                <label for="credit-role">身份</label>
+                <div class="inp">
+                  <select id="credit-role">
+                    <option value="actor">演员</option>
+                    <option value="director">导演</option>
+                    <option value="character">角色</option>
+                    <option value="author">作者</option>
+                    <option value="voicer">歌手</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="credit-name">姓名</label>
+                <div class="inp"><input id="credit-name" placeholder="演员 / 导演 / 角色名" autocomplete="off" /></div>
+              </div>
+              <p class="error" id="credit-error"></p>
+              <div class="btns">
+                <button class="btn primary" id="credit-save">保存</button>
+                <button class="btn ghost" id="credit-cancel">取消</button>
+              </div>
+            </div>
+          </div>
         </main>
       </div>
     </div>

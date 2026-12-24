@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ensureDatabases } from '../src/main/db/migrate.ts'
+import { LIBRARY_CHAIN } from '../src/main/db/migrations/library.ts'
 
 const OLD_LIBRARY_V1 = `
 CREATE TABLE IF NOT EXISTS library_file (
@@ -33,7 +34,7 @@ test('TC-B3-18 老库版本号已到 2 但缺 lang / probe_error 时启动补齐
     assert.ok(columns.includes('lang'), '补齐 lang 列')
     assert.ok(columns.includes('probe_error'), '补齐 probe_error 列')
     const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-    assert.equal(version, 2, '版本号保持 2，不因补列跳版本')
+    assert.equal(version, LIBRARY_CHAIN.target, '版本号升到当前迁移目标，补列本身不额外跳版本')
   } finally {
     db.close()
   }

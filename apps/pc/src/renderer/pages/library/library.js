@@ -1,16 +1,30 @@
-import { api, debounce, el, escapeHtml, fmtBytes, setNotice } from '../../ui/ui.js'
+import { alertDialog, api, confirmDialog, debounce, el, escapeHtml, fmtBytes, setNotice } from '../../ui/ui.js'
 
 const KIND_LABEL = { all: '全部', video: '视频', audio: '音频', subtitle: '字幕', lyric: '歌词' }
+const IP_KIND_LABEL = { movie: '电影', episode: '剧集', music: '音乐' }
+const ROLE_LABEL = { actor: '演员', director: '导演', character: '角色', author: '作者', voicer: '歌手' }
+
+const VIEWS = ['byIp', 'byPerson', 'byFile']
+
+function initialView() {
+  const view = new URLSearchParams(location.search).get('view')
+  return VIEWS.includes(view ?? '') ? view : 'byIp'
+}
 
 const state = {
   keyword: '',
   kind: 'all',
-  view: 'byIp',
+  role: 'all',
+  view: initialView(),
   page: 1,
   root: null,
   rootLost: false,
   rows: [],
+  ips: [],
+  people: [],
   selected: new Map(),
+  drawerIp: null,
+  drawerIpId: null,
 }
 
 function setSelectionBar() {
@@ -30,21 +44,227 @@ function clearSelection() {
   setSelectionBar()
 }
 
+function applyViewChrome() {
+  el('kind-chips').hidden = state.view === 'byPerson'
+  el('role-bar').hidden = state.view !== 'byPerson'
+}
+
 function renderHead() {
   if (state.view === 'byIp') {
     el('thead').innerHTML =
-      '<tr><th style="width:28px"></th><th>作品名</th><th>类型</th><th class="num">物料数</th><th class="num">时长</th><th class="num">大小</th><th>更新时间</th><th>状态</th></tr>'
+      '<tr><th style="width:28px"></th><th>作品名</th><th>类型</th><th class="num">物料数</th><th class="num">时长</th><th class="num">大小</th><th>更新时间</th><th>操作</th></tr>'
+  } else if (state.view === 'byPerson') {
+    el('thead').innerHTML =
+      '<tr><th>人物</th><th>身份</th><th class="num">作品数</th><th>更新时间</th><th>操作</th></tr>'
   } else {
     el('thead').innerHTML =
       '<tr><th style="width:28px"></th><th>文件名</th><th>类型</th><th>语言</th><th class="num">大小</th><th>状态</th><th>角色</th></tr>'
   }
 }
 
-function statusBadge(row) {
-  if (row.state === 'orphan') return '<span class="badge yellow">孤立</span>'
-  if (row.state === 'missing') return '<span class="badge red">缺失</span>'
-  if (row.state === 'rejected') return '<span class="badge">重复</span>'
-  return ''
+function setEmpty() {
+  const empty = el('empty')
+  const count = state.view === 'byIp' ? state.ips.length : state.view === 'byPerson' ? state.people.length : state.rows.length
+  empty.hidden = count > 0
+  if (count > 0) {
+    empty.textContent = ''
+    return
+  }
+  if (state.rootLost) {
+    empty.textContent = '资源目录丢失或没有权限，请重新选择目录'
+    return
+  }
+  if (state.keyword || (state.view !== 'byPerson' && state.kind !== 'all') || (state.view === 'byPerson' && state.role !== 'all')) {
+    empty.textContent = state.view === 'byPerson' ? '没有符合条件的人物' : state.view === 'byIp' ? '没有符合条件的作品' : '没有符合条件的文件'
+    return
+  }
+  empty.textContent =
+    state.view === 'byPerson'
+      ? '还没有人物：在作品详情里补上演员 / 导演 / 角色后，这里就能按人查看'
+      : state.view === 'byIp'
+        ? '还没有作品：添加文件后会按名称自动归并'
+        : '还没有内容，拖文件进来或点「添加文件」'
+}
+
+/** 按作品视图：一行一个作品，0 物料的作品也列出来（概要里的作品数就是这些行） */
+function renderIps() {
+  const tbody = el('tbody')
+  tbody.innerHTML = ''
+  for (const row of state.ips) {
+    const tr = document.createElement('tr')
+    const cb = document.createElement('input')
+    cb.type = 'checkbox'
+    cb.className = 'check'
+    const tdCb = document.createElement('td')
+    tdCb.append(cb)
+    cb.addEventListener('click', (e) => e.stopPropagation())
+    cb.addEventListener('change', () => {
+      if (cb.checked) state.selected.set(row.id, row)
+      else state.selected.delete(row.id)
+      tr.classList.toggle('sel', cb.checked)
+      setSelectionBar()
+    })
+    tr.append(tdCb)
+    tr.insertAdjacentHTML(
+      'beforeend',
+      `<td><div class="name">${escapeHtml(row.title)}${row.year ? `<span class="year">${row.year}</span>` : ''}</div><div class="meta">${escapeHtml(row.id)}</div></td><td><span class="badge cyan">${IP_KIND_LABEL[row.kind] ?? escapeHtml(row.kind)}</span></td><td class="num">${row.material_count}</td><td class="num">—</td><td class="num">${fmtBytes(row.size_bytes)}</td><td>${new Date(row.updated_at).toLocaleString()}</td><td><button class="btn sm ghost" data-open-ip="${escapeHtml(row.id)}">查看</button></td>`,
+    )
+    tr.addEventListener('dblclick', () => void openIpDrawer(row))
+    tr.addEventListener('click', (event) => {
+      const target = event.target
+      if (target instanceof HTMLElement && target.dataset.openIp) void openIpDrawer(row)
+    })
+    tbody.append(tr)
+  }
+  setEmpty()
+}
+
+function rolesText(roles) {
+  return String(roles ?? '')
+    .split(',')
+    .filter((role) => role !== '')
+    .map((role) => ROLE_LABEL[role] ?? role)
+    .join(' / ')
+}
+
+function rolesBadges(roles) {
+  return String(roles ?? '')
+    .split(',')
+    .filter((role) => role !== '')
+    .map((role) => `<span class="badge">${ROLE_LABEL[role] ?? escapeHtml(role)}</span>`)
+    .join('')
+}
+
+/** 按人物视图：一行一个人，作品数由人物关系算出 */
+function renderPeople() {
+  const tbody = el('tbody')
+  tbody.innerHTML = ''
+  for (const row of state.people) {
+    const tr = document.createElement('tr')
+    tr.insertAdjacentHTML(
+      'beforeend',
+      `<td><div class="name">${escapeHtml(row.name)}</div></td><td>${rolesBadges(row.roles)}</td><td class="num">${row.work_count}</td><td>${new Date(row.updated_at).toLocaleString()}</td><td><button class="btn sm ghost" data-open-person="${escapeHtml(row.id)}">查看</button></td>`,
+    )
+    tr.addEventListener('dblclick', () => void openPersonDrawer(row))
+    tr.addEventListener('click', (event) => {
+      const target = event.target
+      if (target instanceof HTMLElement && target.dataset.openPerson) void openPersonDrawer(row)
+    })
+    tbody.append(tr)
+  }
+  setEmpty()
+}
+
+function renderChipCounts(counts) {
+  for (const chip of document.querySelectorAll('.chip[data-kind]')) {
+    const kind = chip.dataset.kind
+    const n = kind === 'all' ? (counts.all ?? 0) : (counts[kind] ?? 0)
+    chip.innerHTML = `${KIND_LABEL[kind] ?? kind} <b>${n}</b>`
+    chip.classList.toggle('active', kind === state.kind)
+  }
+}
+
+function renderRoleCounts(counts) {
+  for (const chip of document.querySelectorAll('.chip[data-role]')) {
+    const role = chip.dataset.role
+    const n = role === 'all' ? (counts.all ?? 0) : (counts[role] ?? 0)
+    chip.innerHTML = `${role === 'all' ? '全部' : ROLE_LABEL[role] ?? role} <b>${n}</b>`
+    chip.classList.toggle('active', role === state.role)
+  }
+}
+
+function showDrawerSections({ credits = false, materials = false, works = false, actions = true }) {
+  el('sec-credits').hidden = !credits
+  el('sec-materials').hidden = !materials
+  el('sec-works').hidden = !works
+  el('sec-actions').hidden = !actions
+}
+
+function openDrawer(row) {
+  const drawer = el('drawer')
+  drawer.classList.add('on')
+  drawer.dataset.path = row.path
+  state.drawerIp = null
+  state.drawerIpId = null
+  showDrawerSections({ actions: true })
+  el('drawer-title').textContent = row.path.split('/').pop()
+  el('drawer-path').textContent = row.path
+  el('drawer-meta').textContent = `${row.kind} · ${row.format} · ${fmtBytes(row.size_bytes)} · ${row.state}`
+  el('add-credit').hidden = true
+  el('drawer-open').disabled = false
+  el('drawer-materials').innerHTML = ''
+  el('drawer-credits').innerHTML = ''
+  el('drawer-works').innerHTML = ''
+}
+
+function renderCredits(credits) {
+  el('drawer-credits').innerHTML =
+    credits.length === 0
+      ? '<p class="meta">还没有人物关系</p>'
+      : credits
+          .map(
+            (c) =>
+              `<div class="mrow"><span class="badge">${ROLE_LABEL[c.role] ?? escapeHtml(c.role)}</span><span>${escapeHtml(c.name)}</span><button class="linkbtn danger" data-remove-credit="${escapeHtml(c.person_id)}" data-role="${escapeHtml(c.role)}">移除</button></div>`,
+          )
+          .join('')
+}
+
+/** 作品详情：信息 + 人物 + 物料，可以直接补演员 / 导演 / 角色 */
+async function openIpDrawer(row) {
+  const drawer = el('drawer')
+  drawer.classList.add('on')
+  drawer.dataset.path = ''
+  state.drawerIp = row
+  state.drawerIpId = row.id
+  showDrawerSections({ credits: true, materials: true, actions: true })
+  el('drawer-title').textContent = row.title
+  el('drawer-path').textContent = row.id
+  el('drawer-meta').textContent = `${IP_KIND_LABEL[row.kind] ?? row.kind} · 物料 ${row.material_count} · ${fmtBytes(row.size_bytes)}`
+  el('drawer-open').disabled = true
+  el('add-credit').hidden = false
+  el('drawer-credits').innerHTML = '<p class="meta">加载中…</p>'
+  el('drawer-materials').innerHTML = '<p class="meta">加载中…</p>'
+  el('drawer-works').innerHTML = ''
+  const detail = await api(`/api/library/ip/${encodeURIComponent(row.id)}`).then((res) => res.json())
+  renderCredits(detail.credits ?? [])
+  const items = detail.materials ?? []
+  el('drawer-materials').innerHTML =
+    items.length === 0
+      ? '<p class="empty">这个作品还没有物料</p>'
+      : items
+          .map(
+            (m) =>
+              `<div class="mrow"><div><div class="name">${escapeHtml(m.path.split('/').pop())}</div><div class="meta">${escapeHtml(m.path)}</div></div><span class="grow">${fmtBytes(m.size_bytes)}</span></div>`,
+          )
+          .join('')
+}
+
+/** 人物详情：这个人参演 / 执导过哪些作品 */
+async function openPersonDrawer(row) {
+  const drawer = el('drawer')
+  drawer.classList.add('on')
+  drawer.dataset.path = ''
+  state.drawerIp = null
+  state.drawerIpId = null
+  showDrawerSections({ works: true, actions: false })
+  el('drawer-title').textContent = row.name
+  el('drawer-path').textContent = rolesText(row.roles)
+  el('drawer-meta').textContent = `作品 ${row.work_count}`
+  el('add-credit').hidden = true
+  el('drawer-works').innerHTML = '<p class="meta">加载中…</p>'
+  el('drawer-credits').innerHTML = ''
+  el('drawer-materials').innerHTML = ''
+  const detail = await api(`/api/library/people/${encodeURIComponent(row.id)}`).then((res) => res.json())
+  const works = detail.works ?? []
+  el('drawer-works').innerHTML =
+    works.length === 0
+      ? '<p class="empty">还没有作品</p>'
+      : works
+          .map(
+            (w) =>
+              `<div class="mrow"><div><div class="name">${escapeHtml(w.title)}${w.year ? `<span class="year">${w.year}</span>` : ''}</div><div class="meta">${IP_KIND_LABEL[w.kind] ?? escapeHtml(w.kind)}</div></div><span class="grow">${rolesText(w.roles)}</span></div>`,
+          )
+          .join('')
 }
 
 function renderRows() {
@@ -66,57 +286,36 @@ function renderRows() {
       setSelectionBar()
     })
     tr.append(tdCb)
-
-    if (state.view === 'byIp') {
-      tr.insertAdjacentHTML(
-        'beforeend',
-        `<td><div class="name">${escapeHtml(row.ip_id ? name : '—')}</div><div class="meta">${escapeHtml(row.path)}</div></td><td><span class="badge cyan">${escapeHtml(row.kind)}</span></td><td class="num">1</td><td class="num">—</td><td class="num">${fmtBytes(row.size_bytes)}</td><td>${new Date(row.updated_at).toLocaleString()}</td><td>${statusBadge(row)}</td>`,
-      )
-    } else {
-      tr.insertAdjacentHTML(
-        'beforeend',
-        `<td><div class="name">${escapeHtml(name)}</div><div class="meta">${escapeHtml(row.path)}</div></td><td><span class="badge cyan">${escapeHtml(row.kind)}</span></td><td>${escapeHtml(row.lang ?? '—')}</td><td class="num">${fmtBytes(row.size_bytes)}</td><td>${statusBadge(row)}</td><td>${escapeHtml(row.role ?? '')}</td>`,
-      )
-    }
+    tr.insertAdjacentHTML(
+      'beforeend',
+      `<td><div class="name">${escapeHtml(name)}</div><div class="meta">${escapeHtml(row.path)}</div></td><td><span class="badge cyan">${escapeHtml(row.kind)}</span></td><td>${escapeHtml(row.lang ?? '—')}</td><td class="num">${fmtBytes(row.size_bytes)}</td><td>${statusBadge(row)}</td><td>${escapeHtml(row.role ?? '')}</td>`,
+    )
     tr.addEventListener('dblclick', () => openDrawer(row))
     tbody.append(tr)
   }
-  el('empty').hidden = state.rows.length > 0
-  el('empty').textContent = state.rows.length > 0
-    ? ''
-    : state.rootLost
-      ? '资源目录丢失或没有权限，请重新选择目录'
-      : state.keyword || state.kind !== 'all'
-        ? '没有符合条件的文件'
-        : '还没有内容，拖文件进来或点「添加文件」'
+  setEmpty()
 }
 
-function openDrawer(row) {
-  el('drawer').classList.add('on')
-  el('drawer-title').textContent = row.path.split('/').pop()
-  el('drawer-path').textContent = row.path
-  el('drawer-meta').textContent = `${row.kind} · ${row.format} · ${fmtBytes(row.size_bytes)} · ${row.state}`
-  el('drawer').dataset.path = row.path
-}
-
-function renderChipCounts(counts) {
-  for (const chip of document.querySelectorAll('.chip[data-kind]')) {
-    const kind = chip.dataset.kind
-    const n = kind === 'all' ? (counts.all ?? 0) : (counts[kind] ?? 0)
-    chip.innerHTML = `${KIND_LABEL[kind] ?? kind} <b>${n}</b>`
-    chip.classList.toggle('active', kind === state.kind)
-  }
+function statusBadge(row) {
+  if (row.state === 'orphan') return '<span class="badge yellow">孤立</span>'
+  if (row.state === 'missing') return '<span class="badge red">缺失</span>'
+  if (row.state === 'rejected') return '<span class="badge">重复</span>'
+  return ''
 }
 
 async function load() {
   const cfg = await api('/api/config').then((res) => res.json())
   state.root = cfg.resourceRoot ?? cfg.settings?.resourcePath ?? null
   el('side-root').textContent = state.root ?? '未选择目录'
+  applyViewChrome()
   if (!state.root) {
     setNotice('notice', '尚未选择资源目录：请在概览页选择目录后再回来', 'warn')
     state.rootLost = true
     state.rows = []
-    renderRows()
+    state.ips = []
+    state.people = []
+    renderHead()
+    setEmpty()
     return
   }
 
@@ -135,6 +334,17 @@ async function load() {
     state.rootLost = true
   }
 
+  if (state.view === 'byPerson') {
+    const query = new URLSearchParams({ role: state.role, keyword: state.keyword, pageSize: '200' })
+    const people = await api(`/api/library/people?${query}`).then((res) => res.json())
+    state.people = people.items ?? []
+    renderRoleCounts(people.roleCounts ?? {})
+    renderHead()
+    renderPeople()
+    clearSelection()
+    return
+  }
+
   const q = new URLSearchParams({
     keyword: state.keyword,
     kind: state.kind,
@@ -142,6 +352,23 @@ async function load() {
     page: String(state.page),
     pageSize: '200',
   })
+
+  if (state.view === 'byIp') {
+    const [ips, files] = await Promise.all([
+      api(`/api/library/ips?${q}`).then((res) => res.json()),
+      api(`/api/library/files?keyword=${encodeURIComponent(state.keyword)}&kind=${encodeURIComponent(state.kind)}&pageSize=1`).then(
+        (res) => res.json(),
+      ),
+    ])
+    state.ips = ips.items ?? []
+    state.rows = []
+    renderChipCounts(files.counts ?? {})
+    renderHead()
+    renderIps()
+    clearSelection()
+    return
+  }
+
   const list = await api(`/api/library/files?${q}`).then((res) => res.json())
   state.rows = list.items ?? []
   renderChipCounts(list.counts ?? {})
@@ -168,6 +395,14 @@ document.querySelectorAll('.chip[data-kind]').forEach((chip) => {
   })
 })
 
+document.querySelectorAll('.chip[data-role]').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    state.role = chip.dataset.role
+    state.page = 1
+    void load()
+  })
+})
+
 document.querySelectorAll('.chip[data-view]').forEach((chip) => {
   chip.addEventListener('click', () => {
     state.view = chip.dataset.view
@@ -177,12 +412,50 @@ document.querySelectorAll('.chip[data-view]').forEach((chip) => {
   })
 })
 
+// 概览点「作品 / 文件」带 view 参数进来时，分段控件跟着高亮
+document.querySelectorAll('.chip[data-view]').forEach((chip) => {
+  chip.classList.toggle('active', chip.dataset.view === state.view)
+})
+
 el('delete').addEventListener('click', async () => {
-  const rows = [...state.selected.values()]
+  const selected = [...state.selected.values()]
+  if (selected.length === 0) return
+
+  // 按作品：整组删（先把作品的物料路径展开，再走同一个删除接口）
+  if (state.view === 'byIp') {
+    const paths = []
+    for (const ip of selected) {
+      const detail = await api(`/api/library/ip/${encodeURIComponent(ip.id)}`).then((res) => res.json())
+      for (const material of detail.materials ?? []) paths.push(material.path)
+    }
+    if (paths.length === 0) {
+      await alertDialog({ title: '没有可删的物料', message: '选中的作品没有物料可删，作品记录会保留' })
+      return
+    }
+    const ok = await confirmDialog({
+      title: '删除整个作品',
+      message: `删除 ${selected.length} 个作品下的 ${paths.length} 个文件？\n会同时删除磁盘文件，不可撤销。`,
+      okText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    const res = await api('/api/library/delete', { method: 'POST', body: JSON.stringify({ paths }) })
+    const body = await res.json()
+    await load()
+    if (body.failures?.length) await alertDialog({ title: '删除未完成', message: `有 ${body.failures.length} 项删除失败，可重试` })
+    return
+  }
+
+  const rows = selected
   if (rows.length === 0) return
   let bytes = 0
   for (const r of rows) bytes += r.size_bytes
-  const ok = confirm(`删除 ${rows.length} 项（合计 ${fmtBytes(bytes)}）？\n会同时删除磁盘文件，不可撤销。`)
+  const ok = await confirmDialog({
+    title: '删除文件',
+    message: `删除 ${rows.length} 项（合计 ${fmtBytes(bytes)}）？\n会同时删除磁盘文件，不可撤销。`,
+    okText: '删除',
+    danger: true,
+  })
   if (!ok) return
   const res = await api('/api/library/delete', {
     method: 'POST',
@@ -190,7 +463,7 @@ el('delete').addEventListener('click', async () => {
   })
   const body = await res.json()
   await load()
-  if (body.failures?.length) alert(`有 ${body.failures.length} 项删除失败，可重试`)
+  if (body.failures?.length) await alertDialog({ title: '删除未完成', message: `有 ${body.failures.length} 项删除失败，可重试` })
 })
 
 el('clear').addEventListener('click', () => clearSelection())
@@ -205,6 +478,7 @@ el('drawer-open').addEventListener('click', () => {
 })
 
 el('open-dir').addEventListener('click', () => {
+  if (state.view !== 'byFile') return
   const first = [...state.selected.keys()][0]
   if (!first) return
   const abs = state.root ? `${state.root}\\${first.replace(/\//g, '\\')}` : first
@@ -216,6 +490,59 @@ el('rebuild').addEventListener('click', async () => {
   await api('/api/library/rebuild-shards', { method: 'POST', body: '{}' })
   await load()
 })
+
+// ---------- 人物关系：作品抽屉里直接补 ----------
+
+function showCreditError(text) {
+  const node = el('credit-error')
+  node.textContent = text
+  node.classList.toggle('show', text !== '')
+}
+
+el('add-credit').addEventListener('click', () => {
+  if (state.drawerIpId === null) return
+  showCreditError('')
+  el('credit-name').value = ''
+  el('credit-modal').classList.add('show')
+  el('credit-name').focus()
+})
+
+el('credit-cancel').addEventListener('click', () => el('credit-modal').classList.remove('show'))
+
+el('credit-save').addEventListener('click', async () => {
+  const ipId = state.drawerIpId
+  if (ipId === null) return
+  const name = el('credit-name').value.trim()
+  if (name === '') {
+    showCreditError('请填写姓名')
+    return
+  }
+  const res = await api('/api/library/credits', {
+    method: 'POST',
+    body: JSON.stringify({ ipId, name, role: el('credit-role').value }),
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    showCreditError(body.error === 'E_IP_NOT_FOUND' ? '这个作品已不存在' : '保存失败，请重试')
+    return
+  }
+  el('credit-modal').classList.remove('show')
+  if (state.drawerIp !== null) await openIpDrawer(state.drawerIp)
+})
+
+el('drawer-credits').addEventListener('click', async (event) => {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  const personId = target.dataset.removeCredit
+  if (!personId || state.drawerIpId === null) return
+  await api(
+    `/api/library/credits?ipId=${encodeURIComponent(state.drawerIpId)}&personId=${encodeURIComponent(personId)}&role=${encodeURIComponent(target.dataset.role ?? '')}`,
+    { method: 'DELETE' },
+  )
+  if (state.drawerIp !== null) await openIpDrawer(state.drawerIp)
+})
+
+// ---------- 导入 ----------
 
 const PHASE_LABEL = {
   copying: '复制中',
@@ -317,6 +644,10 @@ window.keeper?.library?.onDrop?.(() => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (el('credit-modal').classList.contains('show')) {
+      el('credit-modal').classList.remove('show')
+      return
+    }
     if (state.selected.size > 0) clearSelection()
     else el('drawer').classList.remove('on')
   }

@@ -29,7 +29,8 @@ test('TC-B4-02 设备表五列与拒收区五列', () => {
 test('TC-B4-03 解除是危险动作，confirm 写清后果', () => {
   const js = read('sync/sync.js')
   assert.match(js, /解除后，手机可以重新上传这个文件/)
-  assert.match(js, /confirm\(/)
+  assert.match(js, /confirmDialog\(/, '走 ui.js 的对话框，不用原生 confirm')
+  assert.match(js, /danger: true/, '危险动作的按钮走 danger 样式')
   assert.match(js, /method: 'DELETE'/)
 })
 

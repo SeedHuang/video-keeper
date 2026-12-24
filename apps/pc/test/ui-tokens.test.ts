@@ -67,3 +67,18 @@ test('UI-04 旧的蓝色主色不再出现在渲染层', () => {
     assert.ok(!read(file).includes('#5b8cff'), `${file} 仍在用旧主色 #5b8cff`)
   }
 })
+
+test('UI-05 提示与对话框统一走 ui.js，页面脚本不再调原生 alert/confirm/prompt', () => {
+  const ui = read('ui/ui.js')
+  for (const fn of ['toast', 'confirmDialog', 'alertDialog', 'promptDialog']) {
+    assert.match(ui, new RegExp(`export function ${fn}\\(`), `ui.js 缺 ${fn}`)
+  }
+  for (const page of pages) {
+    for (const file of readdirSync(join(renderer, 'pages', page)).filter((name) => name.endsWith('.js'))) {
+      const src = read(`pages/${page}/${file}`)
+      assert.ok(!src.includes('alert('), `${page}/${file} 仍在调原生 alert`)
+      assert.ok(!src.includes('confirm('), `${page}/${file} 仍在调原生 confirm`)
+      assert.ok(!src.includes('prompt('), `${page}/${file} 仍在调原生 prompt`)
+    }
+  }
+})
