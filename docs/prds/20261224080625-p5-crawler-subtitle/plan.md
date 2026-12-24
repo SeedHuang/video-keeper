@@ -57,10 +57,10 @@
 ## Task 1: `crawler.db` 升 v2 六表四索引（B0）
 
 **目的**：空库可建、二次启动 `user_version` 恒 2、v1 旧库升级保留 `meta` 行。**文件**：`apps/pc/src/main/db/migrations/crawler.ts`（改）、`apps/crawler/test/db.test.ts`（建）
-- [ ] `CRAWLER_CHAIN` 改 `target: 2`、`steps: { 1: BASE_META, 2: CRAWLER_V2 }`，不动 `migrations/index.ts` 注册表（S-01）
-- [ ] `CRAWLER_V2` 照 spec §3.2 写六表四索引、全 `IF NOT EXISTS`；`crawl_job.state` 七值 / `crawl_result.match_status` 四值 / `subtitle_result.state` 四值走 `CHECK`；`matched_ip_id`、`subtitle_job.ip_id` 是普通 `TEXT`、不加 `REFERENCES`（S-02、S-03）
-- [ ] `db.test.ts` 相对导入 `ensureDatabases` 与 `CRAWLER_CHAIN`，标题 `P5 TC-B0-0x …`；断言名 `six tables exist` / `user_version = 2` / `state domain` / `index count = 4` / `idempotent open keeps version`（S-03）
-- [ ] 预置 v1 库（`meta` 一行）再升级：`meta` 行仍在、`sqlite_master` 无 `crawl_*_v2` 类重复表；`apps/pc/test/db.test.ts` 不改仍绿（TC-B0-03）
+- [x] `CRAWLER_CHAIN` 改 `target: 2`、`steps: { 1: BASE_META, 2: CRAWLER_V2 }`，不动 `migrations/index.ts` 注册表（S-01）
+- [x] `CRAWLER_V2` 照 spec §3.2 写六表四索引、全 `IF NOT EXISTS`；`crawl_job.state` 七值 / `crawl_result.match_status` 四值 / `subtitle_result.state` 四值走 `CHECK`；`matched_ip_id`、`subtitle_job.ip_id` 是普通 `TEXT`、不加 `REFERENCES`（S-02、S-03）
+- [x] `db.test.ts` 相对导入 `ensureDatabases` 与 `CRAWLER_CHAIN`，标题 `P5 TC-B0-0x …`；断言名 `six tables exist` / `user_version = 2` / `state domain` / `index count = 4` / `idempotent open keeps version`（S-03）
+- [x] 预置 v1 库（`meta` 一行）再升级：`meta` 行仍在、`sqlite_master` 无 `crawl_*_v2` 类重复表；`apps/pc/test/db.test.ts` 不改仍绿（TC-B0-03）
 
 **验收**：`cd apps\crawler; node --test test/db.test.ts; $LASTEXITCODE` → `0` 且含 `# fail 0`；`cd apps\pc; node --test test/db.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B0-01 / TC-B0-02 / TC-B0-03；**回滚**：删 `crawler.db` 重建，摘 `steps[2]` 并把 `target` 回 `1`
@@ -265,7 +265,7 @@
 
 | 批次 | Task | 状态 | 证据命令 |
 |---|---|---|---|
-| B0 | Task 1 六表四索引 | 待做 | `cd apps\crawler; node --test test/db.test.ts; $LASTEXITCODE` |
+| B0 | Task 1 六表四索引 | 已完成 | `cd apps\crawler; node --test test/db.test.ts; $LASTEXITCODE` |
 | B0 | Task 2 sidecar 骨架 | 待做 | `cd apps\crawler; node --test test/sidecar.test.ts; $LASTEXITCODE` |
 | B0 | Task 3 配方两层校验 | 待做 | `cd apps\crawler; node --test test/recipe.test.ts; $LASTEXITCODE` |
 | B0 | Task 4 协议包 8 码 | 待做 | `cd packages\protocol; node --test test/errors.test.ts; $LASTEXITCODE` |
