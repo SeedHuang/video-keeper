@@ -265,6 +265,13 @@ test('P5.1 TC-B1-03 timeout code', async () => {
     assert.equal(res.body.code, 'E_RENDER_TIMEOUT')
     assert.match(String(res.body.message), /#info/)
     assert.equal(typeof res.body.queuedMs, 'number', 'timeout response has queuedMs')
+    assert.deepEqual(
+      Object.keys(res.body).sort(),
+      ['code', 'finalUrl', 'message', 'ok', 'queuedMs', 'title'],
+      '失败体键集与 spec §3.1 逐字一致（超时的 title 即使为空串也要在）',
+    )
+    assert.equal(res.body.title, '', '超时时拿不到 title，但键必须在')
+    assert.equal(res.body.finalUrl, '', '超时时拿不到 finalUrl，但键必须在')
     assert.equal(fake.created, 1, 'dispose called once')
     assert.equal(fake.disposed, 1)
   } finally {
@@ -323,7 +330,8 @@ test('P5.1 TC-B1-06 concurrency is one', async () => {
     assert.equal(b.body.ok, true)
     assert.ok(started[1] >= ended[0], 'concurrency is one')
     assert.equal(maxActive(), 1, 'maxActive is one')
-    assert.ok((b.body.queuedMs as number) > 0, '第二个请求确实排过队')
+    // 到达顺序不定，只判「确实发生过排队」：谁先到谁的 queuedMs 为 0
+    assert.ok(Math.max(a.body.queuedMs as number, b.body.queuedMs as number) > 0, '至少一个请求排过队')
   } finally {
     await bridge.close()
   }
