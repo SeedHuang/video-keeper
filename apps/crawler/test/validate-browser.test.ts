@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { startHarness, client } from './support.ts'
+import { startHarness, client, validRecipeYaml } from './support.ts'
 import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
 import { dryRunTimeoutFor } from '../src/engine/runner.ts'
 import { normalizeRecipe } from '../src/recipe/normalize.ts'
@@ -53,6 +53,97 @@ function bridgeDeps(body: Record<string, unknown>, status = 200) {
     fetchJson: async () => ({ status, text: async () => JSON.stringify(body) }),
   }
 }
+
+const fakeRender = async () => ({ ok: true as const, raw: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 10 })
+
+test('P5.1 TC-B2-02 browser off returns 415', async () => {
+  const h = await startHarness({ render: fakeRender })
+  process.env.KEEPER_BROWSER_ENGINE = '0'
+  try {
+    const post = client(h)
+    const dry = await post('POST', '/sources/validate', { yaml: v2Yaml, url: DETAIL_URL })
+    assert.equal(dry.status, 415, 'browser off returns 415')
+    assert.equal(dry.body.error, 'E_UNSUPPORTED')
+    assert.match(String(dry.body.message ?? ''), /开关/, 'message 说明已按开关关闭')
+    const http = await post('POST', '/sources/validate', { yaml: validRecipeYaml(), url: 'https://example.com/list?page=1' })
+    assert.equal(http.status, 200, 'v1 http 不受 browser 开关影响')
+  } finally {
+    delete process.env.KEEPER_BROWSER_ENGINE
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B2-02 browser on by default returns 200', async () => {
+  const h = await startHarness({ render: fakeRender })
+  try {
+    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: DETAIL_URL })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.error, undefined)
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B2-02 job creation for v2 browser passes by default', async () => {
+  const h = await startHarness({ render: fakeRender })
+  try {
+    const post = client(h)
+    const created = await post('POST', '/sources', { yaml: v2Yaml })
+    assert.equal(created.status, 200, 'v2 browser 配方可落库')
+    const dry = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
+    assert.equal(dry.status, 200, '开关默认开时干跑放行')
+    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: DETAIL_URL, draftId: dry.body.draftId })
+    assert.equal(job.status, 200, '建任务不再 415')
+    assert.equal(job.body.error, undefined, 'no E_UNSUPPORTED')
+    assert.equal(typeof job.body.id, 'string', '任务已建')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B2-02 job creation returns 415 when browser off', async () => {
+  const h = await startHarness({ render: fakeRender })
+  try {
+    const post = client(h)
+    const created = await post('POST', '/sources', { yaml: v2Yaml })
+    assert.equal(created.status, 200)
+    const dry = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
+    assert.equal(dry.status, 200, '开关开时干跑放行')
+    process.env.KEEPER_BROWSER_ENGINE = '0'
+    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: DETAIL_URL, draftId: dry.body.draftId })
+    assert.equal(job.status, 415, 'browser off: 建任务 415')
+    assert.equal(job.body.error, 'E_UNSUPPORTED')
+    assert.match(String(job.body.message ?? ''), /开关/, 'message 说明已按开关关闭')
+  } finally {
+    delete process.env.KEEPER_BROWSER_ENGINE
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B2-02 v1 browser stays 415 with switch on and off', async () => {
+  const h = await startHarness()
+  try {
+    const post = client(h)
+    const created = await post('POST', '/sources', { yaml: validRecipeYaml({ engine: 'browser' }) })
+    assert.equal(created.status, 200, 'v1 browser 配方可落库')
+    const dryOn = await post('POST', '/sources/validate', { sourceId: 'probe-site', url: 'https://example.com/list?page=1' })
+    assert.equal(dryOn.status, 415, 'v1 browser 干跑恒 415（开关默认开）')
+    assert.equal(dryOn.body.error, 'E_UNSUPPORTED')
+    const jobOn = await post('POST', '/jobs', { sourceId: 'probe-site', url: 'https://example.com/list?page=1', draftId: 'draft-x' })
+    assert.equal(jobOn.status, 415, 'v1 browser 建任务恒 415（开关默认开）')
+    process.env.KEEPER_BROWSER_ENGINE = '0'
+    try {
+      const dryOff = await post('POST', '/sources/validate', { sourceId: 'probe-site', url: 'https://example.com/list?page=1' })
+      assert.equal(dryOff.status, 415, 'v1 browser 干跑恒 415（开关关）')
+      const jobOff = await post('POST', '/jobs', { sourceId: 'probe-site', url: 'https://example.com/list?page=1', draftId: 'draft-x' })
+      assert.equal(jobOff.status, 415, 'v1 browser 建任务恒 415（开关关）')
+    } finally {
+      delete process.env.KEEPER_BROWSER_ENGINE
+    }
+  } finally {
+    await h.close()
+  }
+})
 
 test('P5.1 TC-B2-01 browser dry run returns 200', async () => {
   const h = await startHarness({

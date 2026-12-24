@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
+import { isBrowserEngineEnabled } from '../../flags.ts'
 import { runJob } from '../../job/scheduler.ts'
 import { getJobRow, jobCounts, pauseAll, transition, type JobAction } from '../../job/state.ts'
-import type { Recipe } from '../../recipe/schema.ts'
+import { isRecipeV2, type Recipe } from '../../recipe/schema.ts'
 import { errorReply, type EngineDeps, type HttpReply, type Route } from '../types.ts'
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -86,7 +87,11 @@ export function jobRoutes(engine: EngineDeps): Route[] {
         const source = getSourceRow(ctx.db, sourceId)
         if (!source) return errorReply(404, 'not_found', `配方不存在：${sourceId}`)
         const recipe = parseRecipeRow(source)
-        if (recipe.engine === 'browser') return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装')
+        // S-17：v2 的 browser 默认放行；开关关掉才恢复到 415。v1 的 browser 照旧不支持
+        if (isRecipeV2(recipe) && recipe.engine.type === 'browser' && !isBrowserEngineEnabled()) {
+          return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎已按开关关闭，请开 KEEPER_BROWSER_ENGINE')
+        }
+        if (!isRecipeV2(recipe) && recipe.engine === 'browser') return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装')
 
         const draftId = typeof body.draftId === 'string' ? body.draftId : ''
         const draft = draftId === '' ? null : engine.drafts.get(draftId)

@@ -1,6 +1,7 @@
 import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
 import { buildFields, normalizeFromRender } from '../../engine/browser.ts'
 import { dryRun, dryRunTimeoutFor, withTimeout } from '../../engine/runner.ts'
+import { isBrowserEngineEnabled } from '../../flags.ts'
 import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
 import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
 import { errorReply, type EngineDeps, type Route } from '../types.ts'
@@ -56,6 +57,10 @@ export function validateRoute(engine: EngineDeps): Route {
 
       // v2 的 browser 配方走渲染通道（S-18）：桥的失败码原样透传，不吞成 E_INTERNAL
       if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
+        // S-17 回滚开关：关掉时恢复到「不支持」，不放行干跑
+        if (!isBrowserEngineEnabled()) {
+          return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎已按开关关闭，请开 KEEPER_BROWSER_ENGINE')
+        }
         const render = engine.render
         if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
         // S-16：渲染还没回来时拿不到 queuedMs，入队前的预算按 0 算（= wait.timeoutMs + 5000）；
