@@ -16,7 +16,7 @@ const ERRORS_TS = 'packages/protocol/src/generated/errors.generated.ts'
 const ERRORS_KT = 'apps/android/app/src/main/java/com/keeper/core/KeeperErrors.kt'
 const TOKENS_TS = 'packages/tokens/src/generated/tokens.generated.ts'
 const TOKENS_CSS = 'packages/tokens/src/generated/tokens.generated.css'
-const TOKENS_RENDERER_CSS = 'apps/pc/src/renderer/ui/tokens.generated.css'
+const TOKENS_RENDERER_CSS = 'apps/pc/web/src/styles/tokens.generated.css'
 const TOKENS_KT = 'apps/android/app/src/main/java/com/keeper/core/Tokens.kt'
 
 export function generate(targets: GenTarget[] = ['errors', 'tokens']): GenResult[] {

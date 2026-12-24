@@ -3,7 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./generated": "./src/generated/tokens.generated.ts"
+  },
   "devDependencies": {
     "@keeper/tsconfig": "workspace:*"
   },

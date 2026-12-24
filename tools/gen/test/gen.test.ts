@@ -10,6 +10,10 @@ test('TC-B1-01 TC-B1-02 生成五类产物且都在白名单内', () => {
   const results = generate()
   const outputs = results.flatMap(r => r.outputs)
   assert.equal(outputs.length, 6)
+  assert.ok(
+    outputs.includes('apps/pc/web/src/styles/tokens.generated.css'),
+    '令牌 CSS 必须写到 web 包',
+  )
   for (const o of outputs) assert.ok(OUTPUT_WHITELIST.includes(o as never), `${o} 不在白名单`)
 })
 
