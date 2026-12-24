@@ -1,6 +1,33 @@
 import { randomBytes } from 'node:crypto'
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+
+/**
+ * WHATWG / undici 的「bad port」名单：`fetch` 对落在这些端口上的请求直接抛 `bad port`。
+ * sidecar 正是用 `fetch` 打桥（`http/server.ts` 的 `defaultFetchJson`），桥若被系统分到这些端口，
+ * 每次渲染都会变成 `fetch failed`，所以在 listen 这一层就避开。
+ */
+const FETCH_BLOCKED_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110,
+  111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532,
+  540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061,
+  6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+])
+
+export function isFetchBlockedPort(port: number): boolean {
+  return FETCH_BLOCKED_PORTS.has(port)
+}
+
+/** 挑一个 `fetch` 打得到的回环端口：端口是系统随机分的，撞上 bad port 就关掉重挑 */
+async function listenOnFetchablePort(server: Server, host: string): Promise<AddressInfo> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await new Promise<void>((resolve) => server.listen(0, host, resolve))
+    const address = server.address() as AddressInfo
+    if (!isFetchBlockedPort(address.port)) return address
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+  throw new Error('渲染桥挑不到 fetch 可用的回环端口')
+}
 
 export interface Renderer {
   load(url: string, wait: { selector: string; timeoutMs: number }): Promise<{ finalUrl: string; title: string }>
@@ -311,8 +338,7 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
     })
   })
 
-  await new Promise<void>((resolve) => server.listen(0, host, resolve))
-  const address = server.address() as AddressInfo
+  const address = await listenOnFetchablePort(server, host)
   return {
     endpoint: `http://${host}:${address.port}`,
     token,

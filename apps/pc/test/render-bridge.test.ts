@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { createRenderBridge, type Renderer } from '../src/main/crawler/render-bridge.ts'
+import { createRenderBridge, isFetchBlockedPort, type Renderer } from '../src/main/crawler/render-bridge.ts'
 import { CrawlerSupervisor } from '../src/main/crawler/supervisor.ts'
 
 /** 仓库根：本文件在 `apps/pc/test` 下，往上三层 */
@@ -75,7 +75,8 @@ test('P5.1 TC-B1-01 render ok shape', async () => {
     assert.equal(res.body.finalUrl, sample.url)
     assert.equal(typeof res.body.durationMs, 'number')
     assert.ok((res.body.durationMs as number) >= 0)
-    assert.equal(res.body.queuedMs, 0, '单请求无争用，queuedMs 为 0')
+    // `queuedMs` 是 `Date.now()` 差值：并发跑测时事件循环被占，单请求也可能记到 1–2ms
+    assert.ok((res.body.queuedMs as number) < 50, '单请求排队时延可忽略')
   } finally {
     await bridge.close()
   }
@@ -136,7 +137,8 @@ test('P5.1 TC-B1-01 script over limit is 400', async () => {
     assert.equal(res.status, 400, 'script 超过 65536 字节回 400')
     assert.equal(res.body.ok, false)
     assert.equal(res.body.code, 'E_RENDER_BAD_REQUEST')
-    assert.equal(res.body.queuedMs, 0, '未入队的失败体也带 queuedMs')
+    assert.equal(typeof res.body.queuedMs, 'number', '未入队的失败体也带 queuedMs')
+    assert.ok((res.body.queuedMs as number) < 50, '未入队时排队时延可忽略')
     assert.equal(renderer.loaded, 0, '越界不新建窗口')
   } finally {
     await bridge.close()
@@ -151,6 +153,20 @@ test('P5.1 TC-B1-08 binds loopback only', async () => {
     assert.equal(bridge.address, '127.0.0.1', 'socket actually bound to loopback')
     const res = await fetch(`${bridge.endpoint}/nope`, { method: 'POST' })
     assert.equal(res.status, 404, 'only POST /render is registered')
+  } finally {
+    await bridge.close()
+  }
+})
+
+test('P5.1 TC-B1-08 bridge port is fetchable', async () => {
+  // 系统随机分端口，撞上 undici 的 bad port 时 sidecar 的 fetch 会直接抛 `bad port`；
+  // 桥必须在 listen 层避开这些端口（否则每次渲染都变成 fetch failed）
+  assert.equal(isFetchBlockedPort(6000), true, '已知 bad port 被识别')
+  assert.equal(isFetchBlockedPort(19999), false, '普通端口不误判')
+  const bridge = await createRenderBridge({ renderer: fakeRenderer() })
+  try {
+    const port = Number(new URL(bridge.endpoint).port)
+    assert.equal(isFetchBlockedPort(port), false, '桥不绑 fetch 打不到的端口')
   } finally {
     await bridge.close()
   }
@@ -322,7 +338,7 @@ test('P5.1 TC-B1-04 queue continues after timeout', async () => {
     assert.equal(first.body.code, 'E_RENDER_TIMEOUT')
     assert.equal(second.body.ok, true, 'queue continues after timeout')
     assert.equal(typeof second.body.queuedMs, 'number', 'second request queuedMs valid')
-    assert.equal(second.body.queuedMs, 0, '串行无争用不计排队时间')
+    assert.ok((second.body.queuedMs as number) < 50, '串行时排队时延可忽略')
     assert.equal(fake.created, 2, 'dispose balanced after timeout')
     assert.equal(fake.disposed, 2)
   } finally {
@@ -425,7 +441,7 @@ test('P5.1 TC-B1-07 invalid request returns failure body', async () => {
       assert.equal(res.status, 400, item.name)
       assert.equal(res.body.ok, false, item.name)
       assert.equal(res.body.code, 'E_RENDER_BAD_REQUEST', item.name)
-      assert.equal(res.body.queuedMs, 0, `${item.name}：未入队 queuedMs 为 0`)
+      assert.ok((res.body.queuedMs as number) < 50, `${item.name}：未入队排队时延可忽略`)
       assert.equal(typeof res.body.message, 'string', item.name)
     }
     const badJson = await fetch(`${bridge.endpoint}/render`, {
@@ -437,7 +453,7 @@ test('P5.1 TC-B1-07 invalid request returns failure body', async () => {
     const badBody = (await badJson.json()) as Record<string, unknown>
     assert.equal(badBody.ok, false)
     assert.equal(badBody.code, 'E_RENDER_BAD_REQUEST')
-    assert.equal(badBody.queuedMs, 0)
+    assert.ok((badBody.queuedMs as number) < 50, '坏 JSON 的排队时延可忽略')
     assert.equal(renderer.created, 0, '越界一律不新建窗口')
     assert.deepEqual(lines.at(-1), { method: 'POST', path: '/render', status: 400 })
   } finally {

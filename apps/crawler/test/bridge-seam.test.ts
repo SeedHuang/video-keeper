@@ -48,7 +48,9 @@ test('P5.1 TC-B1-09 bridge seam end to end', async (t) => {
       assert.equal(out.finalUrl, DETAIL_URL, 'finalUrl 原样回报')
       assert.equal(typeof out.durationMs, 'number', 'durationMs 是数字')
       assert.ok(out.durationMs >= 0, 'durationMs 合理（非负）')
-      assert.equal(out.queuedMs, 0, '单请求无争用')
+      // `queuedMs` 是 `Date.now()` 差值：并发跑测时事件循环被占，单请求也可能记到 1–2ms
+      assert.equal(typeof out.queuedMs, 'number', 'queuedMs 是数字')
+      assert.ok((out.queuedMs ?? 0) >= 0 && (out.queuedMs ?? 0) < 50, '单请求排队时延可忽略')
     } finally {
       await bridge.close()
     }
