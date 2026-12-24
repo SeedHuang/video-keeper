@@ -197,7 +197,9 @@ async function loadPending(force = false) {
       const action = row.failed
         ? `<span class="muted">抓取失败：${escapeHtml(row.error ?? '')}</span>`
         : `<button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button>`
-      return `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${Math.round((row.confidence ?? 0) * 100)}%</td><td>${action}</td></tr>`
+      // 置信度还没算（null）时给 —，不显示 0%：0% 会被误读成「匹配过但完全不像」
+      const confidence = row.confidence === null || row.confidence === undefined ? '—' : `${Math.round(row.confidence * 100)}%`
+      return `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${confidence}</td><td>${action}</td></tr>`
     })
     .join('')
   void loadOverview()
