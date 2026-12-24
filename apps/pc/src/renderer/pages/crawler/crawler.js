@@ -122,9 +122,31 @@ async function loadSecretsStatus() {
   }
 }
 
-async function loadJobs() {
+let jobsPollTimer = null
+let jobsWereActive = false
+
+/** 有 running / queued 任务时每 2s 重拉一次，全部收尾后停；收尾那一下顺手让待确认列表失效 */
+function scheduleJobsPoll() {
+  if (jobsPollTimer !== null) {
+    clearTimeout(jobsPollTimer)
+    jobsPollTimer = null
+  }
+  const active = state.jobs.some((job) => job.state === 'running' || job.state === 'queued')
+  if (!active) {
+    if (jobsWereActive) {
+      jobsWereActive = false
+      state.loaded.delete('pending')
+      if (state.activeTab === 'pending') void loadPending(true)
+    }
+    return
+  }
+  jobsWereActive = true
+  jobsPollTimer = setTimeout(() => void loadJobs(true), 2000)
+}
+
+async function loadJobs(force = false) {
   if (state.sidecarDown) return
-  if (state.loaded.has('jobs')) return
+  if (!force && state.loaded.has('jobs')) return
   state.loaded.add('jobs')
   const res = await api('/api/crawler/jobs')
   const body = res.ok ? await res.json() : { items: [] }
@@ -132,13 +154,19 @@ async function loadJobs() {
   el('jobs-skeleton').hidden = true
   el('jobs-empty').hidden = state.jobs.length > 0
   renderJobs()
+  scheduleJobsPoll()
 }
 
 function renderJobs() {
   el('jobs-body').innerHTML = state.jobs
     .map((job) => {
-      const paused = job.state === 'failed' && job.error ? `<span class="muted">已自动暂停：连续失败 5 次</span>` : ''
-      return `<tr data-job="${escapeHtml(job.id)}"><td>${escapeHtml(job.id)}</td><td>${escapeHtml(job.source_id)}</td><td>${escapeHtml(job.state)} ${paused}</td><td class="num">${job.done_items ?? 0}/${job.total_items ?? '—'}</td><td>${escapeHtml(job.finished_at ?? '—')}</td></tr>`
+      // 连续失败到阈值后任务停在 paused（不是 failed），两种都把原因带出来
+      const paused =
+        (job.state === 'paused' || job.state === 'failed') && job.error
+          ? `<div class="muted">已自动暂停：连续失败 5 次</div><div class="muted">${escapeHtml(job.error)}</div>`
+          : ''
+      const finished = job.finished_at ? new Date(job.finished_at).toLocaleString() : '—'
+      return `<tr data-job="${escapeHtml(job.id)}"><td>${escapeHtml(job.id)}</td><td>${escapeHtml(job.source_id)}</td><td>${escapeHtml(job.state)} ${paused}</td><td class="num">${job.done_items ?? 0}/${job.total_items ?? '—'}</td><td>${escapeHtml(finished)}</td></tr>`
     })
     .join('')
 }
@@ -153,9 +181,9 @@ function peopleCell(row) {
   return parts.length === 0 ? '—' : parts.join('；')
 }
 
-async function loadPending() {
+async function loadPending(force = false) {
   if (state.sidecarDown) return
-  if (state.loaded.has('pending')) return
+  if (!force && state.loaded.has('pending')) return
   state.loaded.add('pending')
   const res = await api('/api/crawler/results?status=pending')
   const body = res.ok ? await res.json() : { items: [] }
@@ -214,8 +242,8 @@ function switchTab(tab) {
     el(`panel-${name}`).hidden = name !== tab
   }
   renderQuota(state.overview?.quota ?? null)
-  if (tab === 'jobs') void loadJobs()
-  if (tab === 'pending') void loadPending()
+  if (tab === 'jobs') void loadJobs(true)
+  if (tab === 'pending') void loadPending(true)
   if (tab === 'subtitles') void loadSubtitles()
   if (tab === 'sources') void loadSources()
 }
