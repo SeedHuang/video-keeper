@@ -4,6 +4,8 @@ import { HashRouter, Route, Routes } from 'react-router-dom'
 import { useEffect } from 'react'
 import { api, getJson, getToken, setUnauthorizedHandler, setToken } from './services/api'
 import { usePolling } from './hooks/usePolling'
+import Guard from './guards/guard'
+import { decideGuard } from './guards/decide'
 
 function LibraryStub() {
   useEffect(() => { void getJson('/api/library/files', {}) }, [])
@@ -162,5 +164,81 @@ describe('TC-017a 脏 token 按未登录处理', () => {
   it('正常值原样返回', () => {
     localStorage.setItem('keeper.token', 'ok-token')
     expect(getToken()).toBe('ok-token')
+  })
+})
+
+const StateStub = () => <div data-testid="app-shell">业务</div>
+const OnboardingStub = () => <div data-testid="page.onboarding">引导</div>
+const LoginStub = () => <div data-testid="page.login">登录</div>
+
+function renderGuard(hash: string) {
+  window.location.hash = hash
+  return render(
+    <HashRouter>
+      <Routes>
+        <Route path="/" element={<Guard />}>
+          <Route path="/login" element={<LoginStub />} />
+          <Route path="/onboarding" element={<OnboardingStub />} />
+          <Route path="/overview" element={<StateStub />} />
+          <Route path="/library" element={<StateStub />} />
+        </Route>
+      </Routes>
+    </HashRouter>,
+  )
+}
+
+function stateMock(payload: unknown, status = 200) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/onboarding/state')) return jsonResponse(payload, status)
+    return jsonResponse({})
+  })
+}
+
+describe('TC-017 顺序：onboarding 未完成优先于无 token', () => {
+  it('两条件同时命中落 #/onboarding', () => {
+    expect(decideGuard({ path: '/crawler', completed: false, hasToken: false, stateFailed: false })).toBe('/onboarding')
+  })
+
+  it('脏 token 按未登录处理并清掉', async () => {
+    localStorage.setItem('keeper.token', 'null')
+    vi.stubGlobal('fetch', stateMock({ completed: true }))
+    renderGuard('#/library')
+    await waitFor(() => expect(window.location.hash).toBe('#/login'))
+    expect(localStorage.getItem('keeper.token')).toBeNull()
+  })
+})
+
+describe('TC-018 未完成引导跳 #/onboarding 且裸布局', () => {
+  it('重定向后不再重复拉 state', async () => {
+    setToken('t0ken')
+    const fetchMock = stateMock({ completed: false })
+    vi.stubGlobal('fetch', fetchMock)
+    renderGuard('#/overview')
+    await waitFor(() => expect(window.location.hash).toBe('#/onboarding'))
+    expect(screen.queryByTestId('app-shell')).toBeNull()
+    const stateCalls = fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/onboarding/state'))
+    expect(stateCalls).toHaveLength(1)
+  })
+})
+
+describe('TC-019 已完成 + 无 token 落 #/login（不是 onboarding）', () => {
+  it('引导完成不误判为未登录', async () => {
+    vi.stubGlobal('fetch', stateMock({ completed: true }))
+    renderGuard('#/overview')
+    await waitFor(() => expect(window.location.hash).toBe('#/login'))
+  })
+})
+
+describe('TC-020 state 失败停在可读错误态', () => {
+  it('请求 ≤2 次、hash 不震荡、有重试入口', async () => {
+    setToken('t0ken')
+    const fetchMock = vi.fn(async () => { throw new Error('offline') })
+    vi.stubGlobal('fetch', fetchMock)
+    renderGuard('#/overview')
+    await screen.findByTestId('guard.error')
+    expect(screen.getByTestId('guard.error').textContent).toMatch(/失败|重试|不可用/)
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2))
+    expect(window.location.hash).toBe('#/overview')
   })
 })
