@@ -185,10 +185,10 @@
 ## Task 14: 入队跳过 + 7 天缓存 + 令牌桶（B3）
 
 **目的**：本地已有字幕即 `skipped` 零请求、缓存 7 天、第 6 次本地拒且余量记在 `crawl_meta`。**文件**：`apps/crawler/src/subtitle/{enqueue,cache,quota}.ts`、`apps/crawler/test/{subtitle-enqueue,quota}.test.ts`（建）
-- [ ] `enqueue.ts` 三处本地检查（同目录 `*.zh/.chs/.cht.srt`、已绑定 `role='subtitle'`、内嵌轨字段）：命中即 `skipped`、provider 调用 0、`attempts` 保持 0；只有 `.eng.srt` 不跳过（S-42）
-- [ ] `cache.ts` 键 `searchCache.<sha256(片名|年份)>`，6 天 23 小时命中、7 天 1 小时重查；批量 N 个 IP 建 N 行但仍串行，音频类不入队（S-43）
-- [ ] `quota.ts` 单桶 5 枚 / 60 秒、并发 1、三类请求共用，第 6 次 `429 E_QUOTA_EXCEEDED` 且 fake fetch 仍 5；余量写 `crawl_meta` 的 `assrt.quota.remaining` / `assrt.quota.resetAt`，`resetAt` 到点回 5（S-46、S-48）
-- [ ] 断言名 `skipped without provider call` / `no request when local exists` / `cache window seven days` / `quota counts to crawl_meta` / `sixth request rejected` / `window reset restores five` / `30900 keeps attempts`
+- [x] `enqueue.ts` 三处本地检查（同目录 `*.zh/.chs/.cht.srt`、已绑定 `role='subtitle'`、内嵌轨字段）：命中即 `skipped`、provider 调用 0、`attempts` 保持 0；只有 `.eng.srt` 不跳过（S-42）
+- [x] `cache.ts` 键 `searchCache.<sha256(片名|年份)>`，6 天 23 小时命中、7 天 1 小时重查；批量 N 个 IP 建 N 行但仍串行，音频类不入队（S-43）
+- [x] `quota.ts` 单桶 5 枚 / 60 秒、并发 1、三类请求共用，第 6 次 `429 E_QUOTA_EXCEEDED` 且 fake fetch 仍 5；余量写 `crawl_meta` 的 `assrt.quota.remaining` / `assrt.quota.resetAt`，`resetAt` 到点回 5（S-46、S-48）
+- [x] 断言名 `skipped without provider call` / `no request when local exists` / `cache window seven days` / `quota counts to crawl_meta` / `sixth request rejected` / `window reset restores five` / `30900 keeps attempts`
 
 **验收**：`cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE` → `0`；`node --test test/quota.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B3-01 / TC-B3-02 / TC-B3-03 / TC-B3-07 / TC-B3-08 / TC-B3-10；**回滚**：关闭字幕队列（不挂 `/subtitle-jobs`），已入队行保留
@@ -278,7 +278,7 @@
 | B2 | Task 11 合并进 `ipinfo` | 已完成 | `cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` |
 | B2 | Task 12 `/api/crawler/*` 转发 | 已完成 | `Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` → 不含 `DatabaseSync(` |
 | B3 | Task 13 provider + assrt | 已完成 | `cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` |
-| B3 | Task 14 入队 / 缓存 / 令牌桶 | 待做 | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE`；`node --test test/quota.test.ts; $LASTEXITCODE` |
+| B3 | Task 14 入队 / 缓存 / 令牌桶 | 已完成 | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE`；`node --test test/quota.test.ts; $LASTEXITCODE` |
 | B3 | Task 15 打分 / 落盘 / ZIP / 物料 | 待做 | `cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` |
 | B3 | Task 16 失败分类与重试 | 待做 | `cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` |
 | B3 | Task 17 token 与禁用态 | 待做 | `cd apps\crawler; node --test test/quota.test.ts; $LASTEXITCODE` |
