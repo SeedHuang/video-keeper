@@ -1,0 +1,186 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import type { DatabaseSync } from 'node:sqlite'
+import { createLogger, createToken, isAuthorized } from './auth.ts'
+import { healthRoute } from './routes/health.ts'
+import { shutdownRoute } from './routes/shutdown.ts'
+import type { Ctx, HttpReply, Route, SidecarLogger } from './types.ts'
+import { SHUTDOWN_TIMEOUT_MS } from '../lifecycle.ts'
+
+export const SIDECAR_VERSION = '0.0.0'
+export const SIDECAR_HOST = '127.0.0.1'
+
+export interface SidecarOptions {
+  db: DatabaseSync
+  token?: string
+  version?: string
+  logger?: SidecarLogger
+  now?: () => number
+  /** `POST /shutdown` 的收摊上限，默认 5000ms */
+  shutdownTimeoutMs?: number
+  onShutdown?: (info: { elapsedMs: number; timedOut: boolean }) => void
+  routes?: Route[]
+}
+
+export interface Sidecar {
+  server: Server
+  host: string
+  port: number
+  token: string
+  /** 收摊完成后 resolve 为耗时；未触发 `shutdown` 时一直是 pending */
+  closed: Promise<{ elapsedMs: number }>
+  close: () => Promise<{ elapsedMs: number }>
+}
+
+function matchPath(pattern: string, pathname: string): Record<string, string> | null {
+  const want = pattern.split('/')
+  const got = pathname.split('/')
+  if (want.length !== got.length) return null
+  const params: Record<string, string> = {}
+  for (let i = 0; i < want.length; i += 1) {
+    const w = want[i]
+    const g = got[i]
+    if (w.startsWith(':')) {
+      params[w.slice(1)] = decodeURIComponent(g)
+      continue
+    }
+    if (w !== g) return null
+  }
+  return params
+}
+
+async function readBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = []
+  for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer))
+  const raw = Buffer.concat(chunks).toString('utf8').trim()
+  if (raw === '') return undefined
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  const text = JSON.stringify(body ?? {})
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(text),
+  })
+  res.end(text)
+}
+
+/** 起一个只绑 loopback 的 sidecar；端口由系统分配（`port: 0`） */
+export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
+  const token = opts.token ?? createToken()
+  const now = opts.now ?? (() => Date.now())
+  const startedAt = now()
+  const logger = opts.logger ?? createLogger()
+  const shutdownTimeoutMs = opts.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS
+
+  let closing: Promise<{ elapsedMs: number }> | null = null
+  let signalClosed: (info: { elapsedMs: number }) => void = () => {}
+  const closed = new Promise<{ elapsedMs: number }>((resolve) => {
+    signalClosed = resolve
+  })
+
+  const server: Server = createServer((req, res) => {
+    void handle(req, res)
+  })
+
+  const stop = (): Promise<{ elapsedMs: number }> => {
+    if (closing) return closing
+    const t0 = now()
+    closing = new Promise<{ elapsedMs: number }>((resolve) => {
+      let settled = false
+      let timer: NodeJS.Timeout | undefined
+      const finish = (timedOut: boolean): void => {
+        if (settled) return
+        settled = true
+        if (timer) clearTimeout(timer)
+        const info = { elapsedMs: now() - t0 }
+        logger.info('shutdown complete', { elapsedMs: info.elapsedMs, timedOut })
+        resolve(info)
+        signalClosed(info)
+        opts.onShutdown?.({ ...info, timedOut })
+      }
+      timer = setTimeout(() => finish(true), shutdownTimeoutMs)
+      timer.unref?.()
+      if (!server.listening) {
+        finish(false)
+        return
+      }
+      server.close(() => finish(false))
+    })
+    return closing
+  }
+
+  const routes: Route[] = [...(opts.routes ?? []), healthRoute(opts.version ?? SIDECAR_VERSION), shutdownRoute(() => void stop())]
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const method = req.method ?? 'GET'
+    const url = new URL(req.url ?? '/', `http://${SIDECAR_HOST}`)
+    let params: Record<string, string> | null = null
+    const route = routes.find((r) => {
+      if (r.method !== method) return false
+      params = matchPath(r.path, url.pathname)
+      return params !== null
+    })
+
+    if (!route) {
+      logger.info('request', { method, path: url.pathname, status: 404 })
+      send(res, 404, { error: 'not_found', message: `路由不存在：${method} ${url.pathname}` })
+      return
+    }
+
+    if (route.auth !== false && !isAuthorized(req.headers.authorization, token)) {
+      // 401 只回 error 一个字段；也不记 Authorization 头
+      logger.warn('unauthorized', { method, path: url.pathname })
+      send(res, 401, { error: 'unauthorized' })
+      return
+    }
+
+    const ctx: Ctx = {
+      db: opts.db,
+      now,
+      startedAt,
+      logger,
+      params: params ?? {},
+      query: url.searchParams,
+      body: await readBody(req),
+      token,
+    }
+
+    let reply: HttpReply
+    try {
+      reply = await route.handler(ctx)
+    } catch (err) {
+      logger.error('handler failed', { method, path: url.pathname, message: (err as Error).message })
+      send(res, 500, { error: 'E_INTERNAL', message: (err as Error).message })
+      return
+    }
+
+    logger.info('request', { method, path: url.pathname, status: reply.status })
+    send(res, reply.status, reply.body)
+    reply.after?.()
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error): void => reject(err)
+    server.once('error', onError)
+    server.listen({ host: SIDECAR_HOST, port: 0 }, () => {
+      server.off('error', onError)
+      resolve()
+    })
+  })
+
+  const address = server.address() as AddressInfo
+  return {
+    server,
+    host: SIDECAR_HOST,
+    port: address.port,
+    token,
+    closed,
+    close: stop,
+  }
+}

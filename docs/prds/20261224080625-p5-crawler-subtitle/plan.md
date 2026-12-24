@@ -67,10 +67,10 @@
 ## Task 2: sidecar 骨架（token + `/health` + 启动复位 + 单实例）（B0）
 
 **目的**：sidecar 起得来、只绑 loopback、401 可判、崩溃后不留假 `running`。**文件**：`apps/crawler/src/main.ts`、`src/http/{server,auth}.ts`、`src/http/routes/health.ts`、`src/db/recover.ts`、`src/lifecycle.ts`、`apps/crawler/test/sidecar.test.ts`（全建）
-- [ ] `server.ts` 用 `node:http` `listen({ host: '127.0.0.1', port: 0 })`；`auth.ts` 每次启动 `randomBytes(24)`，`Authorization` 缺失或不等回 401 且 body 只有 `error`，logger 可注入（S-05、S-06）
-- [ ] `health.ts` 回 `{ ok, version, uptimeMs }`；`main.ts` 建库后 `PRAGMA busy_timeout = 5000`，stdout 首行打 `{"ready":true,"port":<n>,"token":"<t>"}`（S-07）
-- [ ] `recover.ts` 启动事务内把 `running` 全改 `interrupted`（`finished_at` 保持 `NULL`、`done_items` 不动）；`lifecycle.ts` 导出 `decideOnQuit`、`shouldRestart(attempts < 3)`、`POST /shutdown` 5000ms 上限（S-08、S-31）
-- [ ] `sidecar.test.ts` 断言名 `binds loopback only`（断 `server.address().address`）/ `health returns version` / `rejects missing token` / `token not logged` / `resets running to interrupted`；第二实例必拒
+- [x] `server.ts` 用 `node:http` `listen({ host: '127.0.0.1', port: 0 })`；`auth.ts` 每次启动 `randomBytes(24)`，`Authorization` 缺失或不等回 401 且 body 只有 `error`，logger 可注入（S-05、S-06）
+- [x] `health.ts` 回 `{ ok, version, uptimeMs }`；`main.ts` 建库后 `PRAGMA busy_timeout = 5000`，stdout 首行打 `{"ready":true,"port":<n>,"token":"<t>"}`（S-07）
+- [x] `recover.ts` 启动事务内把 `running` 全改 `interrupted`（`finished_at` 保持 `NULL`、`done_items` 不动）；`lifecycle.ts` 导出 `decideOnQuit`、`shouldRestart(attempts < 3)`、`POST /shutdown` 5000ms 上限（S-08、S-31）
+- [x] `sidecar.test.ts` 断言名 `binds loopback only`（断 `server.address().address`）/ `health returns version` / `rejects missing token` / `token not logged` / `resets running to interrupted`；第二实例必拒
 
 **验收**：`cd apps\crawler; node --test test/sidecar.test.ts; $LASTEXITCODE` → `0`，输出含 `# fail 0`
 **完成判据**：TC-B0-04 / TC-B0-05 / TC-B0-06；**回滚**：不启动 supervisor 即整页只读，删 `src/http` 与 `src/lifecycle.ts`
@@ -266,7 +266,7 @@
 | 批次 | Task | 状态 | 证据命令 |
 |---|---|---|---|
 | B0 | Task 1 六表四索引 | 已完成 | `cd apps\crawler; node --test test/db.test.ts; $LASTEXITCODE` |
-| B0 | Task 2 sidecar 骨架 | 待做 | `cd apps\crawler; node --test test/sidecar.test.ts; $LASTEXITCODE` |
+| B0 | Task 2 sidecar 骨架 | 已完成 | `cd apps\crawler; node --test test/sidecar.test.ts; $LASTEXITCODE` |
 | B0 | Task 3 配方两层校验 | 待做 | `cd apps\crawler; node --test test/recipe.test.ts; $LASTEXITCODE` |
 | B0 | Task 4 协议包 8 码 | 待做 | `cd packages\protocol; node --test test/errors.test.ts; $LASTEXITCODE` |
 | B1 | Task 5 配方 CRUD | 待做 | `cd apps\crawler; node --test test/sources.test.ts; $LASTEXITCODE` |
