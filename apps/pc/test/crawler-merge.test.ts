@@ -5,9 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ensureDatabases } from '../src/main/db/migrate.ts'
+import { createAccount, findAccount } from '../src/main/account/store.ts'
+import { issueSession } from '../src/main/auth/session.ts'
+import { systemClock } from '../src/main/clock.ts'
 import { scanAll } from '../src/main/library/scan.ts'
 import { bindAll } from '../src/main/library/bind.ts'
 import { MERGE_OVERRIDE_PREFIX, mergeConfirmed, type MergeItem } from '../src/main/library/merge.ts'
+import type { CrawlerSidecar } from '../src/main/server/routes/crawler.ts'
+import { startTestServer } from './helpers/server.ts'
 
 function makeRoot(): { root: string; db: DatabaseSync } {
   const root = mkdtempSync(join(tmpdir(), 'keeper-merge-'))
@@ -174,4 +179,96 @@ test('P5 TC-B2-11 idempotent merge keeps version', () => {
   assert.equal((changed as { changed: boolean }).changed, true, '内容真有变化才 +1')
   assert.equal(dataVersion(db), version + 1)
   db.close()
+})
+
+function userDbWithSession(root: string): { userDb: DatabaseSync; token: string } {
+  const userDb = new DatabaseSync(join(root, 'user.db'))
+  createAccount(userDb, 'admin', 'Keeper2026pw', Date.now())
+  const session = issueSession(userDb, findAccount(userDb, 'admin')!.account_id, systemClock)
+  return { userDb, token: session.token as string }
+}
+
+test('P5 TC-B2-10 sidecar down returns 503 not zero counts', async () => {
+  const { root, db } = makeRoot()
+  const { userDb, token } = userDbWithSession(root)
+  const down: CrawlerSidecar = {
+    isUp: () => false,
+    proxy: async () => {
+      throw new Error('E_SIDECAR_DOWN')
+    },
+    request: async () => {
+      throw new Error('E_SIDECAR_DOWN')
+    },
+  }
+  const server = await startTestServer({ root, db: userDb, libraryDb: db, crawlerSidecar: down })
+  const base = `http://127.0.0.1:${server.port}`
+  const headers = { 'x-keeper-token': token }
+  try {
+    const overview = await fetch(`${base}/api/crawler/overview`, { headers })
+    const body = (await overview.json()) as Record<string, unknown>
+    assert.equal(overview.status, 503, 'sidecar 未握手回 503')
+    assert.equal(body.error, 'E_SIDECAR_DOWN')
+    assert.equal(body.jobs, undefined, '不返回「0 个任务」的假计数')
+
+    const merge = await fetch(`${base}/api/crawler/merge`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    assert.equal(merge.status, 503)
+    assert.equal(((await merge.json()) as Record<string, unknown>).error, 'E_SIDECAR_DOWN')
+
+    const anonymous = await fetch(`${base}/api/crawler/overview`)
+    assert.equal(anonymous.status, 401, '未登录一律 401')
+  } finally {
+    await server.close()
+    userDb.close()
+    db.close()
+  }
+})
+
+test('P5 TC-B2-10 merge route writes title only for confirmed', async () => {
+  const { root, db } = makeRoot()
+  seed(root, db)
+  writeFileSync(join(root, 'config.json'), JSON.stringify({ resourcePath: root }), 'utf8')
+  const ip = ipRow(db)
+  const { userDb, token } = userDbWithSession(root)
+
+  const calls: string[] = []
+  const sidecar: CrawlerSidecar = {
+    isUp: () => true,
+    proxy: async () => ({ status: 200, body: {} }),
+    request: async <T,>(path: string): Promise<T> => {
+      calls.push(path)
+      if (path.startsWith('/results?status=confirmed')) {
+        return {
+          items: [
+            { id: 'r-1', title: '流浪地球', year: 2019, matchStatus: 'confirmed', matchedIpId: ip.id },
+            { id: 'r-2', title: '不该进分片', year: 2020, matchStatus: 'pending', matchedIpId: ip.id },
+          ],
+        } as T
+      }
+      return {} as T
+    },
+  }
+  const server = await startTestServer({ root, db: userDb, libraryDb: db, crawlerSidecar: sidecar })
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/api/crawler/merge`, {
+      method: 'POST',
+      headers: { 'x-keeper-token': token, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    const body = (await res.json()) as Record<string, unknown>
+    assert.equal(res.status, 200)
+    assert.equal(body.ok, true)
+    assert.equal(body.applied, 1, '只有 confirmed 一条被合并')
+    assert.equal(body.dataVersion, 1)
+    assert.equal(ipRow(db).title, '流浪地球')
+    assert.ok(calls.includes('/results/r-1/ack-merged'), '成功后 ack-merged 只记日志')
+    assert.ok(!calls.some((p) => p.includes('r-2')), 'pending 那条不进入合并流程')
+  } finally {
+    await server.close()
+    userDb.close()
+    db.close()
+  }
 })

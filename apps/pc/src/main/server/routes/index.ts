@@ -6,6 +6,7 @@ import { createConfigService, type ConfigService } from '../../config/settings.t
 import type { Logger } from '../../logging/logger.ts'
 import { registerAuth } from './auth.ts'
 import { registerConfig } from './config.ts'
+import { registerCrawler, type CrawlerSecrets, type CrawlerSidecar } from './crawler.ts'
 import { registerDevices } from './devices.ts'
 import { registerLibrary } from './library.ts'
 import { registerMedia } from './media.ts'
@@ -26,6 +27,9 @@ export interface RouteDeps {
   syncDb?: DatabaseSync
   deviceId?: string
   repoRoot?: string
+  /** crawler sidecar：给了才注册 `/api/crawler/*` 这组转发 */
+  crawlerSidecar?: CrawlerSidecar
+  crawlerSecrets?: CrawlerSecrets
 }
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
@@ -56,4 +60,15 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     dataRoot: deps.root,
     deviceId: deps.deviceId ?? 'local-pc',
   })
+  if (deps.crawlerSidecar) {
+    registerCrawler(app, {
+      db: deps.db,
+      libraryDb: deps.libraryDb ?? deps.db,
+      clock,
+      config,
+      deviceId: deps.deviceId ?? 'local-pc',
+      sidecar: deps.crawlerSidecar,
+      secrets: deps.crawlerSecrets,
+    })
+  }
 }

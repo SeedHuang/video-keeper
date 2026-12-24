@@ -140,6 +140,29 @@ export class CrawlerSupervisor {
     return handshake
   }
 
+  /** 握手是否还在（页面据此区分「服务没起」与「真的 0 个任务」） */
+  isUp(): boolean {
+    return this.handshake !== null
+  }
+
+  /** 原样转发：状态码与 body 都不改写，供 `/api/crawler/*` 用 */
+  async proxy(
+    path: string,
+    init: { method?: string; body?: unknown } = {},
+  ): Promise<{ status: number; body: unknown }> {
+    if (!this.handshake) throw new Error('E_SIDECAR_DOWN')
+    const headers: Record<string, string> = { authorization: `Bearer ${this.handshake.token}` }
+    const body = init.body === undefined ? undefined : JSON.stringify(init.body)
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    const res = await this.call(`http://127.0.0.1:${this.handshake.port}${path}`, {
+      method: init.method ?? 'GET',
+      headers,
+      ...(body === undefined ? {} : { body }),
+    })
+    const text = await res.text()
+    return { status: res.status, body: text === '' ? {} : (JSON.parse(text) as unknown) }
+  }
+
   async request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
     if (!this.handshake) throw new Error('E_SIDECAR_DOWN')
     const headers: Record<string, string> = { authorization: `Bearer ${this.handshake.token}` }

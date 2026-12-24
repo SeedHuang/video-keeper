@@ -3,6 +3,10 @@ export interface KeeperApi {
   window: { hide(): Promise<void>; show(): Promise<void> }
   notify: { send(payload: { title: string; body: string }): Promise<boolean> }
   shell: { openPath(path: string): Promise<boolean> }
+  crawler: {
+    saveToken(token: string): Promise<boolean>
+    secretsStatus(): Promise<{ provider: string; configured: boolean } | null>
+  }
 }
 
 type Invoke = (channel: string, ...args: unknown[]) => Promise<unknown>
@@ -35,6 +39,15 @@ export function createKeeperApi(invoke: Invoke): KeeperApi {
     },
     shell: {
       openPath: (path) => safe<boolean>(() => invoke('shell:openPath', path), false),
+    },
+    crawler: {
+      // token 只进主进程（safeStorage），不回落 renderer
+      saveToken: (token) => {
+        if (typeof token !== 'string' || token === '') return Promise.resolve(false)
+        return safe<boolean>(() => invoke('crawler:saveToken', token), false)
+      },
+      secretsStatus: () =>
+        safe<{ provider: string; configured: boolean } | null>(() => invoke('crawler:secretsStatus'), null),
     },
   }
 }

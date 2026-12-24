@@ -166,9 +166,9 @@
 ## Task 12: 主进程 `/api/crawler/*` 转发（B2）
 
 **目的**：页面只打 7311、主进程带 token 转发、sidecar 未起回 `503 E_SIDECAR_DOWN` 而不是「0 个任务」。**文件**：`apps/pc/src/main/server/routes/crawler.ts`（建）、`routes/index.ts`（改）、`src/main/index.ts`（改）、`src/preload/index.ts`（改）
-- [ ] `routes/crawler.ts` 提供 `overview` / `sources*` / `validate` / `jobs*` / `results*` / `merge` / `subtitle-jobs*` / `subtitle-token` / `secrets-status`，鉴权与错误形态沿用 `routes/library.ts`
-- [ ] sidecar 未握手时整组回 `503` 且 `error = 'E_SIDECAR_DOWN'`，不返回计数 0；`merge` 先 `GET /results?status=confirmed` 取值再调 `mergeConfirmed`，失败回 `revert to pending`
-- [ ] `main/index.ts` 在 `startServer` 之后、页面加载之前 `supervisor.start()`；`preload/index.ts` 声明 token 写入与配方导入 IPC
+- [x] `routes/crawler.ts` 提供 `overview` / `sources*` / `validate` / `jobs*` / `results*` / `merge` / `subtitle-jobs*` / `subtitle-token` / `secrets-status`，鉴权与错误形态沿用 `routes/library.ts`（`subtitle-token` / `secrets-status` 先按「未配置」形态落地，实体存储随 B3 Task 17 的 `secrets.ts` 注入）
+- [x] sidecar 未握手时整组回 `503` 且 `error = 'E_SIDECAR_DOWN'`，不返回计数 0；`merge` 先 `GET /results?status=confirmed` 取值再调 `mergeConfirmed`，失败回 `revert to pending`
+- [x] `main/index.ts` 在 `startServer` 之后、页面加载之前 `supervisor.start()`；`preload/index.ts` 声明 token 写入与配方导入 IPC
 
 **验收**：`cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` → `0`；`Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` 命中行不含 `DatabaseSync(`
 **完成判据**：TC-B2-10（与 Task 11 共用 `test/crawler-merge.test.ts`）；**回滚**：摘 `routes/index.ts` 注册行，页面回资源库页，sidecar 照常跑
@@ -276,7 +276,7 @@
 | B2 | Task 9 匹配与置信度 | 已完成 | `cd apps\crawler; node --test test/match.test.ts; $LASTEXITCODE` |
 | B2 | Task 10 待确认 / 批量确认 | 已完成 | `cd apps\crawler; node --test test/confirm.test.ts; $LASTEXITCODE` |
 | B2 | Task 11 合并进 `ipinfo` | 已完成 | `cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` |
-| B2 | Task 12 `/api/crawler/*` 转发 | 待做 | `Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` → 不含 `DatabaseSync(` |
+| B2 | Task 12 `/api/crawler/*` 转发 | 已完成 | `Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` → 不含 `DatabaseSync(` |
 | B3 | Task 13 provider + assrt | 待做 | `cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` |
 | B3 | Task 14 入队 / 缓存 / 令牌桶 | 待做 | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE`；`node --test test/quota.test.ts; $LASTEXITCODE` |
 | B3 | Task 15 打分 / 落盘 / ZIP / 物料 | 待做 | `cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` |

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { hasActiveSession } from './auth/session.ts'
 import { systemClock } from './clock.ts'
 import { ConfigError, createConfigService } from './config/settings.ts'
+import { CrawlerSupervisor } from './crawler/supervisor.ts'
 import { bindAll } from './library/bind.ts'
 import { reconcile } from './library/reconcile.ts'
 import { scanAll } from './library/scan.ts'
@@ -57,6 +58,7 @@ app.whenReady().then(async () => {
     libraryDb = new DatabaseSync(join(root, 'library.db'))
     const syncDb = new DatabaseSync(join(root, 'sync.db'))
     const config = createConfigService({ root, logger })
+    const supervisor = new CrawlerSupervisor({ dataRoot: root })
     await startServer({
       port: 7311,
       retries: 3,
@@ -69,8 +71,16 @@ app.whenReady().then(async () => {
           syncDb,
           logger,
           config,
+          crawlerSidecar: supervisor,
         }),
     })
+
+    // sidecar 在 7311 起服之后、页面加载之前拉起；起不来只降级，不挡应用启动
+    try {
+      await supervisor.start()
+    } catch (err) {
+      logger.warn('抓取服务未启动', { err: String(err) })
+    }
 
     // 启动即对账一次：扫描 → 绑定 → 分片 → 异步探测
     try {
