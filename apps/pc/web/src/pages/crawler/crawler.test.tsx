@@ -287,6 +287,48 @@ describe('TC-039 深链 ?tab=pending 一次到位', () => {
   })
 })
 
+describe('TC-040 非法/空 tab 落任务 Tab', () => {
+  it('?tab=not-a-tab 与 ?tab= 都落 jobs，不抛错、console.error 0', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubCrawler()
+    const first = renderAt('/crawler?tab=not-a-tab')
+    await screen.findByTestId('crawler.tab.jobs')
+    expect(screen.getByTestId('crawler.tab.jobs')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('crawler.panel-jobs')).not.toHaveAttribute('hidden')
+    expect(screen.getByTestId('crawler.panel-pending')).toHaveAttribute('hidden')
+    first.unmount()
+
+    renderAt('/crawler?tab=')
+    await screen.findByTestId('crawler.tab.jobs')
+    expect(screen.getByTestId('crawler.tab.jobs')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('crawler.panel-jobs')).not.toHaveAttribute('hidden')
+    expect(screen.getByTestId('crawler.panel-subtitles')).toHaveAttribute('hidden')
+    expect(errorSpy).toHaveBeenCalledTimes(0)
+  })
+})
+
+describe('TC-041 刷新（重新挂载）后 ?tab=subtitles 仍停字幕 Tab', () => {
+  it('卸载后以同一 initialEntry 重新挂载：Tab 状态来自 URL 且重新拉 subtitle-jobs', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchMock = stubCrawler()
+    const first = renderAt('/crawler?tab=subtitles')
+    await screen.findByTestId('crawler.row.s1')
+    expect(screen.getByTestId('crawler.tab.subtitles')).toHaveAttribute('aria-selected', 'true')
+    const subsCalls = () =>
+      fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/crawler/subtitle-jobs')).length
+    const before = subsCalls()
+    first.unmount()
+
+    renderAt('/crawler?tab=subtitles')
+    expect(await screen.findByTestId('crawler.row.s1')).toBeInTheDocument()
+    expect(screen.getByTestId('crawler.tab.subtitles')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('crawler.panel-subtitles')).not.toHaveAttribute('hidden')
+    expect(screen.getByTestId('crawler.panel-jobs')).toHaveAttribute('hidden')
+    await waitFor(() => expect(subsCalls()).toBeGreaterThan(before))
+    expect(errorSpy).toHaveBeenCalledTimes(0)
+  })
+})
+
 describe('切换 Tab 写回 URL（不整页刷新）', () => {
   it('点待确认 Tab 后 URL 变为 ?tab=pending，并发出待确认列表请求', async () => {
     const fetchMock = stubCrawler()

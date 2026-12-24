@@ -81,7 +81,8 @@ describe('TC-029 ?path= 落 byFile 并开抽屉', () => {
     expect(screen.getByTestId('library.drawer')).toHaveTextContent('a.mp4')
   })
 
-  it('view=byIp 但带非空 path 仍落 byFile（path 优先）', async () => {
+  // TC-041 突变说明：把 index.tsx resolveLibraryView 的 path 优先分支删掉后，本用例（及 TC-039 复跑）必红
+  it('TC-041 view=byIp 但带非空 path 仍落 byFile（path 优先）且抽屉打开', async () => {
     stubFetch((url) => {
       if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
       if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
@@ -113,7 +114,7 @@ describe('TC-029 ?path= 落 byFile 并开抽屉', () => {
     expect(await screen.findByTestId('library.file-drawer')).toHaveTextContent('中文%20 文件.mp4')
   })
 
-  it('?path= 空串落 byIp，不打开抽屉且任何请求都不带 path 参数', async () => {
+  it('TC-041 ?path= 空串落 byIp，不打开抽屉且任何请求都不带 path 参数', async () => {
     const fetchMock = stubFetch((url) => {
       if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
       if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
@@ -145,6 +146,56 @@ describe('resolveLibraryView 深链解析', () => {
     expect(
       resolveLibraryView(new URLSearchParams(`view=byIp&path=${encodeURIComponent('D:\\media\\中文%20 文件.mp4')}`)),
     ).toBe('byFile')
+  })
+})
+
+describe('TC-039 深链 ?view=byFile&path= 落 byFile 并开文件抽屉（与 TC-029 同断言复跑）', () => {
+  it('按文件视图、列表请求带 path、文件抽屉打开且含文件名', async () => {
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 1, fileCount: 1 })
+      const files = filesStub([FILE_ROW])(url)
+      if (files !== undefined) return files
+      return jsonResponse({ items: [] })
+    })
+    renderAt('/library?view=byFile&path=D:/media/a.mp4')
+
+    await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按文件'))
+    const activeChip = screen.getByTestId('library.view-chips').querySelector('[aria-pressed="true"]')
+    expect(activeChip).not.toBeNull()
+    expect(activeChip).toHaveTextContent('按文件')
+
+    await waitFor(() => expect(callsTo(fetchMock, '/api/library/files').length).toBeGreaterThan(0))
+    expect(
+      callsTo(fetchMock, '/api/library/files').some((call) => queryOf(String(call[0])).get('path') === 'D:/media/a.mp4'),
+    ).toBe(true)
+    expect(await screen.findByTestId('library.file-drawer')).toHaveTextContent('a.mp4')
+    expect(screen.getByTestId('library.file-drawer')).not.toHaveAttribute('hidden')
+    expect(screen.getByTestId('library.drawer')).toHaveClass('on')
+  })
+})
+
+describe('TC-040 非法 view 落按作品，不白屏不抛错', () => {
+  it('?view=not-a-view → 按作品视图、页面可见、无请求带非法 view 值、console.error 0', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 0, reclaimableBytes: 0, ipCount: 0, fileCount: 0 })
+      return jsonResponse({ items: [], counts: {} })
+    })
+    renderAt('/library?view=not-a-view')
+
+    await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按作品'))
+    expect(screen.getByTestId('page.library')).toBeInTheDocument()
+    const activeChip = screen.getByTestId('library.view-chips').querySelector('[aria-pressed="true"]')
+    expect(activeChip).not.toBeNull()
+    expect(activeChip).toHaveTextContent('按作品')
+    await waitFor(() => expect(callsTo(fetchMock, '/api/library/ips').length).toBeGreaterThan(0))
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('not-a-view'))).toBe(false)
+    expect(screen.getByTestId('library.drawer')).not.toHaveClass('on')
+    expect(errorSpy).toHaveBeenCalledTimes(0)
   })
 })
 

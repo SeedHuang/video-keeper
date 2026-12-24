@@ -337,3 +337,48 @@ describe('失败兜底与试跑', () => {
     expect(screen.getByTestId('recipes.trial-error')).not.toBeVisible()
   })
 })
+
+describe('TC-039 深链 ?id=r1 命中打开对应配方抽屉', () => {
+  it('先等清单加载再按 id 命中，打开编辑抽屉且标题为配方名，详情 GET 1 次', async () => {
+    const { methods } = stubApi()
+    renderRecipes('/recipes?id=r1')
+
+    await waitFor(() => expect(screen.getByTestId('recipes.name')).toHaveValue('站点A'))
+    expect(screen.getByTestId('recipes.drawer')).toBeVisible()
+    expect(within(screen.getByTestId('recipes.drawer')).getByRole('heading', { name: '站点A' })).toBeInTheDocument()
+    expect(screen.getByTestId('recipes.id')).toHaveValue('r1')
+    expect(screen.getByTestId('recipes.id')).toBeDisabled()
+    expect(methods.filter((m) => m === 'GET /api/crawler/sources/r1')).toHaveLength(1)
+    // 先 GET 清单再 GET 详情
+    expect(methods.indexOf('GET /api/crawler/sources/r1')).toBeGreaterThan(methods.indexOf('GET /api/crawler/sources'))
+    expect(screen.getByTestId('recipes.import-hint')).not.toBeVisible()
+  })
+})
+
+describe('TC-040 非法/空 id 兜底，不打开抽屉且不抛错', () => {
+  it('?id=does-not-exist → 不开抽屉，import-hint 可见且匹配 /不存在|已删除|刷新/，console.error 0', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { methods } = stubApi()
+    renderRecipes('/recipes?id=does-not-exist')
+
+    await screen.findByTestId('recipes.edit.r1')
+    await waitFor(() => expect(screen.getByTestId('recipes.import-hint')).toBeVisible())
+    expect(screen.getByTestId('recipes.import-hint')).toHaveTextContent(/不存在|已删除|刷新/)
+    expect(screen.getByTestId('recipes.drawer')).not.toBeVisible()
+    expect(methods.some((m) => m.startsWith('GET /api/crawler/sources/'))).toBe(false)
+    expect(errorSpy).toHaveBeenCalledTimes(0)
+  })
+
+  it('?id= 空值 → 视为没有目标：不开抽屉、不请求详情、不抛错，console.error 0', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { methods } = stubApi()
+    renderRecipes('/recipes?id=')
+
+    await screen.findByTestId('recipes.edit.r1')
+    await waitFor(() => expect(methods.filter((m) => m === 'GET /api/crawler/sources')).toHaveLength(1))
+    expect(screen.getByTestId('recipes.drawer')).not.toBeVisible()
+    expect(screen.getByTestId('recipes.import-hint')).not.toBeVisible()
+    expect(methods.some((m) => m.startsWith('GET /api/crawler/sources/'))).toBe(false)
+    expect(errorSpy).toHaveBeenCalledTimes(0)
+  })
+})
