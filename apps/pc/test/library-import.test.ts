@@ -8,7 +8,7 @@ import { createAccount, findAccount } from '../src/main/account/store.ts'
 import { issueSession } from '../src/main/auth/session.ts'
 import { systemClock } from '../src/main/clock.ts'
 import { ensureDatabases } from '../src/main/db/migrate.ts'
-import { ImportService, mediaDirFor, uniqueName, type ImportTaskState } from '../src/main/library/import.ts'
+import { ImportService, copyFileStream, mediaDirFor, uniqueName, type ImportTaskState } from '../src/main/library/import.ts'
 import { startTestServer } from './helpers/server.ts'
 
 function setup() {
@@ -129,6 +129,53 @@ test('P5 TC-B3-20 进度可见且可取消，取消不留半成品', async () =>
     assert.equal(task.phase, 'canceled')
     const dir = join(resource, 'media', 'video')
     assert.deepEqual(existsSync(dir) ? readdirSync(dir) : [], [], '取消后不留目标文件与 .part')
+  } finally {
+    libraryDb.close()
+  }
+})
+
+test('P5 TC-B3-22 写流失败不会挂起或崩溃，且不留半成品', async () => {
+  const { source, resource } = setup()
+  const input = join(source, 'a.mkv')
+  writeFileSync(input, Buffer.alloc(1024, 7))
+  const part = join(resource, 'no-such-dir', 'a.mkv.part')
+  await assert.rejects(
+    () => copyFileStream(input, part, () => {}, () => false),
+    /ENOENT/,
+    '目标目录不可写时以异常返回，而不是未捕获 error 或永久挂起',
+  )
+  assert.equal(existsSync(part), false, '失败不留 .part')
+})
+
+test('P5 TC-B3-23 探测失败不改整批终态，索引后不可再取消', async () => {
+  const { libraryDb, resource, source } = setup()
+  try {
+    const video = join(source, 'probe.mkv')
+    writeFileSync(video, Buffer.alloc(256, 5))
+
+    const probeControl: { release: (() => void) | null } = { release: null }
+    const service = new ImportService({
+      libraryDb,
+      resourceRoot: () => resource,
+      probe: () =>
+        new Promise<void>((_resolve, reject) => {
+          probeControl.release = () => reject(new Error('ffprobe crashed'))
+        }),
+    })
+    const task = service.enqueue([video])
+    await new Promise<void>((resolve) => {
+      const tick = (): void => {
+        if (service.get(task.id)?.phase === 'probing') return resolve()
+        setTimeout(tick, 10)
+      }
+      tick()
+    })
+    assert.equal(service.cancel(task.id), false, '进入探测阶段后不允许取消')
+    probeControl.release?.()
+    const done = await waitDone(service, task.id)
+    assert.equal(done.phase, 'done', '探测失败不把整批标 failed')
+    assert.match(done.probeError ?? '', /ffprobe crashed/)
+    assert.equal(done.files[0].status, 'done')
   } finally {
     libraryDb.close()
   }

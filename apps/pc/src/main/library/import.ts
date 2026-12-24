@@ -54,6 +54,8 @@ export interface ImportTaskState {
   files: ImportFileState[]
   scanned: number
   error: string | null
+  /** 探测阶段失败只记录在这里，不把整批导入标失败 */
+  probeError: string | null
   startedAt: number
   finishedAt: number | null
 }
@@ -77,7 +79,7 @@ export type ImportPhaseListener = (task: ImportTaskState) => void
 const CHUNK = 512 * 1024
 
 /** 流式复制到 `<目标>.part` 再 rename：中途取消/失败不留半成品 */
-async function copyStream(
+export async function copyFileStream(
   source: string,
   part: string,
   onChunk: (n: number) => void,
@@ -85,8 +87,15 @@ async function copyStream(
 ): Promise<boolean> {
   const read = createReadStream(source, { highWaterMark: CHUNK })
   const write = createWriteStream(part)
+  // 写流必须全程挂 error 监听：磁盘满/权限失败时否则会抛未捕获 'error' 让主进程崩溃
+  let writeError: Error | null = null
+  const onWriteError = (err: Error): void => {
+    writeError = err
+  }
+  write.on('error', onWriteError)
   try {
     for await (const chunk of read) {
+      if (writeError !== null) throw writeError
       if (isCanceled()) {
         read.destroy()
         write.destroy()
@@ -95,11 +104,28 @@ async function copyStream(
       }
       const ok = write.write(chunk)
       onChunk((chunk as Buffer).length)
-      if (!ok) await new Promise<void>((resolve) => write.once('drain', resolve))
+      if (!ok) {
+        await new Promise<void>((resolve, reject) => {
+          const cleanup = (): void => {
+            write.off('drain', onDrain)
+            write.off('error', onError)
+          }
+          const onDrain = (): void => {
+            cleanup()
+            resolve()
+          }
+          const onError = (err: Error): void => {
+            cleanup()
+            reject(err)
+          }
+          write.once('drain', onDrain)
+          write.once('error', onError)
+        })
+      }
     }
     await new Promise<void>((resolve, reject) => {
       write.end(() => resolve())
-      write.on('error', reject)
+      write.once('error', reject)
     })
     return true
   } catch (err) {
@@ -107,6 +133,8 @@ async function copyStream(
     write.destroy()
     rmSync(part, { force: true })
     throw err
+  } finally {
+    write.off('error', onWriteError)
   }
 }
 
@@ -136,7 +164,7 @@ export class ImportService {
     this.deviceId = options.deviceId ?? 'local-pc'
     this.probe = options.probe ?? null
     this.hashFile = options.hashFile ?? ((absPath) => fileHash(absPath))
-    this.copy = options.copyImpl ?? copyStream
+    this.copy = options.copyImpl ?? copyFileStream
   }
 
   onChange(listener: ImportPhaseListener): void {
@@ -154,7 +182,8 @@ export class ImportService {
 
   cancel(id: string): boolean {
     const task = this.tasks.find((item) => item.id === id)
-    if (task === undefined || task.phase === 'done' || task.phase === 'canceled' || task.phase === 'failed') return false
+    // 只有复制阶段可取消；进入索引/探测后文件已落盘，再“取消”只会让状态与事实不符
+    if (task === undefined || task.phase !== 'copying') return false
     this.canceled.add(id)
     return true
   }
@@ -178,6 +207,7 @@ export class ImportService {
       files,
       scanned: 0,
       error: null,
+      probeError: null,
       startedAt: this.now(),
       finishedAt: null,
     }
@@ -232,11 +262,22 @@ export class ImportService {
         if (this.probe !== null) {
           task.phase = 'probing'
           this.emit(task)
-          await this.probe()
+          try {
+            await this.probe()
+          } catch (err) {
+            // 探测失败只记录，不改整批终态：文件与索引已经成功
+            task.probeError = (err as Error).message
+          }
         }
       }
-      task.phase = this.canceled.has(task.id) ? 'canceled' : 'done'
+      task.phase = task.files.some((file) => file.status === 'canceled') ? 'canceled' : 'done'
     } catch (err) {
+      for (const file of task.files) {
+        if (file.status === 'copying') {
+          file.status = 'failed'
+          file.reason = `导入中断：${(err as Error).message}`
+        }
+      }
       task.phase = 'failed'
       task.error = (err as Error).message
     } finally {

@@ -11,11 +11,11 @@ export function createMainWindow(state: ShellState): BrowserWindow {
     height: 760,
     show: false,
     webPreferences: {
-      preload: join(import.meta.dirname, '../preload/entry.js'),
+      // 沙箱化 preload 必须是单文件 CJS：由 scripts/build-preload.cjs 从 dist/preload 合成
+      preload: join(import.meta.dirname, '../preload-cjs/entry.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      // ESM preload 需要关闭 sandbox；渲染进程仍与 Node 隔离（contextIsolation + 无 nodeIntegration）
-      sandbox: false,
+      sandbox: true,
     },
   })
 

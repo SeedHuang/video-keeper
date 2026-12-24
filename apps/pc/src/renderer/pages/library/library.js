@@ -287,7 +287,8 @@ function renderImports(tasks) {
           ? `<button class="ghost" data-cancel="${task.id}">取消</button>`
           : ''
       const error = task.error === null ? '' : ` · ${task.error}`
-      return `<div class="import-card"><div class="muted">${PHASE_LABEL[task.phase] ?? task.phase} · ${percent}%（${fmtBytes(task.copiedBytes)} / ${fmtBytes(task.totalBytes)}）${error}</div><div class="import-bar"><i style="width:${percent}%"></i></div><div class="import-files">${files}</div>${cancel}</div>`
+      const probeError = task.probeError ? ` · 探测失败：${task.probeError}` : ''
+      return `<div class="import-card"><div class="muted">${PHASE_LABEL[task.phase] ?? task.phase} · ${percent}%（${fmtBytes(task.copiedBytes)} / ${fmtBytes(task.totalBytes)}）${error}${probeError}</div><div class="import-bar"><i style="width:${percent}%"></i></div><div class="import-files">${files}</div>${cancel}</div>`
     })
     .join('')
 }

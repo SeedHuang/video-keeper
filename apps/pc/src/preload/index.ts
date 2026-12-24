@@ -16,6 +16,7 @@ export interface ImportTaskLike {
   files: ImportFileLike[]
   scanned: number
   error: string | null
+  probeError?: string | null
 }
 
 export interface KeeperApi {
