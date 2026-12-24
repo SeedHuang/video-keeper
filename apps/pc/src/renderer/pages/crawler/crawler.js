@@ -1,5 +1,4 @@
-const BASE = 'http://127.0.0.1:7311'
-const token = localStorage.getItem('keeper.token') ?? ''
+import { api, el, escapeHtml } from '../../ui/ui.js'
 
 const state = {
   activeTab: 'jobs',
@@ -8,20 +7,6 @@ const state = {
   tokenMissing: true,
   loaded: new Set(),
   jobs: [],
-}
-
-const el = (id) => document.getElementById(id)
-
-async function api(path, init) {
-  const res = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers: { 'content-type': 'application/json', 'x-keeper-token': token, ...(init?.headers ?? {}) },
-  })
-  if (res.status === 401) {
-    location.replace('../login/index.html')
-    throw new Error('unauthorized')
-  }
-  return res
 }
 
 /** 徽标只算「待确认 + 失败」，运行中不计入（ui/pc/pages/crawler/index.md:17） */
@@ -117,10 +102,10 @@ async function loadOverview() {
   if (overview === null) {
     el('jobs-skeleton').hidden = true
     el('jobs-empty').hidden = true
-    el('jobs-error').classList.add('on')
+    el('jobs-error').classList.add('show')
     return
   }
-  el('jobs-error').classList.remove('on')
+  el('jobs-error').classList.remove('show')
   renderCounts(overview)
   renderQuota(overview.quota)
   const secret = await loadSecretsStatus()
@@ -153,7 +138,7 @@ function renderJobs() {
   el('jobs-body').innerHTML = state.jobs
     .map((job) => {
       const paused = job.state === 'failed' && job.error ? `<span class="muted">已自动暂停：连续失败 5 次</span>` : ''
-      return `<tr data-job="${job.id}"><td>${job.id}</td><td>${job.source_id}</td><td>${job.state} ${paused}</td><td>${job.done_items ?? 0}/${job.total_items ?? '—'}</td><td>${job.finished_at ?? '—'}</td></tr>`
+      return `<tr data-job="${escapeHtml(job.id)}"><td>${escapeHtml(job.id)}</td><td>${escapeHtml(job.source_id)}</td><td>${escapeHtml(job.state)} ${paused}</td><td class="num">${job.done_items ?? 0}/${job.total_items ?? '—'}</td><td>${escapeHtml(job.finished_at ?? '—')}</td></tr>`
     })
     .join('')
 }
@@ -169,7 +154,7 @@ async function loadPending() {
   el('pending-body').innerHTML = items
     .map(
       (row) =>
-        `<tr data-result="${row.id}"><td>${row.title ?? '—'}</td><td>${row.year ?? '—'}</td><td>${Math.round((row.confidence ?? 0) * 100)}%</td><td><button class="ghost" data-confirm="${row.id}">确认</button></td></tr>`,
+        `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title ?? '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td class="num">${Math.round((row.confidence ?? 0) * 100)}%</td><td><button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button></td></tr>`,
     )
     .join('')
 }
@@ -188,7 +173,7 @@ async function loadSubtitles() {
   el('subtitle-body').innerHTML = items
     .map(
       (row) =>
-        `<tr data-subtitle="${row.id}"><td>${row.ip_id}</td><td>${row.state}</td><td>${row.attempts ?? 0}</td><td>${row.error ?? ''}</td></tr>`,
+        `<tr data-subtitle="${escapeHtml(row.id)}"><td>${escapeHtml(row.ip_id)}</td><td>${escapeHtml(row.state)}</td><td class="num">${row.attempts ?? 0}</td><td>${escapeHtml(row.error ?? '')}</td></tr>`,
     )
     .join('')
 }
@@ -204,7 +189,7 @@ async function loadSources() {
   el('sources-body').innerHTML = items
     .map(
       (row) =>
-        `<tr data-source="${row.id}"><td>${row.name}<br /><span class="muted">${row.id}</span></td><td>${row.engine}</td><td>${row.match}</td><td>${row.enabled ? '启用' : '停用'}</td><td>${row.version}</td><td>${row.updatedAt ?? '—'}</td><td><a href="../recipes/index.html?id=${row.id}">编辑</a></td></tr>`,
+        `<tr data-source="${escapeHtml(row.id)}"><td><div class="name">${escapeHtml(row.name)}</div><div class="meta">${escapeHtml(row.id)}</div></td><td>${escapeHtml(row.engine)}</td><td>${escapeHtml(row.match)}</td><td>${row.enabled ? '<span class="badge green">启用</span>' : '<span class="badge">停用</span>'}</td><td>v${escapeHtml(row.version)}</td><td>${escapeHtml(row.updatedAt ?? '—')}</td><td><a class="linkbtn" href="../recipes/index.html?id=${encodeURIComponent(row.id)}">编辑</a></td></tr>`,
     )
     .join('')
 }

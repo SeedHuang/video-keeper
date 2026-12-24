@@ -1,4 +1,4 @@
-const BASE = 'http://127.0.0.1:7311'
+import { BASE } from '../../ui/ui.js'
 
 const err = document.getElementById('error')
 const lockHint = document.getElementById('lock-hint')
@@ -19,13 +19,17 @@ document.getElementById('submit').addEventListener('click', async () => {
   const body = await res.json()
   if (body.error === 'E_LOCKED') {
     lockHint.textContent = formatLock(body.remainSeconds)
+    lockHint.classList.add('show')
     return
   }
   if (body.error) {
     err.textContent = '用户名或密码不正确'
+    err.classList.add('show')
     return
   }
   err.textContent = ''
+  err.classList.remove('show')
+  lockHint.classList.remove('show')
   if (body.token) localStorage.setItem('keeper.token', body.token)
   location.href = '../overview/index.html'
 })

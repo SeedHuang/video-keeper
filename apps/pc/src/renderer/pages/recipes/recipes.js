@@ -1,5 +1,4 @@
-const BASE = 'http://127.0.0.1:7311'
-const token = localStorage.getItem('keeper.token') ?? ''
+import { api, el, escapeHtml } from '../../ui/ui.js'
 
 const PAGE_SIZE = 20
 const PARSE_DEBOUNCE_MS = 300
@@ -14,20 +13,6 @@ const state = {
   draftId: null,
   errors: [],
   trialTimer: null,
-}
-
-const el = (id) => document.getElementById(id)
-
-async function api(path, init) {
-  const res = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers: { 'content-type': 'application/json', 'x-keeper-token': token, ...(init?.headers ?? {}) },
-  })
-  if (res.status === 401) {
-    location.replace('../login/index.html')
-    throw new Error('unauthorized')
-  }
-  return res
 }
 
 /** 一页 20 条、按更新时间倒序，搜索只匹配名称与 id */
@@ -51,7 +36,7 @@ function renderList() {
   el('rows').innerHTML = rows
     .map(
       (item) =>
-        `<tr data-source="${item.id}"><td>${item.name}<br /><span class="muted">${item.id}</span></td><td>${item.engine}</td><td>${item.match}</td><td>${item.enabled ? '启用' : '停用'}</td><td>v${item.version}</td><td>${new Date(item.updatedAt).toLocaleString()}</td><td><button class="ghost" data-edit="${item.id}">编辑</button> <button class="ghost" data-copy="${item.id}">复制</button> <button class="ghost" data-delete="${item.id}">删除</button></td></tr>`,
+        `<tr data-source="${escapeHtml(item.id)}"><td><div class="name">${escapeHtml(item.name)}</div><div class="meta">${escapeHtml(item.id)}</div></td><td>${escapeHtml(item.engine)}</td><td>${escapeHtml(item.match)}</td><td>${item.enabled ? '<span class="badge green">启用</span>' : '<span class="badge">停用</span>'}</td><td>v${escapeHtml(item.version)}</td><td>${new Date(item.updatedAt).toLocaleString()}</td><td><div class="ops"><button class="btn sm ghost" data-edit="${escapeHtml(item.id)}">编辑</button><button class="btn sm ghost" data-copy="${escapeHtml(item.id)}">复制</button><button class="btn sm ghost" data-delete="${escapeHtml(item.id)}">删除</button></div></td></tr>`,
     )
     .join('')
   el('page-info').textContent = `第 ${state.page} 页 · 共 ${all.length} 条`
@@ -75,7 +60,7 @@ function setSaveState(errors) {
     save.setAttribute('aria-describedby', 'parse-status')
   }
   el('parse-errors').innerHTML = errors
-    .map((text, index) => `<li id="parse-error-${index}">${text}</li>`)
+    .map((text, index) => `<li id="parse-error-${index}">${escapeHtml(text)}</li>`)
     .join('')
   el('parse-status').textContent = errors.length === 0 ? '结构与语法校验通过' : `有 ${errors.length} 处错误`
 }

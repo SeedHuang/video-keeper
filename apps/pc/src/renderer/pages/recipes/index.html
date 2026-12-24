@@ -3,138 +3,173 @@
   <head>
     <meta charset="utf-8" />
     <title>守藏 · 配方库</title>
+    <link rel="stylesheet" href="../../ui/tokens.generated.css" />
+    <link rel="stylesheet" href="../../ui/components.css" />
     <style>
-      html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: "Microsoft YaHei", system-ui, sans-serif; }
-      .shell { display: grid; grid-template-columns: 180px 1fr; height: 100%; }
-      nav { border-right: 1px solid #26262f; padding: 20px 12px; display: flex; flex-direction: column; gap: 6px; }
-      nav a { color: #a0a0ab; text-decoration: none; padding: 8px 10px; border-radius: 6px; font-size: 14px; }
-      nav a.active { background: #1b1b22; color: #f2f2f5; }
-      main { position: relative; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
-      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-      h1 { font-size: 20px; margin: 0; }
-      .toolbar { display: flex; gap: 8px; align-items: center; }
-      input[type="search"] { background: #17171d; border: 1px solid #2c2c36; color: #f2f2f5; padding: 7px 10px; border-radius: 6px; min-width: 240px; }
-      .table-wrap { flex: 1; overflow: auto; border: 1px solid #26262f; border-radius: 10px; }
-      table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #22222a; white-space: nowrap; }
-      th { color: #a0a0ab; font-weight: 400; position: sticky; top: 0; background: #131318; }
-      tbody tr { cursor: pointer; }
-      tbody tr:hover { background: #17171d; }
-      .muted { color: #a0a0ab; font-size: 13px; }
-      .empty { padding: 32px; text-align: center; color: #a0a0ab; }
-      button { background: #5b8cff; border: 0; color: #fff; padding: 7px 12px; border-radius: 6px; cursor: pointer; }
-      button.ghost { background: #1b1b22; color: #d8d8e0; border: 1px solid #2c2c36; }
-      button[disabled] { opacity: 0.45; cursor: not-allowed; }
-      .drawer { position: absolute; top: 0; right: 0; width: 900px; max-width: 92vw; height: 100%; background: #14141a; border-left: 1px solid #26262f; padding: 18px; box-sizing: border-box; display: none; overflow: auto; }
-      .drawer.on { display: block; }
-      .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-      .drawer h2 { font-size: 16px; margin: 0; }
-      .editor { display: grid; grid-template-columns: 640px 260px; gap: 16px; margin-top: 14px; align-items: start; }
-      .yaml-area { display: grid; grid-template-columns: 40px 1fr; background: #101014; border: 1px solid #26262f; border-radius: 8px; overflow: hidden; }
-      .gutter { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 20px; color: #5f5f6b; text-align: right; padding: 10px 8px; user-select: none; }
-      textarea.yaml { width: 100%; height: 420px; border: 0; resize: vertical; background: transparent; color: #f2f2f5; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; line-height: 20px; padding: 10px 8px; box-sizing: border-box; }
-      .parse-panel { background: #17171d; border: 1px solid #2c2c36; border-radius: 8px; padding: 12px; font-size: 13px; }
-      .parse-panel h3 { font-size: 13px; margin: 0 0 8px; color: #a0a0ab; font-weight: 400; }
-      .field { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 13px; }
-      .field input { background: #101014; border: 1px solid #2c2c36; color: #f2f2f5; padding: 7px 10px; border-radius: 6px; }
-      .trial { margin-top: 14px; border: 1px solid #26262f; border-radius: 8px; padding: 10px 12px; }
-      .trial summary { cursor: pointer; color: #a0a0ab; font-size: 13px; }
-      .trial .hint { color: #ffb86b; font-size: 12px; }
-      .drawer-actions { display: flex; gap: 8px; margin-top: 14px; }
-      .drawer-error { color: #ff9a9a; font-size: 13px; margin-top: 10px; }
-      .import-hint { color: #a0a0ab; font-size: 13px; }
+      /* 本页布局：列表 + 900px 编辑抽屉（YAML 区 640 / 解析面板 260） */
+      #main { display: flex; flex-direction: column; min-height: 0; }
+      .drawer { width: 900px; max-width: 92vw; }
+      .drawer-body { padding: 14px 16px; }
+      .row2 { display: flex; gap: 12px; }
+      .row2 .field { flex: 1; }
+      .editor { display: grid; grid-template-columns: 640px 260px; gap: 16px; margin-top: 4px; align-items: start; }
+      .yaml-area {
+        display: grid;
+        grid-template-columns: 40px 1fr;
+        background: var(--sunken);
+        border: 1px solid var(--line);
+        overflow: hidden;
+      }
+      .gutter {
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-size: 11.5px;
+        line-height: 18px;
+        color: var(--text-3);
+        text-align: right;
+        padding: 10px 8px;
+        margin: 0;
+        user-select: none;
+        overflow: hidden;
+      }
+      textarea.yaml {
+        width: 100%;
+        height: 420px;
+        border: 0;
+        resize: none;
+        background: transparent;
+        color: var(--text);
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-size: 11.5px;
+        line-height: 18px;
+        padding: 10px 12px;
+        outline: 0;
+        tab-size: 2;
+      }
+      .parse-panel { background: var(--elevated); border: 1px solid var(--line); padding: 12px; font-size: 12px; }
+      .parse-panel h3 { font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-3); font-weight: 500; margin: 0 0 8px; }
+      .parse-panel ul { margin: 6px 0 0 16px; padding: 0; }
+      .trial { margin-top: 14px; border: 1px solid var(--line); padding: 10px 12px; }
+      .trial summary { cursor: pointer; color: var(--text-2); font-size: 12px; }
+      .trial .acts { display: flex; gap: 8px; margin-top: 10px; }
+      .drawer-error { color: var(--red); font-size: 12px; margin-top: 10px; }
     </style>
   </head>
   <body>
-    <div class="shell">
-      <nav>
-        <a href="../overview/index.html">概览</a>
-        <a href="../library/index.html">资源</a>
-        <a href="../crawler/index.html">抓取</a>
-        <a href="#" aria-disabled="true">同步（P4）</a>
-        <a href="#" aria-disabled="true">设置（P7）</a>
-      </nav>
-      <main id="main">
-        <header>
-          <h1>配方库</h1>
-          <div class="toolbar">
-            <input type="search" id="search" placeholder="搜索名称或 ID" />
-            <button class="ghost" id="import">导入配方</button>
-            <button id="new">新建配方</button>
-          </div>
-        </header>
-
-        <p class="import-hint" id="import-hint" hidden></p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>名称 / ID</th>
-                <th>引擎</th>
-                <th>匹配</th>
-                <th>状态</th>
-                <th>版本</th>
-                <th>更新时间</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody id="rows"></tbody>
-          </table>
-          <p class="empty" id="empty" hidden>还没有配方，先新建或导入一个</p>
-        </div>
-
-        <div class="toolbar">
-          <span class="muted" id="page-info">第 1 页 · 共 0 条</span>
-          <button class="ghost" id="prev-page" disabled>上一页</button>
-          <button class="ghost" id="next-page" disabled>下一页</button>
-        </div>
-
-        <aside class="drawer" id="drawer">
-          <div class="drawer-head">
-            <h2 id="drawer-title">配方</h2>
-            <button class="ghost" id="drawer-close">关闭</button>
-          </div>
-
-          <div class="field">
-            <label for="recipe-id">ID（小写字母 / 数字 / 连字符）</label>
-            <input id="recipe-id" autocomplete="off" />
-          </div>
-          <div class="field">
-            <label for="recipe-name">名称</label>
-            <input id="recipe-name" autocomplete="off" />
-          </div>
-
-          <div class="editor">
-            <div class="yaml-area">
-              <pre class="gutter" id="gutter">1</pre>
-              <textarea class="yaml" id="yaml" spellcheck="false"></textarea>
-            </div>
-            <aside class="parse-panel">
-              <h3>解析结果</h3>
-              <p class="muted" id="parse-status">等待输入…</p>
-              <ul class="muted" id="parse-errors"></ul>
-              <p class="muted" id="parse-samples"></p>
-            </aside>
-          </div>
-
-          <details class="trial" id="trial">
-            <summary>试跑（最多 5 条样本）</summary>
-            <p class="muted" id="trial-url-hint">入口地址</p>
-            <input id="trial-url" placeholder="https://example.com/list?page=1" />
-            <button class="ghost" id="trial-run">开始试跑</button>
-            <p class="hint" id="trial-error" hidden>试跑超时，可换入口或降低页数</p>
-            <ol class="muted" id="trial-samples"></ol>
-          </details>
-
-          <p class="drawer-error" id="drawer-error" hidden></p>
-
-          <div class="drawer-actions">
-            <button id="save" disabled aria-describedby="parse-status">保存</button>
-            <button class="ghost" id="cancel">取消</button>
-          </div>
+    <div class="app">
+      <div class="shell">
+        <aside class="sidebar">
+          <div class="brand">守<b>藏</b></div>
+          <a class="nav" href="../overview/index.html"><span class="ic">◈</span><span>概览</span></a>
+          <a class="nav" href="../library/index.html"><span class="ic">▤</span><span>资源</span></a>
+          <a class="nav active" href="../crawler/index.html"><span class="ic">⌁</span><span>抓取</span></a>
+          <a class="nav" href="../sync/index.html"><span class="ic">⇄</span><span>同步</span></a>
+          <a class="nav" href="#" aria-disabled="true"><span class="ic">⚙</span><span>设置</span></a>
+          <div class="side-foot"><b>当前页</b><br />配方库</div>
         </aside>
-      </main>
+
+        <main class="main" id="main">
+          <header class="topbar">
+            <div>
+              <h1>配方库</h1>
+              <div class="meta" id="topbar-meta">来源配方 · 校验 · 试跑</div>
+            </div>
+            <div class="top-actions">
+              <button class="btn ghost" id="import">导入配方</button>
+              <button class="btn primary" id="new">新建配方</button>
+            </div>
+          </header>
+
+          <div class="toolbar">
+            <label class="search">
+              <input type="search" id="search" placeholder="搜索名称或 ID" />
+            </label>
+            <span class="hintline" id="import-hint" hidden></span>
+          </div>
+
+          <div class="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>名称 / ID</th>
+                  <th>引擎</th>
+                  <th>匹配</th>
+                  <th>状态</th>
+                  <th>版本</th>
+                  <th>更新时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+            <p class="empty" id="empty" hidden>还没有配方，先新建或导入一个</p>
+          </div>
+
+          <div class="toolbar" style="border-bottom: 0; border-top: 1px solid var(--line)">
+            <span class="meta" id="page-info">第 1 页 · 共 0 条</span>
+            <div class="right">
+              <button class="btn sm ghost" id="prev-page" disabled>上一页</button>
+              <button class="btn sm ghost" id="next-page" disabled>下一页</button>
+            </div>
+          </div>
+
+          <aside class="drawer" id="drawer">
+            <div class="drawer-head">
+              <div>
+                <h3 id="drawer-title">配方</h3>
+                <div class="s" id="drawer-sub">YAML 源</div>
+              </div>
+              <button class="btn sm ghost x" id="drawer-close">关闭</button>
+            </div>
+
+            <div class="drawer-body">
+              <div class="row2">
+                <div class="field">
+                  <label for="recipe-id">ID（小写字母 / 数字 / 连字符）</label>
+                  <div class="inp"><input id="recipe-id" autocomplete="off" /></div>
+                </div>
+                <div class="field">
+                  <label for="recipe-name">名称</label>
+                  <div class="inp"><input id="recipe-name" autocomplete="off" /></div>
+                </div>
+              </div>
+
+              <div class="editor">
+                <div class="yaml-area">
+                  <pre class="gutter" id="gutter">1</pre>
+                  <textarea class="yaml" id="yaml" spellcheck="false"></textarea>
+                </div>
+                <aside class="parse-panel">
+                  <h3>解析结果</h3>
+                  <p class="muted" id="parse-status">等待输入…</p>
+                  <ul class="muted" id="parse-errors"></ul>
+                  <p class="muted" id="parse-samples"></p>
+                </aside>
+              </div>
+
+              <details class="trial" id="trial">
+                <summary>试跑（最多 5 条样本）</summary>
+                <p class="hintline" id="trial-url-hint">入口地址</p>
+                <div class="inp"><input id="trial-url" placeholder="https://example.com/list?page=1" /></div>
+                <div class="acts">
+                  <button class="btn sm ghost" id="trial-run">开始试跑</button>
+                </div>
+                <p class="hintline" id="trial-error" hidden>试跑超时，可换入口或降低页数</p>
+                <ol class="muted" id="trial-samples"></ol>
+              </details>
+
+              <p class="drawer-error" id="drawer-error" hidden></p>
+            </div>
+
+            <div class="drawer-foot">
+              <span class="hintline" id="foot-note">保存前先通过校验</span>
+              <div class="grow">
+                <button class="btn primary" id="save" disabled aria-describedby="parse-status">保存</button>
+                <button class="btn ghost" id="cancel">取消</button>
+              </div>
+            </div>
+          </aside>
+        </main>
+      </div>
     </div>
     <script type="module" src="./recipes.js"></script>
   </body>

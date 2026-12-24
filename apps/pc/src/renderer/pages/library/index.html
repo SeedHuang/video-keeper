@@ -3,119 +3,118 @@
   <head>
     <meta charset="utf-8" />
     <title>守藏 · 资源</title>
+    <link rel="stylesheet" href="../../ui/tokens.generated.css" />
+    <link rel="stylesheet" href="../../ui/components.css" />
     <style>
-      html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: "Microsoft YaHei", system-ui, sans-serif; }
-      .shell { display: grid; grid-template-columns: 180px 1fr; height: 100%; }
-      nav { border-right: 1px solid #26262f; padding: 20px 12px; display: flex; flex-direction: column; gap: 6px; }
-      nav a { color: #a0a0ab; text-decoration: none; padding: 8px 10px; border-radius: 6px; font-size: 14px; }
-      nav a.active { background: #1b1b22; color: #f2f2f5; }
-      main { padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
-      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-      h1 { font-size: 20px; margin: 0; }
-      .summary { display: flex; gap: 20px; color: #a0a0ab; font-size: 13px; }
-      .summary b { color: #f2f2f5; font-weight: 600; }
-      .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-      .chip { background: #17171d; border: 1px solid #2c2c36; color: #d8d8e0; border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
-      .chip.active { background: #22304f; border-color: #3c5b9a; color: #dfe8ff; }
-      input[type="search"] { background: #17171d; border: 1px solid #2c2c36; color: #f2f2f5; padding: 7px 10px; border-radius: 6px; min-width: 220px; }
-      .table-wrap { flex: 1; overflow: auto; border: 1px solid #26262f; border-radius: 10px; }
-      table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #22222a; white-space: nowrap; }
-      th { color: #a0a0ab; font-weight: 400; position: sticky; top: 0; background: #131318; }
-      tbody tr { cursor: pointer; }
-      tbody tr:hover { background: #17171d; }
-      .muted { color: #a0a0ab; font-size: 13px; }
-      .badge { color: #ffb86b; font-size: 12px; }
-      .empty { padding: 32px; text-align: center; color: #a0a0ab; }
-      .notice { background: #2a1414; border: 1px solid #5a2323; color: #ff9a9a; padding: 8px 12px; border-radius: 8px; font-size: 13px; display: none; }
-      .imports { border: 1px solid #26262f; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
-      .imports[hidden] { display: none; }
-      .import-card { display: flex; flex-direction: column; gap: 6px; }
-      .import-bar { height: 6px; background: #1b1b22; border-radius: 999px; overflow: hidden; }
-      .import-bar i { display: block; height: 100%; background: #5b8cff; width: 0; transition: width 160ms; }
-      .import-files { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #a0a0ab; max-height: 120px; overflow: auto; }
-      .import-file.ok { color: #7fd88f; }
-      .import-file.bad { color: #ff9a9a; }
-      .selection { display: none; position: sticky; bottom: 0; background: #17171d; border: 1px solid #2c2c36; border-radius: 8px; padding: 10px 14px; gap: 10px; align-items: center; }
-      .selection.on { display: flex; }
-      button { background: #5b8cff; border: 0; color: #fff; padding: 7px 12px; border-radius: 6px; cursor: pointer; }
-      button.ghost { background: #1b1b22; color: #d8d8e0; border: 1px solid #2c2c36; }
-      button.danger { background: #c0453f; }
-      .drawer { position: absolute; top: 0; right: 0; width: 420px; height: 100%; background: #14141a; border-left: 1px solid #26262f; padding: 18px; box-sizing: border-box; display: none; overflow: auto; }
-      .drawer.on { display: block; }
-      .drawer h2 { font-size: 16px; margin: 0 0 6px; }
-      .drawer .path { color: #8a8a96; font-size: 12px; word-break: break-all; }
+      /* 本页布局：抽屉 420px（规范固定值），表格占满剩余高度 */
+      .drawer { width: 420px; }
+      #main { display: flex; flex-direction: column; min-height: 0; }
+      .imports > .meta { margin-bottom: 2px; }
+      .imports-list { display: flex; flex-direction: column; gap: 10px; }
+      .tablewrap { display: flex; flex-direction: column; }
+      .tablewrap .empty { flex: 1; display: flex; align-items: center; justify-content: center; }
     </style>
   </head>
   <body>
-    <div class="shell">
-      <nav>
-        <a href="../overview/index.html">概览</a>
-        <a class="active" href="./index.html">资源</a>
-        <a href="../crawler/index.html">抓取</a>
-        <a href="#" aria-disabled="true">同步（P4）</a>
-        <a href="#" aria-disabled="true">设置（P7）</a>
-      </nav>
-      <main id="main" style="position: relative">
-        <header>
-          <h1>资源管理</h1>
-          <div>
-            <button class="ghost" id="rebuild">重建索引</button>
-            <button id="add-file">添加文件</button>
-          </div>
-        </header>
-
-        <p class="notice" id="notice"></p>
-
-        <section class="imports" id="imports" hidden>
-          <div class="muted">本次导入</div>
-          <div id="imports-list"></div>
-        </section>
-
-        <div class="summary">
-          <span>已用 <b id="sum-used">—</b></span>
-          <span>可释放 <b id="sum-reclaim">—</b></span>
-          <span>作品 <b id="sum-ip">0</b> · 文件 <b id="sum-file">0</b></span>
-        </div>
-
-        <div class="toolbar">
-          <input type="search" id="search" placeholder="搜作品名或文件名（Ctrl+F）" />
-          <button class="chip active" data-kind="all" id="chip-all">全部 0</button>
-          <button class="chip" data-kind="video">视频 0</button>
-          <button class="chip" data-kind="audio">音频 0</button>
-          <button class="chip" data-kind="subtitle">字幕 0</button>
-          <button class="chip" data-kind="lyric">歌词 0</button>
-          <span style="flex:1"></span>
-          <button class="chip active" data-view="byIp" id="view-byip">按作品</button>
-          <button class="chip" data-view="byFile" id="view-byfile">按文件</button>
-        </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead id="thead"></thead>
-            <tbody id="tbody"></tbody>
-          </table>
-          <p class="empty" id="empty" hidden></p>
-        </div>
-
-        <div class="selection" id="selection">
-          <span id="selection-text">已选 0 项 · 合计 0 B</span>
-          <button class="ghost" id="open-dir">打开所在目录</button>
-          <button class="danger" id="delete">删除</button>
-          <button class="ghost" id="clear">取消</button>
-        </div>
-
-        <aside class="drawer" id="drawer">
-          <button class="ghost" id="drawer-close">关闭</button>
-          <h2 id="drawer-title">—</h2>
-          <p class="path" id="drawer-path"></p>
-          <p class="muted" id="drawer-meta"></p>
-          <button id="drawer-open">打开所在目录</button>
-          <button class="ghost" id="drawer-retry">重新探测</button>
-          <button class="ghost" id="drawer-remove">从库中移除</button>
-          <p class="muted">从库中移除只删索引，不删磁盘文件。</p>
+    <div class="app">
+      <div class="shell">
+        <aside class="sidebar">
+          <div class="brand">守<b>藏</b></div>
+          <a class="nav" href="../overview/index.html"><span class="ic">◈</span><span>概览</span></a>
+          <a class="nav active" href="./index.html"><span class="ic">▤</span><span>资源</span></a>
+          <a class="nav" href="../crawler/index.html"><span class="ic">⌁</span><span>抓取</span></a>
+          <a class="nav" href="../sync/index.html"><span class="ic">⇄</span><span>同步</span></a>
+          <a class="nav" href="#" aria-disabled="true"><span class="ic">⚙</span><span>设置</span></a>
+          <div class="side-foot"><b>本地库</b><br /><span id="side-root">—</span></div>
         </aside>
-      </main>
+
+        <main class="main" id="main">
+          <header class="topbar">
+            <div>
+              <h1>资源管理</h1>
+              <div class="meta" id="topbar-meta">已用 — · 可释放 —</div>
+            </div>
+            <div class="top-actions">
+              <button class="btn ghost" id="rebuild">重建索引</button>
+              <button class="btn primary" id="add-file">添加文件</button>
+            </div>
+          </header>
+
+          <p class="notice" id="notice"></p>
+
+          <section class="imports" id="imports" hidden>
+            <div class="meta">本次导入</div>
+            <div class="imports-list" id="imports-list"></div>
+          </section>
+
+          <div class="stats row">
+            <div class="stat"><div class="label">已用</div><div class="value" id="sum-used">—</div><div class="hint">资源目录占用</div></div>
+            <div class="stat"><div class="label">可释放</div><div class="value" id="sum-reclaim">—</div><div class="hint">孤立与重复</div></div>
+            <div class="stat cyan"><div class="label">作品</div><div class="value" id="sum-ip">0</div><div class="hint">按作品归并</div></div>
+            <div class="stat"><div class="label">文件</div><div class="value" id="sum-file">0</div><div class="hint">已进索引</div></div>
+          </div>
+
+          <div class="toolbar">
+            <label class="search">
+              <input type="search" id="search" placeholder="搜作品名或文件名" />
+              <span class="kbd">Ctrl+F</span>
+            </label>
+            <div class="chips">
+              <button class="chip active" data-kind="all" id="chip-all">全部 <b>0</b></button>
+              <button class="chip" data-kind="video">视频 <b>0</b></button>
+              <button class="chip" data-kind="audio">音频 <b>0</b></button>
+              <button class="chip" data-kind="subtitle">字幕 <b>0</b></button>
+              <button class="chip" data-kind="lyric">歌词 <b>0</b></button>
+            </div>
+            <div class="seg">
+              <button class="chip active" data-view="byIp" id="view-byip">按作品</button>
+              <button class="chip" data-view="byFile" id="view-byfile">按文件</button>
+            </div>
+          </div>
+
+          <div class="tablewrap">
+            <table>
+              <thead id="thead"></thead>
+              <tbody id="tbody"></tbody>
+            </table>
+            <p class="empty" id="empty" hidden></p>
+          </div>
+
+          <div class="selbar" id="selection">
+            <span id="selection-text">已选 0 项 · 合计 0 B</span>
+            <div class="grow">
+              <button class="btn sm ghost" id="open-dir">打开所在目录</button>
+              <button class="btn sm danger" id="delete">删除</button>
+              <button class="btn sm ghost" id="clear">取消</button>
+            </div>
+          </div>
+
+          <aside class="drawer" id="drawer">
+            <div class="drawer-head">
+              <div>
+                <h3 id="drawer-title">—</h3>
+                <div class="sub2" id="drawer-path"></div>
+              </div>
+              <button class="btn sm ghost x" id="drawer-close">关闭</button>
+            </div>
+            <div class="drawer-body">
+              <div class="dsec">
+                <h4>文件信息</h4>
+                <p class="meta" id="drawer-meta"></p>
+              </div>
+              <div class="dsec">
+                <h4>操作</h4>
+                <div class="chips">
+                  <button class="btn sm" id="drawer-open">打开所在目录</button>
+                  <button class="btn sm ghost" id="drawer-retry">重新探测</button>
+                  <button class="btn sm danger" id="drawer-remove">从库中移除</button>
+                </div>
+                <p class="hintline">从库中移除只删索引，不删磁盘文件。</p>
+              </div>
+            </div>
+          </aside>
+        </main>
+      </div>
     </div>
     <script type="module" src="./library.js"></script>
   </body>

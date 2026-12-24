@@ -9,7 +9,7 @@ import { REPO_ROOT } from '../src/write.ts'
 test('TC-B1-01 TC-B1-02 生成五类产物且都在白名单内', () => {
   const results = generate()
   const outputs = results.flatMap(r => r.outputs)
-  assert.equal(outputs.length, 5)
+  assert.equal(outputs.length, 6)
   for (const o of outputs) assert.ok(OUTPUT_WHITELIST.includes(o as never), `${o} 不在白名单`)
 })
 

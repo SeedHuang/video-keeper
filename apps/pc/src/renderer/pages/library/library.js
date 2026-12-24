@@ -1,5 +1,6 @@
-const BASE = 'http://127.0.0.1:7311'
-const token = localStorage.getItem('keeper.token') ?? ''
+import { api, debounce, el, escapeHtml, fmtBytes, setNotice } from '../../ui/ui.js'
+
+const KIND_LABEL = { all: '全部', video: '视频', audio: '音频', subtitle: '字幕', lyric: '歌词' }
 
 const state = {
   keyword: '',
@@ -11,32 +12,6 @@ const state = {
   rows: [],
   selected: new Map(),
 }
-
-async function api(path, init) {
-  const res = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers: { 'content-type': 'application/json', 'x-keeper-token': token, ...(init?.headers ?? {}) },
-  })
-  if (res.status === 401) {
-    location.replace('../login/index.html')
-    throw new Error('unauthorized')
-  }
-  return res
-}
-
-const fmtBytes = (n) => {
-  if (!Number.isFinite(n)) return '—'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let v = n
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i += 1
-  }
-  return `${i === 0 ? v : v.toFixed(1)} ${units[i]}`
-}
-
-const el = (id) => document.getElementById(id)
 
 function setSelectionBar() {
   const bar = el('selection')
@@ -58,16 +33,16 @@ function clearSelection() {
 function renderHead() {
   if (state.view === 'byIp') {
     el('thead').innerHTML =
-      '<tr><th></th><th>作品名</th><th>类型</th><th>物料数</th><th>时长</th><th>大小</th><th>更新时间</th><th>操作</th></tr>'
+      '<tr><th style="width:28px"></th><th>作品名</th><th>类型</th><th class="num">物料数</th><th class="num">时长</th><th class="num">大小</th><th>更新时间</th><th>状态</th></tr>'
   } else {
     el('thead').innerHTML =
-      '<tr><th></th><th>文件名</th><th>类型</th><th>语言</th><th>大小</th><th>状态</th><th>操作</th></tr>'
+      '<tr><th style="width:28px"></th><th>文件名</th><th>类型</th><th>语言</th><th class="num">大小</th><th>状态</th><th>角色</th></tr>'
   }
 }
 
 function statusBadge(row) {
-  if (row.state === 'orphan') return '<span class="badge">孤立</span>'
-  if (row.state === 'missing') return '<span class="badge">缺失</span>'
+  if (row.state === 'orphan') return '<span class="badge yellow">孤立</span>'
+  if (row.state === 'missing') return '<span class="badge red">缺失</span>'
   if (row.state === 'rejected') return '<span class="badge">重复</span>'
   return ''
 }
@@ -80,12 +55,14 @@ function renderRows() {
     const name = row.path.split('/').pop()
     const cb = document.createElement('input')
     cb.type = 'checkbox'
+    cb.className = 'check'
     const tdCb = document.createElement('td')
     tdCb.append(cb)
     cb.addEventListener('click', (e) => e.stopPropagation())
     cb.addEventListener('change', () => {
       if (cb.checked) state.selected.set(row.path, row)
       else state.selected.delete(row.path)
+      tr.classList.toggle('sel', cb.checked)
       setSelectionBar()
     })
     tr.append(tdCb)
@@ -93,12 +70,12 @@ function renderRows() {
     if (state.view === 'byIp') {
       tr.insertAdjacentHTML(
         'beforeend',
-        `<td>${row.ip_id ? row.path.split('/').pop() : '—'}</td><td>${row.kind}</td><td>1</td><td>—</td><td>${fmtBytes(row.size_bytes)}</td><td>${new Date(row.updated_at).toLocaleString()}</td><td>${statusBadge(row)}</td>`,
+        `<td><div class="name">${escapeHtml(row.ip_id ? name : '—')}</div><div class="meta">${escapeHtml(row.path)}</div></td><td><span class="badge cyan">${escapeHtml(row.kind)}</span></td><td class="num">1</td><td class="num">—</td><td class="num">${fmtBytes(row.size_bytes)}</td><td>${new Date(row.updated_at).toLocaleString()}</td><td>${statusBadge(row)}</td>`,
       )
     } else {
       tr.insertAdjacentHTML(
         'beforeend',
-        `<td>${name}</td><td>${row.kind}</td><td>${row.lang ?? '—'}</td><td>${fmtBytes(row.size_bytes)}</td><td>${statusBadge(row)}</td><td>${row.role ?? ''}</td>`,
+        `<td><div class="name">${escapeHtml(name)}</div><div class="meta">${escapeHtml(row.path)}</div></td><td><span class="badge cyan">${escapeHtml(row.kind)}</span></td><td>${escapeHtml(row.lang ?? '—')}</td><td class="num">${fmtBytes(row.size_bytes)}</td><td>${statusBadge(row)}</td><td>${escapeHtml(row.role ?? '')}</td>`,
       )
     }
     tr.addEventListener('dblclick', () => openDrawer(row))
@@ -122,12 +99,21 @@ function openDrawer(row) {
   el('drawer').dataset.path = row.path
 }
 
+function renderChipCounts(counts) {
+  for (const chip of document.querySelectorAll('.chip[data-kind]')) {
+    const kind = chip.dataset.kind
+    const n = kind === 'all' ? (counts.all ?? 0) : (counts[kind] ?? 0)
+    chip.innerHTML = `${KIND_LABEL[kind] ?? kind} <b>${n}</b>`
+    chip.classList.toggle('active', kind === state.kind)
+  }
+}
+
 async function load() {
-  const cfg = await (await api('/api/config')).json()
+  const cfg = await api('/api/config').then((res) => res.json())
   state.root = cfg.resourceRoot ?? cfg.settings?.resourcePath ?? null
+  el('side-root').textContent = state.root ?? '未选择目录'
   if (!state.root) {
-    el('notice').style.display = 'block'
-    el('notice').textContent = '尚未选择资源目录：请在概览页选择目录后再回来'
+    setNotice('notice', '尚未选择资源目录：请在概览页选择目录后再回来', 'warn')
     state.rootLost = true
     state.rows = []
     renderRows()
@@ -135,17 +121,17 @@ async function load() {
   }
 
   try {
-    const summary = await (await api('/api/library/summary')).json()
+    const summary = await api('/api/library/summary').then((res) => res.json())
     if (summary.error === 'E_NO_RESOURCE') throw new Error('no resource')
     el('sum-used').textContent = fmtBytes(summary.usedBytes)
     el('sum-reclaim').textContent = fmtBytes(summary.reclaimableBytes)
     el('sum-ip').textContent = String(summary.ipCount ?? 0)
     el('sum-file').textContent = String(summary.fileCount ?? 0)
-    el('notice').style.display = 'none'
+    el('topbar-meta').textContent = `已用 ${fmtBytes(summary.usedBytes)} · 可释放 ${fmtBytes(summary.reclaimableBytes)}`
+    setNotice('notice', '')
     state.rootLost = false
   } catch {
-    el('notice').style.display = 'block'
-    el('notice').textContent = '目录丢失或不可读，请重新选择目录'
+    setNotice('notice', '目录丢失或不可读，请重新选择目录')
     state.rootLost = true
   }
 
@@ -156,16 +142,9 @@ async function load() {
     page: String(state.page),
     pageSize: '200',
   })
-  const list = await (await api(`/api/library/files?${q}`)).json()
+  const list = await api(`/api/library/files?${q}`).then((res) => res.json())
   state.rows = list.items ?? []
-  el('chip-all').textContent = `全部 ${list.counts?.all ?? 0}`
-  const chips = document.querySelectorAll('.chip[data-kind]')
-  chips.forEach((chip) => {
-    const kind = chip.dataset.kind
-    const n = kind === 'all' ? (list.counts?.all ?? 0) : (list.counts?.[kind] ?? 0)
-    chip.textContent = `${chip.textContent.replace(/\s\d+$/, '')} ${n}`
-    chip.classList.toggle('active', kind === state.kind)
-  })
+  renderChipCounts(list.counts ?? {})
   renderHead()
   renderRows()
   clearSelection()
@@ -176,24 +155,16 @@ el('search').addEventListener(
   debounce(() => {
     state.keyword = el('search').value.trim()
     state.page = 1
-    load()
+    void load()
   }, 300),
 )
-
-function debounce(fn, ms) {
-  let t
-  return (...args) => {
-    clearTimeout(t)
-    t = setTimeout(() => fn(...args), ms)
-  }
-}
 
 document.querySelectorAll('.chip[data-kind]').forEach((chip) => {
   chip.addEventListener('click', () => {
     state.kind = chip.dataset.kind
     state.page = 1
     clearSelection()
-    load()
+    void load()
   })
 })
 
@@ -202,7 +173,7 @@ document.querySelectorAll('.chip[data-view]').forEach((chip) => {
     state.view = chip.dataset.view
     document.querySelectorAll('.chip[data-view]').forEach((c) => c.classList.toggle('active', c === chip))
     clearSelection()
-    load()
+    void load()
   })
 })
 
@@ -211,9 +182,7 @@ el('delete').addEventListener('click', async () => {
   if (rows.length === 0) return
   let bytes = 0
   for (const r of rows) bytes += r.size_bytes
-  const ok = confirm(
-    `删除 ${rows.length} 项（合计 ${fmtBytes(bytes)}）？\n会同时删除磁盘文件，不可撤销。`,
-  )
+  const ok = confirm(`删除 ${rows.length} 项（合计 ${fmtBytes(bytes)}）？\n会同时删除磁盘文件，不可撤销。`)
   if (!ok) return
   const res = await api('/api/library/delete', {
     method: 'POST',
@@ -279,16 +248,16 @@ function renderImports(tasks) {
         .map((file) => {
           const cls = file.status === 'done' ? 'ok' : file.status === 'failed' ? 'bad' : ''
           const reason = file.reason === null ? '' : ` · ${file.reason}`
-          return `<span class="import-file ${cls}">${file.name} · ${file.status}${reason}</span>`
+          return `<span class="import-file ${cls}">${escapeHtml(file.name)} · ${escapeHtml(file.status)}${escapeHtml(reason)}</span>`
         })
         .join('')
       const cancel =
         task.phase === 'copying'
-          ? `<button class="ghost" data-cancel="${task.id}">取消</button>`
+          ? `<button class="btn sm ghost" data-cancel="${task.id}">取消</button>`
           : ''
-      const error = task.error === null ? '' : ` · ${task.error}`
-      const probeError = task.probeError ? ` · 探测失败：${task.probeError}` : ''
-      return `<div class="import-card"><div class="muted">${PHASE_LABEL[task.phase] ?? task.phase} · ${percent}%（${fmtBytes(task.copiedBytes)} / ${fmtBytes(task.totalBytes)}）${error}${probeError}</div><div class="import-bar"><i style="width:${percent}%"></i></div><div class="import-files">${files}</div>${cancel}</div>`
+      const error = task.error === null ? '' : ` · ${escapeHtml(task.error)}`
+      const probeError = task.probeError ? ` · 探测失败：${escapeHtml(task.probeError)}` : ''
+      return `<div class="import-card"><div class="meta">${PHASE_LABEL[task.phase] ?? task.phase} · ${percent}%（${fmtBytes(task.copiedBytes)} / ${fmtBytes(task.totalBytes)}）${error}${probeError}</div><div class="import-bar"><i style="width:${percent}%"></i></div><div class="import-files">${files}</div>${cancel}</div>`
     })
     .join('')
 }
@@ -315,11 +284,10 @@ async function refreshImports() {
 
 async function startImport(paths) {
   if (paths.length === 0) return
-  el('notice').style.display = 'none'
+  setNotice('notice', '')
   const task = await window.keeper?.library?.importFiles(paths)
   if (task === null || task === undefined) {
-    el('notice').style.display = 'block'
-    el('notice').textContent = '导入失败：导入服务没有响应'
+    setNotice('notice', '导入失败：导入服务没有响应')
     return
   }
   await refreshImports()
@@ -336,8 +304,7 @@ el('imports-list').addEventListener('click', async (event) => {
 el('add-file').addEventListener('click', async () => {
   const pick = window.keeper?.file?.pickFiles
   if (!pick) {
-    el('notice').style.display = 'block'
-    el('notice').textContent = '把文件拖进资源页，或直接放进资源目录的 media 子目录'
+    setNotice('notice', '把文件拖进资源页，或直接放进资源目录的 media 子目录', 'warn')
     return
   }
   await startImport(await pick())
@@ -355,4 +322,4 @@ document.addEventListener('keydown', (e) => {
   }
 })
 
-load()
+void load()

@@ -16,6 +16,7 @@ const ERRORS_TS = 'packages/protocol/src/generated/errors.generated.ts'
 const ERRORS_KT = 'apps/android/app/src/main/java/com/keeper/core/KeeperErrors.kt'
 const TOKENS_TS = 'packages/tokens/src/generated/tokens.generated.ts'
 const TOKENS_CSS = 'packages/tokens/src/generated/tokens.generated.css'
+const TOKENS_RENDERER_CSS = 'apps/pc/src/renderer/ui/tokens.generated.css'
 const TOKENS_KT = 'apps/android/app/src/main/java/com/keeper/core/Tokens.kt'
 
 export function generate(targets: GenTarget[] = ['errors', 'tokens']): GenResult[] {
@@ -27,9 +28,11 @@ export function generate(targets: GenTarget[] = ['errors', 'tokens']): GenResult
   }
   if (targets.includes('tokens')) {
     const a = writeGenerated(TOKENS_TS, TOKENS_SRC, renderTokensTs())
-    const b = writeGenerated(TOKENS_CSS, TOKENS_SRC, renderTokensCss())
+    const b = writeGenerated(TOKENS_CSS, TOKENS_SRC, renderTokensCss(), '/*')
+    // renderer 用同一份令牌：页面只 link 这个生成物，不手写颜色
+    const d = writeGenerated(TOKENS_RENDERER_CSS, TOKENS_SRC, renderTokensCss(), '/*')
     const c = writeGenerated(TOKENS_KT, TOKENS_SRC, renderTokensKt())
-    out.push({ target: 'tokens', outputs: [TOKENS_TS, TOKENS_CSS, TOKENS_KT], changed: a || b || c })
+    out.push({ target: 'tokens', outputs: [TOKENS_TS, TOKENS_CSS, TOKENS_RENDERER_CSS, TOKENS_KT], changed: a || b || c || d })
   }
   return out
 }

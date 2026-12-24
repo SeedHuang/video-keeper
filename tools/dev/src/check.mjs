@@ -4,6 +4,7 @@ const GENERATED_DIRS = [
   'packages/protocol/src/generated',
   'packages/tokens/src/generated',
   'apps/android/app/src/main/java/com/keeper/core',
+  'apps/pc/src/renderer/ui/tokens.generated.css',
 ]
 
 const STEPS = [

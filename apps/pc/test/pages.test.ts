@@ -62,8 +62,11 @@ test('TC-B3-09 勾选条与键盘：已选 N 项 · 合计 X、Esc 先清选择'
 test('TC-B3-10/11 登录跳概览；概览无会话回登录', () => {
   const login = read('login/login.js')
   const overview = read('overview/overview.js')
+  const ui = readFileSync(join(root, 'apps', 'pc', 'src', 'renderer', 'ui', 'ui.js'), 'utf8')
   assert.match(login, /\.\.\/overview\/index\.html/)
-  assert.match(overview, /\.\.\/login\/index\.html/)
+  // 401 统一在共享请求件里回登录页；页面只 import api，不各写一份
+  assert.match(overview, /from '\.\.\/\.\.\/ui\/ui\.js'/)
+  assert.match(ui, /\.\.\/login\/index\.html/)
   assert.ok(!login.includes('dataset.loggedIn'), '不再用内存标记决定去向')
 })
 

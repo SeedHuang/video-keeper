@@ -3,85 +3,109 @@
   <head>
     <meta charset="utf-8" />
     <title>守藏 · 概览</title>
+    <link rel="stylesheet" href="../../ui/tokens.generated.css" />
+    <link rel="stylesheet" href="../../ui/components.css" />
     <style>
-      html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: "Microsoft YaHei", system-ui, sans-serif; }
-      .shell { display: grid; grid-template-columns: 180px 1fr; height: 100%; }
-      nav { border-right: 1px solid #26262f; padding: 20px 12px; display: flex; flex-direction: column; gap: 6px; }
-      nav a { color: #a0a0ab; text-decoration: none; padding: 8px 10px; border-radius: 6px; font-size: 14px; }
-      nav a.active { background: #1b1b22; color: #f2f2f5; }
-      main { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
-      header { display: flex; align-items: center; justify-content: space-between; }
-      h1 { font-size: 20px; margin: 0; }
-      button { background: #5b8cff; border: 0; color: #fff; padding: 8px 12px; border-radius: 6px; cursor: pointer; }
-      button.ghost { background: #1b1b22; color: #d8d8e0; border: 1px solid #2c2c36; }
-      .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-      .card { background: #16161c; border: 1px solid #26262f; border-radius: 10px; padding: 14px; }
-      .card .k { color: #a0a0ab; font-size: 12px; }
-      .card .v { font-size: 22px; margin-top: 6px; }
-      .body { display: grid; grid-template-columns: 1fr 300px; gap: 16px; }
-      table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #22222a; }
-      th { color: #a0a0ab; font-weight: 400; }
-      .muted { color: #a0a0ab; font-size: 13px; }
-      .empty { padding: 28px; text-align: center; color: #a0a0ab; border: 1px dashed #2c2c36; border-radius: 10px; }
-      .empty a { color: #5b8cff; text-decoration: none; }
-      .degraded { color: #8a8a96; font-size: 13px; }
-      .err { color: #ff6b6b; font-size: 13px; }
-      #guide { display: none; }
+      /* 本页布局：主区 + 右栏，窄于 1100px 右栏落到下方 */
+      .grid { display: flex; gap: 14px; margin-top: 14px; align-items: flex-start; }
+      .col-main { flex: 1; min-width: 0; }
+      .col-rail { width: 370px; flex: 0 0 370px; display: flex; flex-direction: column; gap: 12px; }
+      .card-body .line { justify-content: space-between; }
+      @media (max-width: 1100px) {
+        .grid { flex-direction: column; }
+        .col-rail { width: 100%; flex: 1 1 auto; }
+      }
     </style>
   </head>
   <body>
-    <div class="shell">
-      <nav>
-        <a class="active" href="./index.html">概览</a>
-        <a href="../library/index.html">资源</a>
-        <a href="#" aria-disabled="true">抓取（P5）</a>
-        <a href="#" aria-disabled="true">同步（P4）</a>
-        <a href="#" aria-disabled="true">设置（P7）</a>
-      </nav>
-      <main>
-        <header>
-          <h1>概 览</h1>
-          <div>
-            <button class="ghost" id="refresh">刷新</button>
-            <button id="add-file">添加文件</button>
-          </div>
-        </header>
+    <div class="app">
+      <div class="shell">
+        <aside class="sidebar">
+          <div class="brand">守<b>藏</b></div>
+          <a class="nav active" href="./index.html"><span class="ic">◈</span><span>概览</span></a>
+          <a class="nav" href="../library/index.html"><span class="ic">▤</span><span>资源</span></a>
+          <a class="nav" href="../crawler/index.html"><span class="ic">⌁</span><span>抓取</span></a>
+          <a class="nav" href="../sync/index.html"><span class="ic">⇄</span><span>同步</span></a>
+          <a class="nav" href="#" aria-disabled="true"><span class="ic">⚙</span><span>设置</span></a>
+          <div class="side-foot"><b>本地库</b><br /><span id="side-root">—</span></div>
+        </aside>
 
-        <section id="guide">
-          <div class="empty">
-            <p>还没有选择资源目录。守藏只读你选定的目录，不碰其它磁盘内容。</p>
-            <button id="pick-dir">选择目录</button>
-            <button class="ghost" id="new-dir">新建目录</button>
-            <p class="err" id="guide-err"></p>
-          </div>
-        </section>
+        <main class="main">
+          <header class="topbar">
+            <div>
+              <h1>概 览</h1>
+              <div class="meta" id="topbar-meta">上次刷新 —</div>
+            </div>
+            <div class="top-actions">
+              <button class="btn ghost" id="refresh">刷新</button>
+              <button class="btn ghost" id="add-file">添加文件</button>
+            </div>
+          </header>
 
-        <section class="cards" id="cards" hidden>
-          <div class="card"><div class="k">作品</div><div class="v" id="stat-ip">0</div></div>
-          <div class="card"><div class="k">文件</div><div class="v" id="stat-file">0</div></div>
-          <div class="card"><div class="k">已用</div><div class="v" id="stat-used">0 B</div></div>
-          <div class="card"><div class="k">待确认</div><div class="v" id="stat-pending">0</div></div>
-        </section>
+          <section class="gate" id="guide">
+            <div class="gate-card">
+              <div class="big">◈</div>
+              <h3>先设置资源目录</h3>
+              <p>resource 只存你自己的媒体与字幕，不上传、不经过服务器。<br />没有目录就不会扫描，也不会显示统计。</p>
+              <div class="acts">
+                <button class="btn primary" id="pick-dir">选择目录</button>
+                <button class="btn ghost" id="new-dir">新建目录</button>
+              </div>
+              <p class="error" id="guide-err"></p>
+            </div>
+          </section>
 
-        <section class="body" id="body" hidden>
-          <div class="card">
-            <h2 class="k">最近入库</h2>
-            <p class="err" id="recent-err" hidden></p>
-            <table>
-              <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>时间</th></tr></thead>
-              <tbody id="recent"></tbody>
-            </table>
-            <p class="empty" id="recent-empty" hidden><a href="../library/index.html" id="recent-empty-link">还没有内容 · 去资源页添加文件 →</a></p>
+          <div class="scroll" id="content">
+            <div class="stats" id="cards" hidden>
+              <div class="stat cyan"><div class="label">作品</div><div class="value" id="stat-ip">0</div><div class="hint">按作品归并的物料组</div></div>
+              <div class="stat"><div class="label">文件</div><div class="value" id="stat-file">0</div><div class="hint">视频 / 音频 / 字幕 / 歌词</div></div>
+              <div class="stat"><div class="label">已用</div><div class="value" id="stat-used">0 B</div><div class="hint" id="stat-used-hint">磁盘占用</div></div>
+              <div class="stat yellow"><div class="label">待确认</div><div class="value" id="stat-pending">0</div><div class="hint">抓取结果待确认</div></div>
+            </div>
+
+            <div class="grid" id="body" hidden>
+              <div class="col-main">
+                <div class="panel">
+                  <div class="panel-head">
+                    <h3>最近入库</h3>
+                    <span class="count" id="recent-count">0</span>
+                    <div class="right"><a class="btn sm ghost" href="../library/index.html">查看全部</a></div>
+                  </div>
+                  <p class="error" id="recent-err" hidden></p>
+                  <table>
+                    <thead><tr><th style="width: 52%">名称</th><th style="width: 14%">类型</th><th style="width: 16%">大小</th><th style="width: 18%">时间</th></tr></thead>
+                    <tbody id="recent"></tbody>
+                  </table>
+                  <p class="empty" id="recent-empty" hidden><a href="../library/index.html" id="recent-empty-link">还没有内容 · 去资源页添加文件 →</a></p>
+                </div>
+              </div>
+
+              <div class="col-rail">
+                <div class="panel">
+                  <div class="panel-head"><h3>后台任务</h3><div class="right"><a class="btn sm ghost" href="../crawler/index.html">全部</a></div></div>
+                  <div class="card-body"><p class="meta" id="tasks">未启用（P4 / P5）</p></div>
+                </div>
+                <div class="panel">
+                  <div class="panel-head"><h3>同步与设备</h3><div class="right"><a class="btn sm ghost" href="../sync/index.html">管理</a></div></div>
+                  <div class="card-body"><p class="meta" id="sync">未启用（P4 / P5）</p></div>
+                </div>
+                <div class="panel">
+                  <div class="panel-head"><h3>存储</h3><div class="right"><a class="btn sm ghost" href="../library/index.html">资源</a></div></div>
+                  <div class="card-body"><p class="meta" id="storage">—</p></div>
+                </div>
+                <div class="panel">
+                  <div class="panel-head"><h3>快捷动作</h3></div>
+                  <div class="card-body chips">
+                    <button class="btn sm ghost" id="quick-add">添加文件</button>
+                    <a class="btn sm ghost" href="../crawler/index.html">开始抓取</a>
+                    <button class="btn sm ghost" id="quick-open">打开资源目录</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div style="display:flex; flex-direction:column; gap:12px">
-            <div class="card"><div class="k">后台任务</div><p class="degraded" id="tasks">未启用（P4 / P5）</p></div>
-            <div class="card"><div class="k">同步与设备</div><p class="degraded" id="sync">未启用（P4 / P5）</p></div>
-            <div class="card"><div class="k">存储</div><p class="muted" id="storage">—</p></div>
-            <div class="card"><div class="k">快捷动作</div><p class="muted">添加文件 · 打开资源目录 · 导出诊断（P7）</p></div>
-          </div>
-        </section>
-      </main>
+        </main>
+      </div>
     </div>
     <script type="module" src="./overview.js"></script>
   </body>

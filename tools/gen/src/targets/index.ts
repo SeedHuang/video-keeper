@@ -4,6 +4,7 @@ export const OUTPUT_WHITELIST = [
   'packages/protocol/src/generated/errors.generated.ts',
   'packages/tokens/src/generated/tokens.generated.ts',
   'packages/tokens/src/generated/tokens.generated.css',
+  'apps/pc/src/renderer/ui/tokens.generated.css',
   'apps/android/app/src/main/java/com/keeper/core/KeeperErrors.kt',
   'apps/android/app/src/main/java/com/keeper/core/Tokens.kt',
 ] as const

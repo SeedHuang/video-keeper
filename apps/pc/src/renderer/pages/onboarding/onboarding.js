@@ -1,3 +1,5 @@
+import { toast } from '../../ui/ui.js'
+
 const BASE = 'http://127.0.0.1:7311'
 
 const STEP_META = {
@@ -28,17 +30,6 @@ function showStep(step) {
     document.getElementById('sum-root').textContent = picked.root === '' ? '已记录' : picked.root
     document.getElementById('sum-user').textContent = picked.username === '' ? '已创建' : picked.username
   }
-}
-
-let toastTimer = null
-
-function showToast(text, isError = false) {
-  const node = document.getElementById('toast')
-  node.textContent = text
-  node.classList.toggle('error', isError)
-  node.classList.add('show')
-  if (toastTimer !== null) clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => node.classList.remove('show'), 2600)
 }
 
 function showError(step, text) {
@@ -146,7 +137,7 @@ document.getElementById('back-3').addEventListener('click', () => showStep(2))
 async function finishPairing() {
   const r = await postJson('/api/onboarding/step', { step: 3 })
   if (!r.ok) {
-    showToast(r.body.message ?? '保存进度失败，请重试', true)
+    toast(r.body.message ?? '保存进度失败，请重试', 'error')
     return
   }
   showStep(4)
@@ -161,7 +152,7 @@ document.getElementById('finish').addEventListener('click', async () => {
   const r = await postJson('/api/onboarding/step', { step: 4 })
   if (!r.ok) {
     // 失败就留在第 4 步并提示，不静默重载（重载会闪回第 1 步）
-    showToast(r.body.message ?? `进入失败（${r.status}），请重试`, true)
+    toast(r.body.message ?? `进入失败（${r.status}），请重试`, 'error')
     return
   }
   // 引导完成后由登录页接管：主进程下次启动也会按「已完成 + 无会话」选登录页
