@@ -18,3 +18,4 @@ tools/bin/win-x64/
 apps/pc/web/src/.umi/
 apps/pc/web/src/.umi-production/
 .superpowers/
+artifacts/

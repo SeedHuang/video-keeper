@@ -5,6 +5,7 @@ directories:
   buildResources: build
 files:
   - apps/pc/dist/**
+  - apps/pc/web/dist/**
   - apps/pc/index.html
   - apps/pc/package.json
   - packages/**
