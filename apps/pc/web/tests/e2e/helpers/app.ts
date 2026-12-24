@@ -14,14 +14,29 @@ export interface Launched {
   page: Page
 }
 
+export interface LaunchOptions {
+  /** 指定可执行文件（安装版 release/win-unpacked/守藏.exe）；缺省用 apps/pc 下的 electron 起本地 dist */
+  executablePath?: string
+  /** 启动 cwd；缺省 apps/pc */
+  cwd?: string
+}
+
 /** 每次用干净 profile，保证引导状态可预测 */
-export async function launchApp(profile: string, env: Record<string, string> = {}): Promise<Launched> {
+export async function launchApp(
+  profile: string,
+  env: Record<string, string> = {},
+  opts: LaunchOptions = {},
+): Promise<Launched> {
   const userData = resolve(repoRoot, 'release/e2e-profiles', profile)
   rmSync(userData, { recursive: true, force: true })
   mkdirSync(userData, { recursive: true })
   const app = await electron.launch({
-    args: ['.', `--user-data-dir=${userData}`],
-    cwd: pcDir,
+    // 安装版传 exe 时不带 '.'（那是 electron 二进制的应用路径位置参数），两种形态都用 --user-data-dir 隔离 profile
+    ...(opts.executablePath
+      ? { executablePath: opts.executablePath }
+      : {}),
+    args: opts.executablePath ? [`--user-data-dir=${userData}`] : ['.', `--user-data-dir=${userData}`],
+    cwd: opts.cwd ?? pcDir,
     // 主进程数据根取 homedir()/.video-keeper，不受 --user-data-dir 影响：用 KEEPER_DATA_DIR 才真正隔离
     env: { ...process.env, ...env, KEEPER_DATA_DIR: userData } as Record<string, string>,
   })

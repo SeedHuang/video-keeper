@@ -8,5 +8,6 @@ allowBuilds:
   core-js-pure: false
   es5-ext: false
   electron: true
+  # electron-winstaller 的 install 脚本只服务 Squirrel 安装器；本仓库 win target 为 NSIS，不跑
   electron-winstaller: false
   esbuild: false

@@ -11,8 +11,9 @@
     "test": "vitest run",
     "test:theme": "vitest run src/setup/theme.test.tsx",
     "test:parity": "vitest run test/parity.test.tsx",
-    "e2e": "pnpm run e2e:build && playwright test",
+    "e2e": "pnpm run e2e:build && playwright test tests/e2e/smoke.spec.ts tests/e2e/routes.spec.ts",
     "e2e:smoke": "pnpm run e2e:build && playwright test tests/e2e/smoke.spec.ts",
+    "e2e:installed": "pnpm run e2e:build && pnpm --workspace-root exec electron-builder --dir && playwright test tests/e2e/installed.spec.ts",
     "e2e:build": "pnpm --filter @keeper/pc build && max build"
   },
   "dependencies": {

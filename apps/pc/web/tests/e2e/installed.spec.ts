@@ -1,48 +1,59 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { bootstrapAccount, exitApp, registerAppCleanup, repoRoot } from './helpers/app'
+import { bootstrapAccount, exitApp, launchApp, registerAppCleanup, repoRoot } from './helpers/app'
 
 // R-14：ESM 缓存会让 helper 的模块级 afterEach 只挂到首个加载它的 spec，这里显式注册失败兜底
 registerAppCleanup()
 
 const outDir = resolve(repoRoot, 'artifacts/ui-parity')
 const exe = resolve(repoRoot, 'release/win-unpacked/守藏.exe')
+const asar = resolve(repoRoot, 'release/win-unpacked/resources/app.asar')
+const webIndex = resolve(repoRoot, 'apps/pc/web/dist/index.html')
+const mainEntry = resolve(repoRoot, 'apps/pc/dist/main/index.js')
 const BUSINESS = ['#/overview', '#/library', '#/crawler', '#/sync', '#/recipes']
+const REBUILD_HINT = 'pnpm --filter @keeper/pc-web e2e:installed'
 
-/** 安装版（asar）启动：与 helper 的 launchApp 同口径，干净 profile + KEEPER_DATA_DIR 隔离内嵌后端数据 */
-async function launchInstalled(profile: string): Promise<{ app: ElectronApplication; page: Page }> {
-  const userData = resolve(repoRoot, 'release/e2e-profiles', profile)
-  rmSync(userData, { recursive: true, force: true })
-  mkdirSync(userData, { recursive: true })
-  const app = await electron.launch({
-    executablePath: exe,
-    args: [`--user-data-dir=${userData}`],
-    env: { ...process.env, KEEPER_DATA_DIR: userData } as Record<string, string>,
-  })
-  try {
-    const page = await app.firstWindow()
-    await page.waitForLoadState('domcontentloaded')
-    return { app, page }
-  } catch (err) {
-    await exitApp(app)
-    throw err
+/**
+ * fail-closed（R-29）：缺产物或 app.asar 比构建产物旧都直接失败。
+ * 不允许 skip，避免「安装版门禁假绿 / 测旧 asar」。
+ */
+function assertInstalledFresh(): void {
+  if (!existsSync(exe) || !existsSync(asar)) {
+    throw new Error(`安装版产物缺失（${exe} 或 ${asar}），先跑 ${REBUILD_HINT}`)
+  }
+  if (!existsSync(webIndex) || !existsSync(mainEntry)) {
+    throw new Error(`构建产物缺失（${webIndex} 或 ${mainEntry}），先跑 ${REBUILD_HINT}`)
+  }
+  const asarMtime = statSync(asar).mtimeMs
+  const newestBuild = Math.max(statSync(webIndex).mtimeMs, statSync(mainEntry).mtimeMs)
+  if (asarMtime < newestBuild) {
+    throw new Error(
+      `app.asar 比构建产物旧（asar=${new Date(asarMtime).toISOString()} < dist=${new Date(newestBuild).toISOString()}），先跑 ${REBUILD_HINT}`,
+    )
   }
 }
 
 /**
  * 安装版尚未打包 crawler sidecar（distribution.md「sidecar 打包到 resources/crawler/」属后续阶段），
- * 主进程日志 `抓取服务未启动`，crawler 代理路由按设计回 503（apps/pc/src/main/server/routes/crawler.ts:82），
- * 浏览器会为这类响应记一条 console error；除这类预期降级外任何 console error / pageerror 都判失败。
+ * 主进程日志 `抓取服务未启动`，crawler 代理路由按设计回 503（apps/pc/src/main/server/routes/crawler.ts:82）。
+ * R-29：豁免必须同时满足「来源 url 含 /api/crawler/」且「文本为 503 资源错误」，其它任何 console error 仍判失败；
+ * TC-051 判据要求的 pageerror 恒为 0。
  */
-const EXPECTED_SIDECAR_503 = /Failed to load resource: the server responded with a status of 503 \(Service Unavailable\)/
+const EXPECTED_SIDECAR_503 = /Failed to load resource: the server responded with a status of 503/
+const CRAWLER_API = /\/api\/crawler\//
 
-/** 分离 console error 与 pageerror：TC-051 判据要求 pageerror = 0 */
-function collectErrors(page: Page): { consoleErrors: string[]; pageErrors: string[] } {
-  const consoleErrors: string[] = []
+interface ConsoleError {
+  text: string
+  url: string
+}
+
+/** 分离 console error（带来源 URL）与 pageerror：TC-051 判据要求 pageerror = 0 */
+function collectErrors(page: Page): { consoleErrors: ConsoleError[]; pageErrors: string[] } {
+  const consoleErrors: ConsoleError[] = []
   const pageErrors: string[] = []
   page.on('console', (m) => {
-    if (m.type() === 'error') consoleErrors.push(m.text())
+    if (m.type() === 'error') consoleErrors.push({ text: m.text(), url: m.location().url })
   })
   page.on('pageerror', (e) => pageErrors.push(String(e)))
   return { consoleErrors, pageErrors }
@@ -82,10 +93,17 @@ async function bootstrapWithRetry(page: Page): Promise<string> {
   return token
 }
 
+/** 安装版（asar）启动：复用 helper 的 launchApp（干净 profile + KEEPER_DATA_DIR + active 兜底清理） */
+function launchInstalled(profile: string) {
+  return launchApp(profile, {}, { executablePath: exe })
+}
+
 test('TC-051 安装版 7 路由不白屏且截图 7 张', async () => {
-  test.skip(!existsSync(exe), '未找到 release/win-unpacked/守藏.exe，需先跑 electron-builder --dir')
+  assertInstalledFresh()
   let appEl: ElectronApplication | undefined
   try {
+    // 清空旧 png 再截，避免历史残留掩盖本轮缺图
+    rmSync(outDir, { recursive: true, force: true })
     mkdirSync(outDir, { recursive: true })
     const { app, page } = await launchInstalled('installed-tc051')
     appEl = app
@@ -123,14 +141,17 @@ test('TC-051 安装版 7 路由不白屏且截图 7 张', async () => {
     }
 
     expect(pageErrors).toEqual([])
-    expect(consoleErrors.filter((m) => !EXPECTED_SIDECAR_503.test(m))).toEqual([])
+    const unexpected = consoleErrors.filter(
+      ({ text, url }) => !(EXPECTED_SIDECAR_503.test(text) && CRAWLER_API.test(url)),
+    )
+    expect(unexpected).toEqual([])
   } finally {
     if (appEl) await exitApp(appEl)
   }
 })
 
-test('TC-053 安装版窗口尺寸与相对路径不变', async () => {
-  test.skip(!existsSync(exe), '未找到 release/win-unpacked/守藏.exe，需先跑 electron-builder --dir')
+test('TC-053 安装版窗口尺寸、相对路径与沙箱不变', async () => {
+  assertInstalledFresh()
   let appEl: ElectronApplication | undefined
   try {
     const { app, page } = await launchInstalled('installed-tc053')
@@ -144,6 +165,19 @@ test('TC-053 安装版窗口尺寸与相对路径不变', async () => {
     expect(page.url()).toContain('/apps/pc/web/dist/index.html')
     const appPath = await app.evaluate(({ app: a }) => a.getAppPath())
     expect(appPath.endsWith('app.asar')).toBe(true)
+    // TC-053 步骤 4：安全项不变（window.ts:16-18）且渲染层拿不到 process
+    // getLastWebPreferences 是 Electron 运行时存在但 electron.d.ts 未声明的 API，故在 evaluate 内窄化类型
+    const prefs = await app.evaluate(({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents as unknown as {
+        getLastWebPreferences(): { contextIsolation?: boolean; nodeIntegration?: boolean; sandbox?: boolean }
+      }
+      const p = wc.getLastWebPreferences()
+      return { contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration, sandbox: p.sandbox }
+    })
+    expect(prefs.contextIsolation).toBe(true)
+    expect(prefs.nodeIntegration).toBe(false)
+    expect(prefs.sandbox).toBe(true)
+    expect(await page.evaluate(() => typeof (globalThis as unknown as { process?: unknown }).process)).toBe('undefined')
   } finally {
     if (appEl) await exitApp(appEl)
   }
