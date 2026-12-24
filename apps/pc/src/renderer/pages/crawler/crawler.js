@@ -242,6 +242,14 @@ async function openJobDrawer() {
   select.innerHTML = ''
   const res = await api('/api/crawler/sources')
   const items = res.ok ? ((await res.json()).items ?? []) : []
+  if (items.length === 0) {
+    const placeholder = document.createElement('option')
+    placeholder.value = ''
+    placeholder.textContent = '（还没有配方）'
+    placeholder.disabled = true
+    placeholder.selected = true
+    select.append(placeholder)
+  }
   for (const row of items) {
     const option = document.createElement('option')
     option.value = row.id
@@ -250,6 +258,7 @@ async function openJobDrawer() {
   }
   el('job-source-hint').hidden = items.length > 0
   el('job-dry').disabled = items.length === 0
+  select.disabled = items.length === 0
 }
 
 async function dryRunJob() {

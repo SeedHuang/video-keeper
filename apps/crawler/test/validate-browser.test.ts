@@ -1,13 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { ensureDatabases } from '../../pc/src/main/db/migrate.ts'
 import { startHarness, client, jobById, validRecipeYaml, waitFor } from './support.ts'
+import { DEMO_RECIPE, DEMO_SOURCE_ID, seedDemoSource } from '../src/db/seed.ts'
 import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
 import { createRenderFetchJson } from '../src/http/server.ts'
 import { dryRunTimeoutFor } from '../src/engine/runner.ts'
 import { normalizeRecipe } from '../src/recipe/normalize.ts'
 import type { RecipeV2 } from '../src/recipe/schema.ts'
+import { checkRecipeObject } from '../src/recipe/validate.ts'
 
 const DETAIL_URL = 'https://movie.example.test/subject/1292052/'
 
@@ -635,5 +642,28 @@ test('P5.1 TC-B2-04 fields all keys present', async () => {
     assert.equal(res.body.ok, false)
   } finally {
     await h.close()
+  }
+})
+
+test('seed demo source once and validates v2', () => {
+  const root = mkdtempSync(join(tmpdir(), 'keeper-seed-'))
+  ensureDatabases(root)
+  const db = new DatabaseSync(join(root, 'crawler.db'))
+  try {
+    assert.equal(seedDemoSource(db, 1000), true, 'demo source seeded')
+    assert.equal(seedDemoSource(db, 2000), false, 'seed is idempotent')
+    const row = db.prepare('SELECT id, name, recipe_json FROM crawl_source').get() as {
+      id: string
+      name: string
+      recipe_json: string
+    }
+    assert.equal(row.id, DEMO_SOURCE_ID, 'demo source id')
+    const check = checkRecipeObject(JSON.parse(row.recipe_json))
+    assert.equal(check.ok, true, 'demo recipe passes validation')
+    const names = Object.keys((JSON.parse(row.recipe_json) as RecipeV2).fields)
+    assert.deepEqual(names, Object.keys(DEMO_RECIPE.fields), 'fields kept')
+    assert.equal((db.prepare('SELECT count(*) AS n FROM crawl_source').get() as { n: number }).n, 1, 'only one row')
+  } finally {
+    db.close()
   }
 })

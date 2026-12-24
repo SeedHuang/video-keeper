@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { ensureDatabases } from '../../pc/src/main/db/migrate.ts'
 import { resolveDataRoot } from '../../pc/src/main/db/paths.ts'
 import { recoverRunning } from './db/recover.ts'
+import { seedDemoSource } from './db/seed.ts'
 import { createSidecar, SIDECAR_VERSION } from './http/server.ts'
 import { acquireInstanceLock } from './lifecycle.ts'
 
@@ -20,6 +21,7 @@ db.exec('PRAGMA busy_timeout = 5000;')
 const libraryDb = new DatabaseSync(join(root, 'library.db'))
 libraryDb.exec('PRAGMA busy_timeout = 5000;')
 const { interrupted } = recoverRunning(db)
+seedDemoSource(db)
 
 const sidecar = await createSidecar({
   db,
