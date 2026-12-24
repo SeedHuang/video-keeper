@@ -135,6 +135,8 @@ async function runDetailJob(deps: RunJobDeps, recipe: RecipeV2, row: JobRowLite)
     return { state: 'done', requests }
   }
 
+  // 成功面与失败面同构的状态守卫：渲染在途时被取消 / 暂停，就不再写结果行、不改 done_items
+  if (currentState(db, jobId) !== 'running') return { state: currentState(db, jobId) ?? 'missing', requests }
   insertResult(db, jobId, deps.entryUrl, { ...normalized, target }, deps.now())
   const cp = parseCheckpoint(row.checkpoint_json)
   saveCheckpoint(db, jobId, { nextPage: cp.nextPage + 1, cursor: cp.cursor, processedUrls: [deps.entryUrl] }, row.done_items + 1)

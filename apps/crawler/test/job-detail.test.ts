@@ -38,6 +38,7 @@ const URL_FIVE = 'https://movie.example.test/subject/1292063/'
 const URL_MIXED = 'https://movie.example.test/subject/1295644/'
 const URL_BLOCKED = 'https://movie.example.test/subject/1292001/'
 const URL_CANCEL = 'https://movie.example.test/subject/1291843/'
+const URL_CANCEL_SUCCESS = 'https://movie.example.test/subject/1291844/'
 const URL_RESULTS_VM = 'https://movie.example.test/subject/1291931/'
 const URL_FAILED_ROW = 'https://movie.example.test/subject/1291932/'
 
@@ -370,6 +371,46 @@ test('P5.1 TC-B1-05 canceled job is not flipped to paused by a render failure', 
     const row = jobById(h.db, jobId) as { state: string; done_items: number }
     assert.equal(row.state, 'canceled', 'canceled 不被失败收尾翻成 paused')
     assert.equal(resultCount(h, jobId), 0, '被守卫挡下时不补结果行')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B1-05 canceled job keeps no result on success', async () => {
+  // 渲染在途时用户取消、渲染恰好成功：成功面也必须先查状态，非 running 就不写结果、不改计数
+  let hold = false
+  let release: (outcome: RenderOutcome) => void = () => {}
+  let started: () => void = () => {}
+  const renderStarted = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  const h = await startHarness({
+    render: async () => {
+      if (!hold) return { ok: true, raw: movieRaw, finalUrl: URL_CANCEL_SUCCESS, durationMs: 10 }
+      started()
+      return new Promise<RenderOutcome>((resolve) => {
+        release = resolve
+      })
+    },
+  })
+  try {
+    const post = client(h)
+    await newSource(post)
+    const draftId = await dryRun(post, URL_CANCEL_SUCCESS)
+    hold = true
+    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_CANCEL_SUCCESS, draftId })
+    const jobId = job.body.id as string
+    await renderStarted
+
+    const canceled = await post('POST', `/jobs/${jobId}/cancel`)
+    assert.equal(canceled.status, 200, '运行中可取消')
+    release({ ok: true, raw: movieRaw, finalUrl: URL_CANCEL_SUCCESS, durationMs: 10 })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    const row = jobById(h.db, jobId) as { state: string; done_items: number }
+    assert.equal(row.state, 'canceled', 'canceled job keeps no result on success')
+    assert.equal(resultCount(h, jobId), 0, '成功面被守卫挡下时不补结果行')
+    assert.equal(row.done_items, 0, '成功面被守卫挡下时不加 done_items')
   } finally {
     await h.close()
   }
