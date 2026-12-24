@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { HashRouter, Route, Routes } from 'react-router-dom'
+import { HashRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { useEffect } from 'react'
 import { api, getJson, getToken, setUnauthorizedHandler, setToken } from './services/api'
 import { usePolling } from './hooks/usePolling'
@@ -237,6 +237,63 @@ describe('TC-018b 引导完成后守卫可刷新状态', () => {
     completed = true
     act(() => refreshGuard())
     await waitFor(() => expect(window.location.hash).toBe('#/overview'))
+  })
+})
+
+describe('TC-018c 引导完成刷新守卫置 loading 防弹回（R-20）', () => {
+  it('refreshGuard 后立即 navigate overview：不弹回 onboarding，最终落 #/login', async () => {
+    localStorage.clear()
+    let completed = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/onboarding/state')) return jsonResponse({ completed })
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    // 记录引导页挂载次数：若守卫用旧快照把路由弹回 /onboarding，就会再挂载一次
+    let onboardingMounts = 0
+    function OnboardingProbe() {
+      const navigate = useNavigate()
+      useEffect(() => { onboardingMounts += 1 }, [])
+      return (
+        <button
+          data-testid="probe.finish"
+          onClick={() => {
+            completed = true
+            refreshGuard()
+            navigate('/overview', { replace: true })
+          }}
+        >
+          进入守藏
+        </button>
+      )
+    }
+
+    window.location.hash = '#/onboarding'
+    render(
+      <HashRouter>
+        <Routes>
+          <Route path="/" element={<Guard />}>
+            <Route path="/login" element={<div data-testid="page.login">登录</div>} />
+            <Route path="/onboarding" element={<OnboardingProbe />} />
+            <Route path="/overview" element={<div data-testid="app-shell">业务</div>} />
+          </Route>
+        </Routes>
+      </HashRouter>,
+    )
+
+    await screen.findByTestId('probe.finish')
+    expect(onboardingMounts).toBe(1)
+
+    await userEvent.setup().click(screen.getByTestId('probe.finish'))
+
+    await waitFor(() => expect(window.location.hash).toBe('#/login'))
+    expect(screen.getByTestId('page.login')).toBeInTheDocument()
+    // 没有弹回 /onboarding 的中间态：引导页只挂载过 1 次
+    expect(onboardingMounts).toBe(1)
+    // state 被重拉一次（挂载 1 次 + refreshGuard 1 次）
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/onboarding/state'))).toHaveLength(2)
   })
 })
 

@@ -53,7 +53,11 @@ export default function Guard() {
   }, [])
 
   useEffect(() => {
-    refreshHandler = () => setTick((t) => t + 1)
+    // 置 loading 后重拉：否则同一批处理里路由更新先落地，重定向 effect 会用旧快照把页面弹回
+    refreshHandler = () => {
+      setLoading(true)
+      setTick((t) => t + 1)
+    }
     return () => { refreshHandler = null }
   }, [])
 

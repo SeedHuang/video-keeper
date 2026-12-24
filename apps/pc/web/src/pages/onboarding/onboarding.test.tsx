@@ -57,7 +57,7 @@ interface StepReqBody {
 
 interface FetchOptions {
   state?: unknown
-  step?: (body: StepReqBody, status: number) => Response | undefined
+  step?: (body: StepReqBody) => Response | undefined
   account?: () => Response
   qr?: () => Response
   devices?: unknown[]
@@ -69,7 +69,7 @@ function makeFetch(opts: FetchOptions = {}) {
     if (url.includes('/api/onboarding/state')) return jsonResponse(opts.state ?? { completed: false, nextStep: 1 })
     if (url.includes('/api/onboarding/step')) {
       const body = JSON.parse(String(init?.body ?? '{}')) as StepReqBody
-      const override = opts.step?.(body, 200)
+      const override = opts.step?.(body)
       return override ?? jsonResponse({ ok: true })
     }
     if (url.includes('/api/account')) return opts.account ? opts.account() : jsonResponse({ ok: true }, 201)
@@ -104,7 +104,6 @@ async function fillAccount(user: ReturnType<typeof userEvent.setup>, username = 
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.useRealTimers()
 })
 
 describe('TC-026 四步顺序提交', () => {
@@ -184,8 +183,7 @@ describe('TC-027 409 续跑', () => {
     await waitFor(() => expect(screen.getByTestId('onboarding.next-3')).not.toBeDisabled())
     await user.click(screen.getByTestId('onboarding.next-3'))
     await waitFor(() => expect(screen.getByTestId('onboarding.step-label')).toHaveTextContent('04 / 04 · 完成'))
-    expect(stepBodies(fetchMock)).toContain(2)
-    expect(stepBodies(fetchMock)).toContain(3)
+    expect(stepBodies(fetchMock)).toEqual([2, 3])
     expect(accountCalls).toBe(1)
   })
 })

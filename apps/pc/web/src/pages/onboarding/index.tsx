@@ -46,10 +46,11 @@ interface QrState {
   html: string
   base: string
   expiresAt: number
-  state: 'idle' | 'loading' | 'ready' | 'expired' | 'failed'
+  state: 'idle' | 'ready' | 'expired' | 'failed'
+  loading: boolean
 }
 
-const EMPTY_QR: QrState = { html: '', base: '', expiresAt: 0, state: 'idle' }
+const EMPTY_QR: QrState = { html: '', base: '', expiresAt: 0, state: 'idle', loading: false }
 
 const pad2 = (seconds: number) => String(seconds).padStart(2, '0')
 
@@ -100,6 +101,7 @@ export default function Onboarding() {
         const state = (await res.json().catch(() => ({}))) as StateResp
         if (!alive) return
         if (state.completed === true) {
+          refreshGuard()
           navigate('/overview', { replace: true })
           return
         }
@@ -118,7 +120,8 @@ export default function Onboarding() {
   }, [navigate, showToast])
 
   const refreshQr = useCallback(async () => {
-    setQr((prev) => ({ ...prev, state: 'loading' }))
+    // 重新生成期间保留上一态文案（过期/失败提示不闪丢），只由 loading 控制按钮显隐
+    setQr((prev) => ({ ...prev, loading: true }))
     try {
       const res = await api('/api/pairing/qr', { method: 'POST', body: '{}' })
       const body = (await res.json().catch(() => ({}))) as QrResp
@@ -131,13 +134,14 @@ export default function Onboarding() {
           base: `核对码 ${body.checkCode ?? ''}`,
           expiresAt: Number.isFinite(expiresAt) ? expiresAt : 0,
           state: expired ? 'expired' : 'ready',
+          loading: false,
         })
         return
       }
     } catch {
       // 网络失败按生成失败处理
     }
-    setQr({ html: '', base: '', expiresAt: 0, state: 'failed' })
+    setQr({ html: '', base: '', expiresAt: 0, state: 'failed', loading: false })
   }, [])
 
   // 第 3 步进入时拉一次二维码（同一张码只拉一次，之后靠手动重新生成）
@@ -234,6 +238,8 @@ export default function Onboarding() {
       }
       setRoot(resourceRoot)
       goStep(2)
+    } catch {
+      // submitStep 与内层已收敛错误，这里只兜未预期 throw
     } finally {
       setBusy(false)
     }
@@ -288,6 +294,8 @@ export default function Onboarding() {
       }
       setAccountExists(false)
       goStep(3)
+    } catch {
+      // submitStep 与内层已收敛错误，这里只兜未预期 throw
     } finally {
       setBusy(false)
     }
@@ -313,6 +321,8 @@ export default function Onboarding() {
         return
       }
       goStep(4)
+    } catch {
+      // submitStep 与内层已收敛错误，这里只兜未预期 throw
     } finally {
       setBusy(false)
     }
@@ -330,6 +340,8 @@ export default function Onboarding() {
       }
       refreshGuard()
       navigate('/overview', { replace: true })
+    } catch {
+      // submitStep 与内层已收敛错误，这里只兜未预期 throw
     } finally {
       setBusy(false)
     }
@@ -345,7 +357,7 @@ export default function Onboarding() {
         : qr.base !== ''
           ? `${qr.base} · ${pad2(secondsLeft)} 秒后过期`
           : '核对码 —'
-  const showPairRefresh = qr.state === 'expired' || qr.state === 'failed'
+  const showPairRefresh = (qr.state === 'expired' || qr.state === 'failed') && !qr.loading
   const summaryRoot = root.trim() === '' ? '已记录' : root.trim()
   const summaryUser = username.trim() === '' ? '已创建' : username.trim()
   const summaryPair = paired ? '已配对' : '未配对（可稍后到同步页添加）'
@@ -430,6 +442,7 @@ export default function Onboarding() {
                   onChange={(e) => {
                     setUsername(e.target.value)
                     setAccountExists(false)
+                    setErr2('')
                   }}
                 />
               </div>
