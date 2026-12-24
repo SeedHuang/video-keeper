@@ -89,8 +89,10 @@ export type RenderOutcome =
 
 /** `AbortSignal` 到点抛的 DOMException 不是 `Error` 子类：只按 `name` 判，不看 instanceof */
 function abortNameOf(err: unknown): string {
-  const name = typeof err === 'object' && err !== null ? String((err as { name?: unknown }).name ?? '') : ''
-  return name === 'AbortError' || name === 'TimeoutError' ? name : ''
+  const nameOf = (node: unknown): string => (typeof node === 'object' && node !== null ? String((node as { name?: unknown }).name ?? '') : '')
+  // undici 在部分路径上把 abort 包成 `TypeError: fetch failed`，真正的中止原因在 `cause` 里
+  const names = [nameOf(err), nameOf((err as { cause?: unknown } | null)?.cause)]
+  return names.find((name) => name === 'AbortError' || name === 'TimeoutError') ?? ''
 }
 
 export async function runBrowser(deps: BrowserEngineDeps, url: string, recipe: RecipeV2, timeoutMs: number): Promise<RenderOutcome> {
