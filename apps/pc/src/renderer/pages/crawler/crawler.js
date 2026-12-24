@@ -154,6 +154,8 @@ async function loadJobs(force = false) {
   el('jobs-skeleton').hidden = true
   el('jobs-empty').hidden = state.jobs.length > 0
   renderJobs()
+  // 计数与徽标同源于 overview：复用 loadOverview（不另起查询），任务收尾后角标才会跟上
+  if (force) void loadOverview()
   scheduleJobsPoll()
 }
 
@@ -198,6 +200,7 @@ async function loadPending(force = false) {
       return `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${Math.round((row.confidence ?? 0) * 100)}%</td><td>${action}</td></tr>`
     })
     .join('')
+  void loadOverview()
 }
 
 async function loadSubtitles() {
