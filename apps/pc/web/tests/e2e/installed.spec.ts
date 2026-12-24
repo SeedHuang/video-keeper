@@ -30,13 +30,22 @@ async function launchInstalled(profile: string): Promise<{ app: ElectronApplicat
   }
 }
 
-function collectErrors(page: Page): string[] {
-  const errors: string[] = []
+/**
+ * 安装版尚未打包 crawler sidecar（distribution.md「sidecar 打包到 resources/crawler/」属后续阶段），
+ * 主进程日志 `抓取服务未启动`，crawler 代理路由按设计回 503（apps/pc/src/main/server/routes/crawler.ts:82），
+ * 浏览器会为这类响应记一条 console error；除这类预期降级外任何 console error / pageerror 都判失败。
+ */
+const EXPECTED_SIDECAR_503 = /Failed to load resource: the server responded with a status of 503 \(Service Unavailable\)/
+
+/** 分离 console error 与 pageerror：TC-051 判据要求 pageerror = 0 */
+function collectErrors(page: Page): { consoleErrors: string[]; pageErrors: string[] } {
+  const consoleErrors: string[] = []
+  const pageErrors: string[] = []
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text())
+    if (m.type() === 'error') consoleErrors.push(m.text())
   })
-  page.on('pageerror', (e) => errors.push(String(e)))
-  return errors
+  page.on('pageerror', (e) => pageErrors.push(String(e)))
+  return { consoleErrors, pageErrors }
 }
 
 function waitTestId(page: Page, id: string) {
@@ -80,7 +89,7 @@ test('TC-051 安装版 7 路由不白屏且截图 7 张', async () => {
     mkdirSync(outDir, { recursive: true })
     const { app, page } = await launchInstalled('installed-tc051')
     appEl = app
-    const errors = collectErrors(page)
+    const { consoleErrors, pageErrors } = collectErrors(page)
     expect(page.url().startsWith('file://')).toBe(true)
 
     // 1) 引导页：监听已挂，重载一次让首屏 console.error 落进收集器
@@ -113,7 +122,8 @@ test('TC-051 安装版 7 路由不白屏且截图 7 张', async () => {
       await shoot(page, hash.replace('#/', ''))
     }
 
-    expect(errors).toEqual([])
+    expect(pageErrors).toEqual([])
+    expect(consoleErrors.filter((m) => !EXPECTED_SIDECAR_503.test(m))).toEqual([])
   } finally {
     if (appEl) await exitApp(appEl)
   }

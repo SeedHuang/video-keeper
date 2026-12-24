@@ -10,6 +10,8 @@ files:
   - apps/pc/package.json
   - packages/**
 asar: true
+# 用根 node_modules 已安装的 Electron（同一 44.4.5），避免打包时联网重复下载
+electronDist: node_modules/electron/dist
 win:
   target: nsis
   artifactName: Keeper-Setup-${version}.${ext}
