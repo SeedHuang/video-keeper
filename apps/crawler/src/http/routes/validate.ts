@@ -1,6 +1,6 @@
 import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
-import { normalizeFromRender } from '../../engine/browser.ts'
-import { dryRun } from '../../engine/runner.ts'
+import { buildFields, normalizeFromRender } from '../../engine/browser.ts'
+import { dryRun, dryRunTimeoutFor } from '../../engine/runner.ts'
 import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
 import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
 import { errorReply, type EngineDeps, type Route } from '../types.ts'
@@ -59,15 +59,29 @@ export function validateRoute(engine: EngineDeps): Route {
         const render = engine.render
         if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
         const outcome = await render(recipe, url)
-        if (!outcome.ok) {
-          return {
-            status: 200,
-            body: { ok: false, itemCount: 0, samples: [], selectorErrors: [], fieldErrors: [outcome.message], recipeErrors: [], renderCode: outcome.code },
-          }
-        }
+        const raw = outcome.ok ? outcome.raw : {}
+        const built = buildFields(recipe, raw)
+        // 桥失败时先给一条可读原因，再逐字段说清哪些取不到
+        const bridgeErrors = outcome.ok ? [] : [{ keyPath: 'engine.render', message: outcome.message }]
+        // S-16：预算 = wait.timeoutMs + queuedMs + 5000；排队时间不计成渲染超时
+        const budget = dryRunTimeoutFor(recipe, outcome.ok ? outcome.queuedMs : undefined)
         return {
           status: 200,
-          body: { ok: true, itemCount: 1, samples: [], selectorErrors: [], fieldErrors: [], recipeErrors: [], normalized: normalizeFromRender(recipe, outcome) },
+          body: {
+            ok: outcome.ok && built.fieldErrors.length === 0,
+            itemCount: outcome.ok ? 1 : 0,
+            samples: [],
+            selectorErrors: [],
+            fieldErrors: [...bridgeErrors, ...built.fieldErrors.map((message) => ({ keyPath: message.slice(0, message.indexOf('：')), message }))],
+            recipeErrors: [],
+            fields: built.fields,
+            normalized: outcome.ok ? normalizeFromRender(recipe, outcome) : {},
+            timedOut: !outcome.ok && outcome.code === 'E_RENDER_TIMEOUT',
+            durationMs: outcome.ok ? outcome.durationMs : 0,
+            budget,
+            ...(outcome.ok ? {} : { renderCode: outcome.code }),
+            draftId: engine.drafts.put({ sourceId, url, recipeVersion }),
+          },
         }
       }
 

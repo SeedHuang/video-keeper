@@ -1,4 +1,4 @@
-import type { Recipe, RecipeField } from '../recipe/schema.ts'
+import type { Recipe, RecipeField, RecipeV2 } from '../recipe/schema.ts'
 
 export interface FetchResponseLike {
   status: number
@@ -23,6 +23,16 @@ export interface DryRunResult {
 
 export const MAX_SAMPLES = 5
 export const DRY_RUN_TIMEOUT_MS = 15000
+
+/**
+ * S-16：browser 配方的干跑上限 = `wait.timeoutMs + queuedMs + 5000`（`queuedMs` 缺省按 0）。
+ * v1 / v2 的 http 引擎没有 `wait`，仍按 `DRY_RUN_TIMEOUT_MS`；桥自身只按 `wait.timeoutMs` 判渲染超时。
+ */
+export function dryRunTimeoutFor(recipe: Recipe | RecipeV2, queuedMs?: number): number {
+  const engine = recipe.engine
+  if (typeof engine !== 'object' || engine === null || engine.type !== 'browser') return DRY_RUN_TIMEOUT_MS
+  return engine.wait.timeoutMs + (queuedMs ?? 0) + 5000
+}
 
 interface Element {
   tag: string
@@ -239,8 +249,9 @@ export async function dryRun(opts: {
   url: string
   fetch: FetchLike
   timeoutMs?: number
+  queuedMs?: number
 }): Promise<DryRunResult> {
-  const timeoutMs = opts.timeoutMs ?? DRY_RUN_TIMEOUT_MS
+  const timeoutMs = opts.timeoutMs ?? dryRunTimeoutFor(opts.recipe, opts.queuedMs)
   const target = opts.url.replace('{page}', '1').replace('{cursor}', '')
   let outcome: ExtractOutcome
   try {
