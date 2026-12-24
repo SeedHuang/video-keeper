@@ -225,11 +225,12 @@ export class CrawlerSupervisor {
     let handshake: Handshake
     try {
       handshake = await readHandshake(child, HANDSHAKE_TIMEOUT_MS, (line) => this.deps.onLog?.(line))
-      // stderr 是 sidecar 的异常输出：同样落盘，否则「任务卡住」只剩一句 fetch failed
+      // stderr 是 sidecar 的主要输出流（业务日志也走它）：带 [crawler:级别] 的原样转发，其余加前缀区分
       child.stderr?.on('data', (chunk: Buffer | string) => {
         for (const line of String(chunk).split(/\r?\n/)) {
           const text = line.trim()
-          if (text !== '') this.deps.onLog?.(`stderr ${text}`)
+          if (text === '') continue
+          this.deps.onLog?.(text.startsWith('[crawler:') ? text : `stderr ${text}`)
         }
       })
     } catch (err) {
