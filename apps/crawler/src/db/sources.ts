@@ -34,8 +34,14 @@ export function findSourceIdInsensitive(db: DatabaseSync, id: string): string | 
   return row?.id ?? null
 }
 
-export function parseRecipeRow(row: CrawlSourceRow): Recipe {
-  return JSON.parse(row.recipe_json) as Recipe
+/** 库里既有 v1 也有 v2：返回联合类型，让上层按 `isRecipeV2` 收窄，而不是 `as Recipe` 硬压 */
+export function parseRecipeRow(row: CrawlSourceRow): Recipe | RecipeV2 {
+  return JSON.parse(row.recipe_json) as Recipe | RecipeV2
+}
+
+/** `engine` 列只放字符串：v2 的对象形态取 `type`，避免渲染层显示 `[object Object]` */
+export function engineNameOf(recipe: Recipe | RecipeV2): string {
+  return typeof recipe.engine === 'string' ? recipe.engine : recipe.engine.type
 }
 
 export function toSourceVM(row: CrawlSourceRow): CrawlSourceVM {
@@ -43,7 +49,7 @@ export function toSourceVM(row: CrawlSourceRow): CrawlSourceVM {
   let match: string | null = null
   try {
     const recipe = parseRecipeRow(row)
-    engine = recipe.engine
+    engine = engineNameOf(recipe)
     match = recipe.match ?? null
   } catch {
     /* 坏行按默认值展示，不阻塞清单 */

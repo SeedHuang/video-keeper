@@ -128,6 +128,22 @@ test('P5.1 TC-B2-02 job creation returns 415 when browser off', async () => {
   }
 })
 
+test('P5.1 TC-B2-02 source engine is browser string for v2 recipe', async () => {
+  const h = await startHarness({ render: fakeRender })
+  try {
+    const post = client(h)
+    assert.equal((await post('POST', '/sources', { yaml: v2Yaml })).status, 200, 'v2 配方可落库')
+    const list = await post('GET', '/sources')
+    const row = (list.body.items as Record<string, unknown>[]).find((item) => item.id === 'douban-subject')
+    assert.equal(row?.engine, 'browser', 'GET /sources: source engine is browser string')
+    const one = await post('GET', '/sources/douban-subject')
+    assert.equal(one.body.engine, 'browser', 'GET /sources/:id: source engine is browser string')
+    assert.equal(typeof one.body.engine, 'string', 'engine 不能是对象（否则渲染层显示 [object Object]）')
+  } finally {
+    await h.close()
+  }
+})
+
 test('P5.1 TC-B2-02 v1 browser stays 415 with switch on and off', async () => {
   const h = await startHarness()
   try {

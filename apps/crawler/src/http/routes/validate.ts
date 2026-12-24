@@ -117,16 +117,19 @@ export function validateRoute(engine: EngineDeps): Route {
         }
       }
 
-      // 干跑这条路径仍只吃 v1 形态（list）：v1 的 browser 没有 wait，继续按不支持处理
-      const dryRunRecipe = recipe as Recipe
-      if (dryRunRecipe.engine === 'browser') {
+      // 干跑这条路径仍只吃 v1 形态（list）：v2 的 engine 是对象、没有 list，不能落到 dryRun
+      if (isRecipeV2(recipe)) {
+        return errorReply(415, 'E_UNSUPPORTED', 'v2 配方暂只支持 browser 引擎的干跑')
+      }
+      // v1 的 browser 没有 wait，继续按不支持处理
+      if (recipe.engine === 'browser') {
         return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')
       }
       if (!/^https?:\/\//.test(url)) {
         return errorReply(400, 'bad_request', '入口必须是 http / https')
       }
 
-      const result = await dryRun({ recipe: dryRunRecipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
+      const result = await dryRun({ recipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
       const draftId = engine.drafts.put({ sourceId, url, recipeVersion })
 
       return {

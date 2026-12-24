@@ -1,5 +1,6 @@
 import {
   deleteSource,
+  engineNameOf,
   findSourceIdInsensitive,
   getSourceRow,
   insertSource,
@@ -71,7 +72,7 @@ export function sourceRoutes(): Route[] {
           body: {
             id: row.id,
             name: row.name,
-            engine: recipe.engine,
+            engine: engineNameOf(recipe),
             enabled: row.enabled === 1,
             match: recipe.match ?? null,
             version: row.version,

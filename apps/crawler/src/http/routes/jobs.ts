@@ -4,15 +4,15 @@ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
 import { isBrowserEngineEnabled } from '../../flags.ts'
 import { runJob } from '../../job/scheduler.ts'
 import { getJobRow, jobCounts, pauseAll, transition, type JobAction } from '../../job/state.ts'
-import { isRecipeV2, type Recipe } from '../../recipe/schema.ts'
+import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
 import { errorReply, type EngineDeps, type HttpReply, type Route } from '../types.ts'
 
 function asRecord(v: unknown): Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 }
 
-/** 任务创建时的配方快照：源配方被删也能把运行中任务跑完（进程内即够） */
-const recipeSnapshots = new Map<string, Recipe>()
+/** 任务创建时的配方快照：源配方被删也能把运行中任务跑完（进程内即够）；v1 / v2 都存原样 */
+const recipeSnapshots = new Map<string, Recipe | RecipeV2>()
 
 function startJob(
   engine: EngineDeps,
