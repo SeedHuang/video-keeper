@@ -59,6 +59,7 @@ export async function cachedSearch(
   const hit = cache.get(query)
   if (hit !== null) return hit
   const fresh = await provider.search(query)
-  cache.set(query, fresh)
+  // 空结果不缓存：否则 no_match 手工重试会永远吃缓存、不再发请求（S-53）
+  if (fresh.length > 0) cache.set(query, fresh)
   return fresh
 }

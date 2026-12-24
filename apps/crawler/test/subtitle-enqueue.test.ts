@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { DatabaseSync } from 'node:sqlite'
 import { cachedSearch, SEARCH_CACHE_TTL_MS, SearchCache } from '../src/subtitle/cache.ts'
 import { enqueueSubtitleJobs } from '../src/subtitle/enqueue.ts'
-import type { SubtitleProvider } from '../src/subtitle/provider.ts'
+import type { SubtitleCandidate, SubtitleProvider } from '../src/subtitle/provider.ts'
 import { QUOTA_REMAINING_KEY, Quota } from '../src/subtitle/quota.ts'
 import { startHarness, type Harness } from './support.ts'
 
@@ -39,7 +39,9 @@ function jobRows(db: DatabaseSync): Record<string, unknown>[] {
   return db.prepare('SELECT * FROM subtitle_job ORDER BY ip_id').all() as unknown as Record<string, unknown>[]
 }
 
-function countingProvider(): { provider: SubtitleProvider; calls: { search: number; detail: number; download: number } } {
+function countingProvider(
+  results: SubtitleCandidate[] = [],
+): { provider: SubtitleProvider; calls: { search: number; detail: number; download: number } } {
   const calls = { search: 0, detail: 0, download: 0 }
   const provider: SubtitleProvider = {
     needsToken: true,
@@ -48,7 +50,7 @@ function countingProvider(): { provider: SubtitleProvider; calls: { search: numb
     languages: ['zh'],
     search: async () => {
       calls.search += 1
-      return []
+      return results
     },
     detail: async () => {
       calls.detail += 1
@@ -184,7 +186,18 @@ test('P5 TC-B3-02 no request when local exists, attempts and quota untouched', a
 
 test('P5 TC-B3-03 cache window seven days and batch stays serial', async () => {
   const h = await startHarness()
-  const { provider, calls } = countingProvider()
+  // 只有非空结果才进缓存（空结果不缓存，否则 no_match 手工重试永远吃缓存）
+  const { provider, calls } = countingProvider([
+    {
+      providerSubId: 'sub-cache',
+      title: '流浪地球',
+      lang: 'zh',
+      release: null,
+      fileName: null,
+      hash: null,
+      downloadUrl: null,
+    },
+  ])
   try {
     let now = 1_700_000_000_000
     const cache = new SearchCache(h.db, () => now)

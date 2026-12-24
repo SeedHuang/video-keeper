@@ -205,10 +205,10 @@
 ## Task 16: 失败分类与重试（B3）
 
 **目的**：`no_match` 不自动重试、`failed` 退避 3 次停、`auth` 暂停队列、磁盘失败停队列不吞错。**文件**：`apps/crawler/src/subtitle/queue.ts`、`src/subtitle/errors.ts`、`apps/crawler/test/subtitle-fail.test.ts`（建）
-- [ ] `queue.ts` 两策分开：`no_match` 不进重试队列（推时钟 24 小时 provider 调用不增），手动 `retry` 才 +1 且 `attempts + 1`（S-53）
-- [ ] 网络/5xx 退避 3 次：`attempts` 到 3 后不再增、`state = failed`；401/403 → `failed` 且整队 `paused`，文案给「去配置 token」（S-54）
-- [ ] 写文件抛 `ENOSPC` → 该任务 `failed`、`error` 含「磁盘/空间」，同批后续任务不进入 `running`，不记 `no_match`；`attempts = 2` 仍重试、`= 3` 后调度器跳过，成功一次归零（S-55、S-56）
-- [ ] 断言名 `no auto retry on no_match` / `stops after three attempts` / `auth pauses queue` / `disk failure stops queue` / `retry boundary and resume`
+- [x] `queue.ts` 两策分开：`no_match` 不进重试队列（推时钟 24 小时 provider 调用不增），手动 `retry` 才 +1 且 `attempts + 1`（S-53）
+- [x] 网络/5xx 退避 3 次：`attempts` 到 3 后不再增、`state = failed`；401/403 → `failed` 且整队 `paused`，文案给「去配置 token」（S-54）
+- [x] 写文件抛 `ENOSPC` → 该任务 `failed`、`error` 含「磁盘/空间」，同批后续任务不进入 `running`，不记 `no_match`；`attempts = 2` 仍重试、`= 3` 后调度器跳过，成功一次归零（S-55、S-56）
+- [x] 断言名 `no auto retry on no_match` / `stops after three attempts` / `auth pauses queue` / `disk failure stops queue` / `retry boundary and resume`
 
 **验收**：`cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B3-17 / TC-B3-18 / TC-B3-19 / TC-B3-20；**回滚**：队列停消费，`subtitle_job` 行与已落盘物料保留
@@ -280,7 +280,7 @@
 | B3 | Task 13 provider + assrt | 已完成 | `cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` |
 | B3 | Task 14 入队 / 缓存 / 令牌桶 | 已完成 | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE`；`node --test test/quota.test.ts; $LASTEXITCODE` |
 | B3 | Task 15 打分 / 落盘 / ZIP / 物料 | 已完成 | `cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` |
-| B3 | Task 16 失败分类与重试 | 待做 | `cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` |
+| B3 | Task 16 失败分类与重试 | 已完成 | `cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` |
 | B3 | Task 17 token 与禁用态 | 待做 | `cd apps\crawler; node --test test/quota.test.ts; $LASTEXITCODE` |
 | B4 | Task 18 抓取页四 Tab | 待做 | `cd apps\pc; node --test test/crawler-pages.test.ts; $LASTEXITCODE` |
 | B4 | Task 19 配方库 Tab | 待做 | `cd apps\pc; node --test test/recipes-page.test.ts; $LASTEXITCODE` |
