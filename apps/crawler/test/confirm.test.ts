@@ -172,3 +172,33 @@ test('P5 TC-B2-07 batch all above threshold', async () => {
     await h.close()
   }
 })
+
+test('P5.1 TC-B3-10 delete pending result, confirmed is kept', async () => {
+  const h = await startHarness()
+  const call = client(h)
+  try {
+    seedResult(h.db, 'r-del', '待删结果', 2001)
+    seedResult(h.db, 'r-keep', '已确认结果', 2002, { status: 'confirmed', confidence: 0.9 })
+    const one = await call('DELETE', '/results/r-del')
+    assert.equal(one.status, 200, 'delete pending result')
+    assert.equal(one.body.deleted, 1)
+    const gone = await call('GET', '/results?status=rejected')
+    assert.equal(JSON.stringify(gone.body).includes('r-del'), false, '行已物理删除')
+
+    const keep = await call('DELETE', '/results/r-keep')
+    assert.equal(keep.status, 409, 'confirmed 不可删')
+    assert.equal(keep.body.error, 'E_RESULT_CONFIRMED')
+
+    seedResult(h.db, 'r-batch-1', '批量一', 2003)
+    seedResult(h.db, 'r-batch-2', '批量二', 2004)
+    const batch = await call('DELETE', '/results', { ids: ['r-batch-1', 'r-batch-2', 'r-keep', 'nope'] })
+    assert.equal(batch.status, 200)
+    assert.equal(batch.body.deleted, 2, '批量删掉两条未确认')
+    assert.deepEqual(
+      (batch.body.skipped as { id: string; reason: string }[]).map((item) => `${item.id}:${item.reason}`).sort(),
+      ['nope:not_found', 'r-keep:confirmed'],
+    )
+  } finally {
+    await h.close()
+  }
+})

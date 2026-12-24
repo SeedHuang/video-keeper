@@ -214,5 +214,63 @@ export function resultRoutes(): Route[] {
         return { status: 200, body: { id: row.id, matchStatus: row.match_status } }
       },
     },
+    {
+      method: 'DELETE',
+      path: '/results/:id',
+      handler: (ctx) => {
+        const outcome = deleteResults(ctx.db, [ctx.params.id])
+        if (outcome.deleted === 0) {
+          const skipped = outcome.skipped[0]
+          if (skipped?.reason === 'confirmed') {
+            return errorReply(409, 'E_RESULT_CONFIRMED', '已确认的结果不能删除（合并凭证）')
+          }
+          return errorReply(404, 'E_RESULT_NOT_FOUND', `结果不存在：${ctx.params.id}`)
+        }
+        return { status: 200, body: { ok: true, deleted: outcome.deleted } }
+      },
+    },
+    {
+      method: 'DELETE',
+      path: '/results',
+      handler: (ctx) => {
+        const body = asRecord(ctx.body)
+        const ids = Array.isArray(body.ids)
+          ? [...new Set(body.ids.filter((id): id is string => typeof id === 'string' && id !== ''))]
+          : []
+        if (ids.length === 0) return errorReply(400, 'bad_request', 'ids 不能为空')
+        return { status: 200, body: { ok: true, ...deleteResults(ctx.db, ids) } }
+      },
+    },
   ]
+}
+
+export interface DeleteResultsOutcome {
+  deleted: number
+  skipped: { id: string; reason: 'not_found' | 'confirmed' }[]
+}
+
+/** 删结果：已确认的是合并凭证，不删；其余（pending / matched / rejected）物理删除 */
+export function deleteResults(db: DatabaseSync, ids: string[]): DeleteResultsOutcome {
+  const outcome: DeleteResultsOutcome = { deleted: 0, skipped: [] }
+  const remove = db.prepare("DELETE FROM crawl_result WHERE id = ? AND match_status <> 'confirmed'")
+  db.exec('BEGIN')
+  try {
+    for (const id of ids) {
+      const row = getResultRow(db, id)
+      if (!row) {
+        outcome.skipped.push({ id, reason: 'not_found' })
+        continue
+      }
+      if (row.match_status === 'confirmed') {
+        outcome.skipped.push({ id, reason: 'confirmed' })
+        continue
+      }
+      outcome.deleted += Number(remove.run(id).changes)
+    }
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+  return outcome
 }

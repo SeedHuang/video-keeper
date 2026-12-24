@@ -170,6 +170,10 @@ export function registerCrawler(app: FastifyInstance, deps: CrawlerDeps) {
   app.post('/api/crawler/results/:id/revert', async (req, reply) =>
     forward(req, reply, 'POST', `/results/${(req.params as { id: string }).id}/revert`, req.body),
   )
+  app.delete('/api/crawler/results', async (req, reply) => forward(req, reply, 'DELETE', '/results', req.body))
+  app.delete('/api/crawler/results/:id', async (req, reply) =>
+    forward(req, reply, 'DELETE', `/results/${(req.params as { id: string }).id}`),
+  )
 
   app.get('/api/crawler/subtitle-jobs', async (req, reply) =>
     forward(req, reply, 'GET', `/subtitle-jobs${queryOf(req.query)}`),

@@ -185,7 +185,7 @@ function syncSelectAll(kind) {
   all.indeterminate = picked > 0 && picked < ids.length
   if (kind === 'pending') {
     el('bulk-confirm').disabled = picked === 0
-    el('bulk-reject').disabled = picked === 0
+    el('bulk-delete').disabled = picked === 0
   }
 }
 
@@ -275,14 +275,10 @@ async function loadPending(force = false) {
   el('pending-empty').hidden = state.pendingTotal > 0
   el('pending-body').innerHTML = items
     .map((row) => {
-      // 失败占位行没有可确认的内容：只透出失败码，不给确认按钮
-      const action = row.failed
-        ? `<span class="muted">抓取失败：${escapeHtml(row.error ?? '')}</span>`
-        : `<button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button>`
       // 置信度还没算（null）时给 —，不显示 0%：0% 会被误读成「匹配过但完全不像」
       const confidence = row.confidence === null || row.confidence === undefined ? '—' : `${Math.round(row.confidence * 100)}%`
       const checked = state.selectedPending.has(row.id) ? ' checked' : ''
-      return `<tr data-result="${escapeHtml(row.id)}"><td class="sel"><input type="checkbox" data-select-pending="${escapeHtml(row.id)}"${checked} /></td><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${confidence}</td><td>${action}</td></tr>`
+      return `<tr data-result="${escapeHtml(row.id)}"><td class="sel"><input type="checkbox" data-select-pending="${escapeHtml(row.id)}"${checked} /></td><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${confidence}</td><td>${pendingAction(row)}</td></tr>`
     })
     .join('')
   renderPager('pending', state.pendingPage, state.pendingTotal)
@@ -376,21 +372,59 @@ async function deleteSelectedJobs() {
   }
 }
 
-async function rejectSelectedPending() {
+/** 待确认行的操作：确认（需先匹配到作品）+ 删除（物理删，已确认的不可删） */
+function pendingAction(row) {
+  if (row.failed) return `<span class="muted">抓取失败：${escapeHtml(row.error ?? '')}</span>`
+  return `<button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button><button class="btn sm ghost" data-delete-result="${escapeHtml(row.id)}">删除</button>`
+}
+
+async function deleteOneResult(id) {
+  const ok = await confirmDialog({
+    title: '删除结果',
+    message: '删除这条待确认结果？删除后无法恢复。',
+    okText: '删除',
+    danger: true,
+  })
+  if (!ok) return
+  await api(`/api/crawler/results/${id}`, { method: 'DELETE' })
+  state.selectedPending.delete(id)
+  state.loaded.delete('pending')
+  await loadPending(true)
+}
+
+async function confirmOneResult(id) {
+  const res = await api(`/api/crawler/results/${id}/confirm`, { method: 'POST' })
+  if (!res.ok) {
+    await alertDialog({
+      title: '无法确认',
+      message: '需要先匹配到作品（置信度不足或资源库里没有对得上的条目）。',
+    })
+    return
+  }
+  state.selectedPending.delete(id)
+  state.loaded.delete('pending')
+  await loadPending(true)
+}
+
+async function deleteSelectedPending() {
   const ids = [...state.selectedPending]
   if (ids.length === 0) return
   const ok = await confirmDialog({
-    title: '忽略结果',
-    message: `忽略选中的 ${ids.length} 条结果？`,
-    okText: '忽略',
+    title: '删除结果',
+    message: `删除选中的 ${ids.length} 条待确认结果？删除后无法恢复（已确认合并的不会删）。`,
+    okText: '删除',
+    danger: true,
   })
   if (!ok) return
-  for (const id of ids) {
-    await api(`/api/crawler/results/${id}/reject`, { method: 'POST' })
-  }
+  const res = await api('/api/crawler/results', { method: 'DELETE', body: JSON.stringify({ ids }) })
+  const body = res.ok ? await res.json() : { deleted: 0, skipped: [] }
+  const skipped = body.skipped ?? []
   state.selectedPending.clear()
   state.loaded.delete('pending')
   await loadPending(true)
+  if (skipped.length > 0) {
+    await alertDialog({ title: '部分结果未删除', message: `有 ${skipped.length} 条没删：已确认合并或已不存在。` })
+  }
 }
 
 /** 批量确认要先匹配到作品：未匹配的会 422，逐条收集失败后统一提示 */
@@ -577,8 +611,19 @@ function bind() {
   bindSelection('jobs-body', 'jobs')
   bindSelection('pending-body', 'pending')
   el('bulk-action').addEventListener('click', () => void deleteSelectedJobs())
-  el('bulk-reject').addEventListener('click', () => void rejectSelectedPending())
   el('bulk-confirm').addEventListener('click', () => void confirmSelectedPending())
+  el('bulk-delete').addEventListener('click', () => void deleteSelectedPending())
+  el('pending-body').addEventListener('click', (event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement)) return
+    const deleteId = target.dataset.deleteResult
+    if (deleteId !== undefined) {
+      void deleteOneResult(deleteId)
+      return
+    }
+    const confirmId = target.dataset.confirm
+    if (confirmId !== undefined) void confirmOneResult(confirmId)
+  })
 
   const pager = (prefix, pageKey, totalKey, reload) => {
     el(`${prefix}-prev`).addEventListener('click', () => {
