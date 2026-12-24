@@ -15,6 +15,15 @@ const v2Sample: RecipeV2 = {
     title: { from: 'css', selector: 'h1 span[property="v:itemreviewed"]', transforms: ['removePattern:\\((?:19|20)\\d{2}\\)', 'takeBeforeLatin'] },
     genres: { from: 'css', selector: '#info span[property="v:genre"]', list: true },
     poster: { from: 'attr', selector: '#mainpic img', attr: 'src' },
+    cast: {
+      from: 'css',
+      selector: 'ul.celebrities-list li',
+      sources: [{ selector: 'a.name', attr: 'href' }, { selector: 'b' }],
+      scopeList: { selector: 'ul.celebrities-list', item: 'li' },
+      where: { scope: 'li', contains: '演员' },
+      key: 'name',
+      value: 'role',
+    },
   },
   normalize: { target: 'auto' },
 }
@@ -172,18 +181,41 @@ test('P5.1 TC-B0-03 yaml roundtrip keeps transforms', () => {
 
 test('P5.1 TC-B0-03 escaping roundtrip byte equal', () => {
   const round1 = checkRecipeObject(v2Sample)
+  assert.equal(round1.ok, true, 'v2 sample must validate')
   if (!round1.ok) return
   const yaml = renderRecipeYaml(round1.recipe)
   const round2 = checkRecipeText(yaml)
-  if (!round2.ok || !('entry' in round2.recipe)) return
+  assert.equal(round2.ok, true, 'roundtrip must parse')
+  if (!round2.ok) return
+  assert.ok('entry' in round2.recipe, 'roundtrip keeps entry')
+  if (!('entry' in round2.recipe)) return
   assert.equal(round2.recipe.fields.title.transforms?.[0], 'removePattern:\\((?:19|20)\\d{2}\\)', 'escaping roundtrip byte equal')
   assert.ok(yaml.includes(JSON.stringify('removePattern:\\((?:19|20)\\d{2}\\)')))
   assert.equal(round2.recipe.fields.genres.selector, '#info span[property="v:genre"]')
 })
 
+test('P5.1 TC-B0-03 roundtrip keeps sources where key value', () => {
+  const round1 = checkRecipeObject(v2Sample)
+  assert.equal(round1.ok, true, 'v2 sample must validate')
+  if (!round1.ok) return
+  const round2 = checkRecipeText(renderRecipeYaml(round1.recipe))
+  assert.equal(round2.ok, true, 'roundtrip must parse')
+  if (!round2.ok) return
+  assert.ok('entry' in round2.recipe, 'roundtrip keeps entry')
+  if (!('entry' in round2.recipe)) return
+  const cast = round2.recipe.fields.cast
+  assert.deepEqual(cast.sources, [{ selector: 'a.name', attr: 'href' }, { selector: 'b' }], 'roundtrip keeps sources')
+  assert.deepEqual(cast.where, { scope: 'li', contains: '演员' }, 'roundtrip keeps where')
+  assert.equal(cast.key, 'name', 'roundtrip keeps key')
+  assert.equal(cast.value, 'role', 'roundtrip keeps value')
+})
+
 test('P5.1 TC-B0-03 one field per flow line', () => {
   const round1 = checkRecipeObject(v2Sample)
-  if (!round1.ok || !('entry' in round1.recipe)) return
+  assert.equal(round1.ok, true, 'v2 sample must validate')
+  if (!round1.ok) return
+  assert.ok('entry' in round1.recipe, 'v2 sample has entry')
+  if (!('entry' in round1.recipe)) return
   const yaml = renderRecipeYaml(round1.recipe)
   const keys = Object.keys(round1.recipe.fields)
   // `entry` 下的 `  detail: { url: … }` 与字段同形（2 空格缩进的 flow 行），按字段名挑出字段行
