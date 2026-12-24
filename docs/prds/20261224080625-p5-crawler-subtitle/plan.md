@@ -77,10 +77,10 @@
 ## Task 3: YAML 子集解析 + 结构校验 + 四模板（B0）
 
 **目的**：语法错给行列、结构错给键路径，四个模板全部可过。**文件**：`apps/crawler/src/recipe/{parse,errors,schema,validate,templates}.ts`、`apps/crawler/test/recipe.test.ts`（全建）
-- [ ] `parse.ts` 只实现设计子集（空格缩进、`key: value`、行内 `{}`/`[]`、`- ` 列表、`#` 注释、引号与标量），拒绝 `&`/`*`/`!!`/`|`/`>`/`<<`/跨行流式/`---` 多文档；语法错给 `line ≥ 1` 与 `column`，重复键指向第二次出现（S-09）
-- [ ] `schema.ts` 逐项校验：`id` 小写字母数字连字符、`name` 1–40、`engine ∈ {http,browser}`、`list.url` 含 `{page}`/`{cursor}`、`fields ≥1` 且 `from ∈ {css,xpath,jsonld,api}`、`normalize.target` 七型、`rate.concurrency ≤ 2`、`rate.delayMs ≥ 300`（S-10）
-- [ ] `errors.ts` 统一 `{code:'E_RECIPE_INVALID', keyPath}`、不回上游解析器原文；`templates.ts` 给 `generic-list` / `json-api` / `jsonld-page` / `cursor-list` 四份可通过模板（S-11、S-12）
-- [ ] `recipe.test.ts` 断言名 `valid recipe passes both layers` / `E_RECIPE_INVALID` / `fields.title.selector` / `multi document rejected` / `rate limits` / `duplicate key` / `name length bounds`，多文档理由只一条
+- [x] `parse.ts` 只实现设计子集（空格缩进、`key: value`、行内 `{}`/`[]`、`- ` 列表、`#` 注释、引号与标量），拒绝 `&`/`*`/`!!`/`|`/`>`/`<<`/跨行流式/`---` 多文档；语法错给 `line ≥ 1` 与 `column`，重复键指向第二次出现（S-09）
+- [x] `schema.ts` 逐项校验：`id` 小写字母数字连字符、`name` 1–40、`engine ∈ {http,browser}`、`list.url` 含 `{page}`/`{cursor}`、`fields ≥1` 且 `from ∈ {css,xpath,jsonld,api}`、`normalize.target` 七型、`rate.concurrency ≤ 2`、`rate.delayMs ≥ 300`（S-10）
+- [x] `errors.ts` 统一 `{code:'E_RECIPE_INVALID', keyPath}`、不回上游解析器原文；`templates.ts` 给 `generic-list` / `json-api` / `jsonld-page` / `cursor-list` 四份可通过模板（S-11、S-12）
+- [x] `recipe.test.ts` 断言名 `valid recipe passes both layers` / `E_RECIPE_INVALID` / `fields.title.selector` / `multi document rejected` / `rate limits` / `duplicate key` / `name length bounds`，多文档理由只一条
 
 **验收**：`cd apps\crawler; node --test test/recipe.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B0-07 / TC-B0-08 / TC-B0-09 / TC-B0-10；**回滚**：`recipe` 目录整体摘除，校验先只在测试内跑
@@ -267,7 +267,7 @@
 |---|---|---|---|
 | B0 | Task 1 六表四索引 | 已完成 | `cd apps\crawler; node --test test/db.test.ts; $LASTEXITCODE` |
 | B0 | Task 2 sidecar 骨架 | 已完成 | `cd apps\crawler; node --test test/sidecar.test.ts; $LASTEXITCODE` |
-| B0 | Task 3 配方两层校验 | 待做 | `cd apps\crawler; node --test test/recipe.test.ts; $LASTEXITCODE` |
+| B0 | Task 3 配方两层校验 | 已完成 | `cd apps\crawler; node --test test/recipe.test.ts; $LASTEXITCODE` |
 | B0 | Task 4 协议包 8 码 | 待做 | `cd packages\protocol; node --test test/errors.test.ts; $LASTEXITCODE` |
 | B1 | Task 5 配方 CRUD | 待做 | `cd apps\crawler; node --test test/sources.test.ts; $LASTEXITCODE` |
 | B1 | Task 6 干跑 + `draftId` | 待做 | `cd apps\crawler; node --test test/validate.test.ts; $LASTEXITCODE` |
