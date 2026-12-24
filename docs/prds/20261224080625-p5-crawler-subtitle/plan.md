@@ -156,10 +156,10 @@
 ## Task 11: `merge.ts` + `mergeOverride` 重放 + `bind.ts` 跳过已绑字幕（B2）
 
 **目的**：合并只写 `title`/`year`、`dataVersion` 只增、失败回退 `pending`、标题不被重算覆盖。**文件**：`apps/pc/src/main/library/merge.ts`（建）、`src/main/library/bind.ts`（改）、`apps/pc/test/crawler-merge.test.ts`（建）
-- [ ] `mergeConfirmed()` 单事务：`UPDATE library_ip SET title/year` → 写 `library_meta['mergeOverride:<ipId>']` → 事务内调 `buildShards(libraryDb, root, { deviceId:'local-pc', now, write })`（S-38）
-- [ ] 写分片抛错则 `ROLLBACK`、`dataVersion` 不前移、`title` 不变，返回 `{ok:false, reason:'分片写入失败：…'}` 并通知 sidecar 把结果回 `pending`（S-39）
-- [ ] `reapplyMergeOverrides(db)` 在每次 `bindAll` 之后执行；`bind.ts` 跳过已绑字幕（不再标 `orphan`）；同内容二次合并 `changed:false`、`dataVersion` 不涨、`library.json` 字节不变（S-41、S-50）
-- [ ] `crawler-merge.test.ts` 断言名 `merge updates title only` / `dataVersion +1` / `failed merge rolls status back` / `idempotent merge keeps version` / `only confirmed reach shards`（注入 `write` 抛错构造失败）
+- [x] `mergeConfirmed()` 单事务：`UPDATE library_ip SET title/year` → 写 `library_meta['mergeOverride:<ipId>']` → 事务内调 `buildShards(libraryDb, root, { deviceId:'local-pc', now, write })`（S-38）
+- [x] 写分片抛错则 `ROLLBACK`、`dataVersion` 不前移、`title` 不变，返回 `{ok:false, reason:'分片写入失败：…'}` 并通知 sidecar 把结果回 `pending`（S-39）
+- [x] `reapplyMergeOverrides(db)` 在每次 `bindAll` 之后执行；`bind.ts` 跳过已绑字幕（不再标 `orphan`）；同内容二次合并 `changed:false`、`dataVersion` 不涨、`library.json` 字节不变（S-41、S-50）
+- [x] `crawler-merge.test.ts` 断言名 `merge updates title only` / `dataVersion +1` / `failed merge rolls status back` / `idempotent merge keeps version` / `only confirmed reach shards`（注入 `write` 抛错构造失败）
 
 **验收**：`cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B2-08 / TC-B2-09 / TC-B2-11；**回滚**：摘 `mergeConfirmed` 调用与 `reapplyMergeOverrides`，`bind.ts` 回原状，分片按 `dataVersion` 回退
@@ -275,7 +275,7 @@
 | B1 | Task 8 控制 + supervisor | 已完成 | `cd apps\crawler; node --test test/jobs-control.test.ts; $LASTEXITCODE` |
 | B2 | Task 9 匹配与置信度 | 已完成 | `cd apps\crawler; node --test test/match.test.ts; $LASTEXITCODE` |
 | B2 | Task 10 待确认 / 批量确认 | 已完成 | `cd apps\crawler; node --test test/confirm.test.ts; $LASTEXITCODE` |
-| B2 | Task 11 合并进 `ipinfo` | 待做 | `cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` |
+| B2 | Task 11 合并进 `ipinfo` | 已完成 | `cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` |
 | B2 | Task 12 `/api/crawler/*` 转发 | 待做 | `Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` → 不含 `DatabaseSync(` |
 | B3 | Task 13 provider + assrt | 待做 | `cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` |
 | B3 | Task 14 入队 / 缓存 / 令牌桶 | 待做 | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE`；`node --test test/quota.test.ts; $LASTEXITCODE` |

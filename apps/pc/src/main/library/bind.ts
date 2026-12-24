@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { computeIpId, normalizeTitle, parseMediaName, type IpKind } from './identity.ts'
+import { reapplyMergeOverrides } from './merge.ts'
 
 interface FileRow {
   id: string
@@ -50,6 +51,14 @@ export function bindAll(db: DatabaseSync, now: number): BindResult {
 
   const result: BindResult = { primary: 0, subtitle: 0, lyric: 0, orphan: 0, rejected: 0 }
 
+  // 已按字幕角色绑好的物料（含 sidecar 落盘的 `media/subtitles/<ipId>/*.srt`）一律跳过，
+  // 不再按「同目录同标题」判孤儿，否则抓取写入的字幕会被反复标成 orphan（S-50）。
+  const boundSubtitles = new Set(
+    (db.prepare("SELECT material_id FROM library_binding WHERE role = 'subtitle'").all() as unknown as {
+      material_id: string
+    }[]).map((row) => row.material_id),
+  )
+
   db.exec('BEGIN')
   try {
     // 1) 先立主物料的 IP，字幕与歌词要按「同目录 + 同标题」找它
@@ -96,6 +105,7 @@ export function bindAll(db: DatabaseSync, now: number): BindResult {
     const subtitleGroups = new Map<string, FileRow[]>()
     for (const row of rows) {
       if (row.kind !== 'subtitle') continue
+      if (boundSubtitles.has(row.id)) continue
       const parsed = parseMediaName(baseOf(row.path))
       const key = `${dirOf(row.path)}|${normalizeTitle(parsed.title)}|${parsed.lang ?? 'und'}`
       setLang.run(parsed.lang ?? 'und', row.id)
@@ -145,6 +155,8 @@ export function bindAll(db: DatabaseSync, now: number): BindResult {
         result.orphan += 1
       }
     }
+    // 4) 抓取的合并覆盖值最后重放，压住上面 upsert 写回的文件名标题（S-38）
+    reapplyMergeOverrides(db)
     db.exec('COMMIT')
   } catch (err) {
     db.exec('ROLLBACK')

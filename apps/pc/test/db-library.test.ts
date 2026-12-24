@@ -68,7 +68,7 @@ test('TC-B0-03 迁移幂等、四库版本各自递进、迁移前备份只留 3
   ensureDatabases(root)
   ensureDatabases(root)
 
-  const want: Record<string, number> = { 'user.db': 2, 'library.db': 2, 'sync.db': 2, 'crawler.db': 1 }
+  const want: Record<string, number> = { 'user.db': 2, 'library.db': 2, 'sync.db': 2, 'crawler.db': 2 }
   for (const [file, v] of Object.entries(want)) {
     const db = new DatabaseSync(join(root, file))
     assert.equal(version(db), v, `${file} 版本应为 ${v}`)

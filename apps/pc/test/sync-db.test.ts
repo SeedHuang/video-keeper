@@ -82,9 +82,12 @@ test('TC-B0-03 三表只落 sync.db，library.db 一张都不长', () => {
   again.close()
 })
 
-test('TC-B0-04 错误码收敛：删两个漂移名，加三个同步码，终态 19 键', () => {
+test('TC-B0-04 错误码收敛：删两个漂移名，加三个同步码，P5 补 8 抓取码后终态 27 键', () => {
   const keys = Object.keys(errors)
-  assert.equal(keys.length, 19, `终态应为 19 键，实得 ${keys.length}`)
+  assert.equal(keys.length, 27, `终态应为 27 键（P5 补 8 抓取码），实得 ${keys.length}`)
+  for (const k of ['E_SOURCE_EXISTS', 'E_RECIPE_INVALID', 'E_SIDECAR_DOWN', 'E_UNSUPPORTED']) {
+    assert.ok(keys.includes(k), `缺 P5 抓取码 ${k}`)
+  }
   for (const k of ['E_OFFSET', 'E_HASH_MISMATCH', 'E_REJECTED']) {
     assert.ok(keys.includes(k), `缺 ${k}`)
   }
