@@ -480,7 +480,7 @@ export default function Crawler() {
   function submitModal(): void {
     if (modal === null) return
     if (modal.kind === 'confirm') modal.resolve(true)
-    else if (modal.kind === 'prompt') modal.resolve(modal.value)
+    else if (modal.kind === 'prompt') modal.resolve(modal.value.trim())
     else modal.resolve()
     setModal(null)
   }
@@ -746,6 +746,7 @@ export default function Crawler() {
     }
   }
 
+  /** 批量重试：逐行打 `/subtitle-jobs/:id/retry`（与旧页 crawler.js:792-812 一致），只取 failed/no_match */
   async function bulkRetrySubtitles(): Promise<void> {
     const ids = retryableSubsSelected.map((row) => asString(row.id)).filter((id) => id !== '')
     if (ids.length === 0) {
@@ -756,20 +757,26 @@ export default function Crawler() {
       showToast('配额已用完，等重置后再试', 'warn')
       return
     }
-    try {
-      const res = await api('/api/crawler/subtitle-jobs', { method: 'POST', body: JSON.stringify({ ipIds: ids }) })
-      if (!aliveRef.current) return
-      if (!res.ok) {
-        const body = asRow(await res.json().catch(() => ({})))
-        await alertDialog('重试失败', asString(body.message) || '任务状态不符或配额不足。')
-        return
+    let failed = 0
+    for (const id of ids) {
+      try {
+        const res = await api(`/api/crawler/subtitle-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' })
+        if (!aliveRef.current) return
+        if (!res.ok) failed += 1
+      } catch {
+        if (!aliveRef.current) return
+        failed += 1
       }
-      setSubsSelected([])
-      await loadSubtitles()
-      void loadOverview()
+    }
+    if (!aliveRef.current) return
+    setSubsSelected([])
+    await loadSubtitles()
+    if (!aliveRef.current) return
+    void loadOverview()
+    if (failed > 0) {
+      await alertDialog('部分任务未重试', `${failed} 条状态不符或配额不足，已跳过。`)
+    } else {
       showToast('已重新排队')
-    } catch {
-      if (aliveRef.current) await alertDialog('重试失败', '任务状态不符或配额不足。')
     }
   }
 
@@ -809,7 +816,11 @@ export default function Crawler() {
       placeholder: 'assrt token',
       okText: '保存',
     })
-    if (token === null || token === '') return
+    if (token === null) return
+    if (token === '') {
+      await alertDialog('保存失败', 'token 不能为空。')
+      return
+    }
     try {
       const bridge = window.keeper as
         | (KeeperBridge & { crawler?: { saveToken?: (value: string) => Promise<boolean> } })
@@ -828,7 +839,9 @@ export default function Crawler() {
       }
       if (!aliveRef.current) return
       showToast('token 已保存')
-      await loadOverview()
+      const res2 = await loadOverview()
+      if (!aliveRef.current) return
+      if (tab === 'subtitles' && res2.ok && !res2.tokenMissing) await loadSubtitles()
     } catch {
       if (aliveRef.current) await alertDialog('保存失败', 'token 没有保存，请稍后重试。')
     }
@@ -1011,17 +1024,17 @@ export default function Crawler() {
             >
               批量补
             </button>
-            <span data-testid="crawler.subtitle-retry" data-bulk="subtitles" hidden={tab !== 'subtitles'}>
-              <button
-                type="button"
-                className="btn ghost"
-                data-testid="crawler.bulk-retry"
-                disabled={subtitleBulkDisabled}
-                onClick={() => void bulkRetrySubtitles()}
-              >
-                重试
-              </button>
-            </span>
+            <button
+              type="button"
+              className="btn ghost"
+              data-testid="crawler.subtitle-retry"
+              data-bulk="subtitles"
+              hidden={tab !== 'subtitles'}
+              disabled={subtitleBulkDisabled}
+              onClick={() => void bulkRetrySubtitles()}
+            >
+              <span data-testid="crawler.bulk-retry">重试</span>
+            </button>
             <button type="button" className="btn ghost" data-testid="crawler.refresh" onClick={() => void refreshAll()}>
               刷新
             </button>

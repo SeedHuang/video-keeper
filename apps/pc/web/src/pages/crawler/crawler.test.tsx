@@ -88,16 +88,16 @@ afterEach(() => {
 })
 
 describe('TC-034 字幕批量只对 failed/no_match', () => {
-  it('done/running 无重试按钮，批量重试只 POST 一次且只含 s2/s3，仅选 done 时禁用，行重试只打单行端点', async () => {
-    const posts: Array<{ ipIds?: string[] }> = []
-    const retries: string[] = []
+  it('done/running 无重试按钮，批量重试逐行只打 s2/s3 的 retry，不走批量 POST，仅选 done 时禁用，行重试只打单行端点', async () => {
+    const bulkPosts: Array<{ ipIds?: string[] }> = []
+    const rowRetries: string[] = []
     stubCrawler((url, init) => {
       if (url.endsWith('/api/crawler/subtitle-jobs') && init?.method === 'POST') {
-        posts.push(JSON.parse(String(init.body)) as { ipIds?: string[] })
-        return jsonResponse({ ok: true })
+        bulkPosts.push(JSON.parse(String(init.body)) as { ipIds?: string[] })
+        return jsonResponse({ ok: true, created: 0, skipped: 0 })
       }
       if (url.includes('/api/crawler/subtitle-jobs/') && url.endsWith('/retry') && init?.method === 'POST') {
-        retries.push(url)
+        rowRetries.push(url)
         return jsonResponse({ ok: true })
       }
       return null
@@ -105,6 +105,10 @@ describe('TC-034 字幕批量只对 failed/no_match', () => {
 
     renderAt('/crawler?tab=subtitles')
     await screen.findByTestId('crawler.row.s1')
+
+    // subtitle-retry 是真正带 disabled/onClick 的按钮，bulk-retry 是内层 span
+    expect(screen.getByTestId('crawler.subtitle-retry').tagName).toBe('BUTTON')
+    expect(screen.getByTestId('crawler.subtitle-retry')).toContainElement(screen.getByTestId('crawler.bulk-retry'))
 
     // 配额条只在字幕 Tab 出现，数值来自 subtitle-jobs / overview 的 quota
     expect(screen.getByTestId('crawler.quota-bar')).not.toHaveAttribute('hidden')
@@ -120,21 +124,26 @@ describe('TC-034 字幕批量只对 failed/no_match', () => {
     const user = userEvent.setup()
     await user.click(screen.getByTestId('crawler.select-all'))
     await user.click(screen.getByTestId('crawler.bulk-retry'))
-    await waitFor(() => expect(posts).toHaveLength(1))
-    expect(posts[0].ipIds).toHaveLength(2)
-    expect(posts[0].ipIds?.slice().sort()).toEqual(['s2', 's3'])
+    await waitFor(() => expect(rowRetries).toHaveLength(2))
+    const retriedIds = rowRetries
+      .map((url) => url.match(/subtitle-jobs\/([^/]+)\/retry$/)?.[1] ?? '')
+      .sort()
+    expect(retriedIds).toEqual(['s2', 's3'])
+    expect(rowRetries.some((url) => /subtitle-jobs\/(s1|s4)\/retry$/.test(url))).toBe(false)
+    expect(bulkPosts).toHaveLength(0)
 
     // 批量后清空勾选；只勾 done 行 → 没有可重试行 → 按钮禁用且点击不发请求
-    await waitFor(() => expect(screen.getByTestId('crawler.bulk-retry')).toBeDisabled())
+    await waitFor(() => expect(screen.getByTestId('crawler.subtitle-retry')).toBeDisabled())
     fireEvent.click(within(screen.getByTestId('crawler.row.s1')).getByRole('checkbox'))
-    await waitFor(() => expect(screen.getByTestId('crawler.bulk-retry')).toBeDisabled())
+    await waitFor(() => expect(screen.getByTestId('crawler.subtitle-retry')).toBeDisabled())
     fireEvent.click(screen.getByTestId('crawler.bulk-retry'))
-    expect(posts).toHaveLength(1)
+    expect(rowRetries).toHaveLength(2)
+    expect(bulkPosts).toHaveLength(0)
 
     // 逐行重试只打 /api/crawler/subtitle-jobs/:id/retry
     await user.click(screen.getByTestId('crawler.retry.s2'))
-    await waitFor(() => expect(retries).toHaveLength(1))
-    expect(retries[0]).toMatch(/\/api\/crawler\/subtitle-jobs\/s2\/retry$/)
+    await waitFor(() => expect(rowRetries).toHaveLength(3))
+    expect(rowRetries[2]).toMatch(/\/api\/crawler\/subtitle-jobs\/s2\/retry$/)
   })
 })
 
@@ -177,6 +186,29 @@ describe('TC-037 卸载后推进 5s 不再 fetch', () => {
     })
     const jobsCalls = () => fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/crawler/jobs')).length
     expect(jobsCalls()).toBe(2)
+    const n = fetchMock.mock.calls.length
+    view.unmount()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(fetchMock.mock.calls.length).toBe(n)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('非 jobs Tab 不轮询（M12）', () => {
+  it('?tab=pending 推进 5s 不发 /api/crawler/jobs，卸载后 timer 归零', async () => {
+    vi.useFakeTimers()
+    const fetchMock = stubCrawler()
+    const view = renderAt('/crawler?tab=pending')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const jobsCalls = () => fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/crawler/jobs')).length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(jobsCalls()).toBe(0)
     const n = fetchMock.mock.calls.length
     view.unmount()
     await act(async () => {
