@@ -9,7 +9,7 @@ import {
 } from '../../db/sources.ts'
 import { E_RECIPE_INVALID } from '../../recipe/errors.ts'
 import { canonicalRecipeJson, checkRecipeObject, checkRecipeText, renderRecipeYaml } from '../../recipe/validate.ts'
-import type { Recipe } from '../../recipe/schema.ts'
+import type { Recipe, RecipeV2 } from '../../recipe/schema.ts'
 import { errorReply, type HttpReply, type Route } from '../types.ts'
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -17,7 +17,7 @@ function asRecord(v: unknown): Record<string, unknown> {
 }
 
 /** 请求体既可能是 yaml 文本，也可能是已解析的 json 对象 */
-function readRecipe(body: Record<string, unknown>): { recipe: Recipe; json: string } | { errors: unknown } {
+function readRecipe(body: Record<string, unknown>): { recipe: Recipe | RecipeV2; json: string } | { errors: unknown } {
   if (typeof body.yaml === 'string') {
     const checked = checkRecipeText(body.yaml)
     return checked.ok ? { recipe: checked.recipe, json: checked.json } : { errors: checked.errors }
@@ -29,7 +29,9 @@ function readRecipe(body: Record<string, unknown>): { recipe: Recipe; json: stri
   return { errors: [{ code: E_RECIPE_INVALID, keyPath: 'yaml', message: '请求体必须带 yaml 或 json' }] }
 }
 
-function isRecipeOk(v: { recipe: Recipe; json: string } | { errors: unknown }): v is { recipe: Recipe; json: string } {
+function isRecipeOk(
+  v: { recipe: Recipe | RecipeV2; json: string } | { errors: unknown },
+): v is { recipe: Recipe | RecipeV2; json: string } {
   return 'recipe' in v
 }
 

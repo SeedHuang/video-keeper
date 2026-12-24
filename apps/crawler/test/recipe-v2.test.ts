@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { findElements } from '../src/engine/runner.ts'
 import { RECIPE_TARGETS, type RecipeV2 } from '../src/recipe/schema.ts'
 import { RECIPE_TEMPLATES } from '../src/recipe/templates.ts'
-import { checkRecipeObject, checkRecipeText } from '../src/recipe/validate.ts'
+import { checkRecipeObject, checkRecipeText, renderRecipeYaml } from '../src/recipe/validate.ts'
 import { validRecipeYaml } from './support.ts'
 
 const v2Sample: RecipeV2 = {
@@ -154,4 +154,51 @@ test('P5.1 TC-B0-05 v2 off rejects object engine', () => {
 
 test('P5.1 TC-B0-05 v2 on by default', () => {
   assert.equal(checkRecipeObject(v2Sample).ok, true, 'v2 on by default')
+})
+
+test('P5.1 TC-B0-03 yaml roundtrip keeps transforms', () => {
+  const round1 = checkRecipeObject(v2Sample)
+  assert.equal(round1.ok, true)
+  if (!round1.ok) return
+  const yaml = renderRecipeYaml(round1.recipe)
+  const round2 = checkRecipeText(yaml)
+  assert.equal(round2.ok, true, 'yaml roundtrip keeps transforms')
+  if (!round2.ok) return
+  assert.deepEqual(JSON.parse(round2.json), JSON.parse(round1.json))
+  assert.ok('entry' in round2.recipe)
+  if ('entry' in round2.recipe) assert.equal(round2.recipe.entry.detail.url, '{{url}}', 'roundtrip keeps entry')
+  assert.ok(yaml.includes('entry:') && yaml.includes('wait:'))
+})
+
+test('P5.1 TC-B0-03 escaping roundtrip byte equal', () => {
+  const round1 = checkRecipeObject(v2Sample)
+  if (!round1.ok) return
+  const yaml = renderRecipeYaml(round1.recipe)
+  const round2 = checkRecipeText(yaml)
+  if (!round2.ok || !('entry' in round2.recipe)) return
+  assert.equal(round2.recipe.fields.title.transforms?.[0], 'removePattern:\\((?:19|20)\\d{2}\\)', 'escaping roundtrip byte equal')
+  assert.ok(yaml.includes(JSON.stringify('removePattern:\\((?:19|20)\\d{2}\\)')))
+  assert.equal(round2.recipe.fields.genres.selector, '#info span[property="v:genre"]')
+})
+
+test('P5.1 TC-B0-03 one field per flow line', () => {
+  const round1 = checkRecipeObject(v2Sample)
+  if (!round1.ok || !('entry' in round1.recipe)) return
+  const yaml = renderRecipeYaml(round1.recipe)
+  const keys = Object.keys(round1.recipe.fields)
+  // `entry` 下的 `  detail: { url: … }` 与字段同形（2 空格缩进的 flow 行），按字段名挑出字段行
+  const lines = yaml
+    .split('\n')
+    .filter((line) => /^  [A-Za-z][A-Za-z0-9]*: \{ .* \}$/.test(line))
+    .filter((line) => keys.some((key) => line.startsWith(`  ${key}: `)))
+  assert.equal(lines.length, keys.length, 'one field per flow line')
+  for (const line of lines) assert.ok(line.includes('from:') && line.includes('selector:'))
+})
+
+test('P5.1 TC-B0-03 v1 roundtrip still equal', () => {
+  const round1 = checkRecipeText(validRecipeYaml())
+  if (!round1.ok) return
+  const round2 = checkRecipeText(renderRecipeYaml(round1.recipe))
+  assert.equal(round2.ok, true, 'v1 roundtrip still equal')
+  if (round2.ok) assert.deepEqual(JSON.parse(round2.json), JSON.parse(round1.json))
 })

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Recipe } from '../recipe/schema.ts'
+import type { Recipe, RecipeV2 } from '../recipe/schema.ts'
 
 export interface CrawlSourceRow {
   id: string
@@ -60,7 +60,7 @@ export function listSources(db: DatabaseSync, opts: { enabledOnly?: boolean } = 
 
 export function insertSource(
   db: DatabaseSync,
-  recipe: Recipe,
+  recipe: Recipe | RecipeV2,
   recipeJson: string,
   enabled: boolean,
   now: number,
@@ -73,7 +73,7 @@ export function insertSource(
 export function updateSource(
   db: DatabaseSync,
   id: string,
-  recipe: Recipe,
+  recipe: Recipe | RecipeV2,
   recipeJson: string,
   enabled: boolean | undefined,
   now: number,

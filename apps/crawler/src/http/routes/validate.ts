@@ -1,6 +1,6 @@
 import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
 import { dryRun } from '../../engine/runner.ts'
-import type { Recipe } from '../../recipe/schema.ts'
+import type { Recipe, RecipeV2 } from '../../recipe/schema.ts'
 import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
 import { errorReply, type EngineDeps, type Route } from '../types.ts'
 
@@ -18,7 +18,7 @@ export function validateRoute(engine: EngineDeps): Route {
       const url = typeof body.url === 'string' ? body.url : ''
       const sourceId = typeof body.sourceId === 'string' ? body.sourceId : null
 
-      let recipe: Recipe | null = null
+      let recipe: Recipe | RecipeV2 | null = null
       let recipeErrors: unknown[] = []
       let recipeVersion = 0
 
@@ -53,14 +53,16 @@ export function validateRoute(engine: EngineDeps): Route {
         }
       }
 
-      if (recipe.engine === 'browser') {
+      // 干跑这条路径仍只吃 v1 形态（list）：v2 的 entry / 对象 engine 由 B2 接入
+      const dryRunRecipe = recipe as Recipe
+      if (dryRunRecipe.engine === 'browser') {
         return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')
       }
       if (!/^https?:\/\//.test(url)) {
         return errorReply(400, 'bad_request', '入口必须是 http / https')
       }
 
-      const result = await dryRun({ recipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
+      const result = await dryRun({ recipe: dryRunRecipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
       const draftId = engine.drafts.put({ sourceId, url, recipeVersion })
 
       return {
