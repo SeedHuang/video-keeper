@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { hasActiveSession } from './auth/session.ts'
 import { systemClock } from './clock.ts'
 import { ConfigError, createConfigService } from './config/settings.ts'
+import { CrawlerSecrets } from './crawler/secrets.ts'
 import { CrawlerSupervisor } from './crawler/supervisor.ts'
 import { bindAll } from './library/bind.ts'
 import { reconcile } from './library/reconcile.ts'
@@ -26,6 +27,8 @@ import { createMainWindow, type ShellState } from './window.ts'
 const state: ShellState = { isQuitting: false, hasTray: false }
 const root = resolveDataRoot()
 const logger = createLogger({ root })
+/** token 只进 `secrets.json`（`safeStorage`），不落 `config.json`、不进日志（S-06） */
+const crawlerSecrets = new CrawlerSecrets({ dataRoot: root })
 
 function registerIpc(): void {
   ipcMain.handle('file:pickRecipeFile', async () => {
@@ -47,6 +50,12 @@ function registerIpc(): void {
     new Notification({ title: payload.title, body: payload.body }).show()
     return true
   })
+  ipcMain.handle('crawler:saveToken', (_event, token: string) => {
+    if (typeof token !== 'string' || token.trim() === '') return false
+    return crawlerSecrets.save(token).ok
+  })
+  // renderer 只能拿到「已配置 / 未配置」，明文永远留在主进程
+  ipcMain.handle('crawler:secretsStatus', () => crawlerSecrets.status())
 }
 
 app.whenReady().then(async () => {
@@ -72,6 +81,7 @@ app.whenReady().then(async () => {
           logger,
           config,
           crawlerSidecar: supervisor,
+          crawlerSecrets,
         }),
     })
 

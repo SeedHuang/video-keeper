@@ -13,10 +13,12 @@ export interface CrawlerSidecar {
   request<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T>
 }
 
-/** 字幕凭证通道：B3 由 `crawler/secrets.ts`（`safeStorage`）注入 */
+/** 字幕凭证通道：`crawler/secrets.ts`（`safeStorage`）实现 */
 export interface CrawlerSecrets {
   status(): { provider: string; configured: boolean }
   save(token: string): { ok: boolean; reason?: string }
+  /** 主进程内部用：转发给 sidecar，绝不下发 renderer */
+  token?(): string | null
 }
 
 export interface CrawlerDeps {
@@ -168,9 +170,17 @@ export function registerCrawler(app: FastifyInstance, deps: CrawlerDeps) {
   app.get('/api/crawler/subtitle-jobs', async (req, reply) =>
     forward(req, reply, 'GET', `/subtitle-jobs${queryOf(req.query)}`),
   )
-  app.post('/api/crawler/subtitle-jobs', async (req, reply) =>
-    forward(req, reply, 'POST', '/subtitle-jobs', req.body),
-  )
+  app.post('/api/crawler/subtitle-jobs', async (req, reply) => {
+    // 主进程补 token 与资源目录：renderer 只发 { ipId | ipIds }
+    const body: Record<string, unknown> = { ...((req.body as Record<string, unknown> | undefined) ?? {}) }
+    if (deps.secrets) body.token = deps.secrets.token?.() ?? ''
+    try {
+      body.resourceRoot = config.getResourceRoot()
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err
+    }
+    return forward(req, reply, 'POST', '/subtitle-jobs', body)
+  })
   app.post('/api/crawler/subtitle-jobs/:id/retry', async (req, reply) =>
     forward(req, reply, 'POST', `/subtitle-jobs/${(req.params as { id: string }).id}/retry`),
   )

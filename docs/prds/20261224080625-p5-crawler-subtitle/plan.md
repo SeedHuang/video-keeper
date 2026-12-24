@@ -215,10 +215,10 @@
 ## Task 17: `secrets.ts` + token 抽屉 IPC（B3）
 
 **目的**：空 token 时字幕能力整体禁用不发请求，token 只进 `secrets.json`。**文件**：`apps/pc/src/main/crawler/secrets.ts`（建）、`src/main/server/routes/crawler.ts`（改）、`src/preload/index.ts`（改）、`apps/crawler/src/http/routes/subtitle-jobs.ts`（建）
-- [ ] `secrets.ts` 用 `safeStorage` 读写 `secrets.json`，`config.json` 不出现 `token` 键；`secrets-status` 只回「已配置 / 未配置」不回明文（S-47）
-- [ ] 空 token 时 `POST /subtitle-jobs` 回 `200 {created:0, disabled:true, reason:'provider_not_configured'}`，不发请求、不出 `E_PROVIDER_AUTH`（S-47）
-- [ ] 真请求 401/403 才出 `E_PROVIDER_AUTH` 并暂停队列；token 不进 logger 输出（S-06、S-54）
-- [ ] `quota.test.ts` 断言名 `empty token disables provider`
+- [x] `secrets.ts` 用 `safeStorage` 读写 `secrets.json`，`config.json` 不出现 `token` 键；`secrets-status` 只回「已配置 / 未配置」不回明文（S-47）
+- [x] 空 token 时 `POST /subtitle-jobs` 回 `200 {created:0, disabled:true, reason:'provider_not_configured'}`，不发请求、不出 `E_PROVIDER_AUTH`（S-47）
+- [x] 真请求 401/403 才出 `E_PROVIDER_AUTH` 并暂停队列；token 不进 logger 输出（S-06、S-54）
+- [x] `quota.test.ts` 断言名 `empty token disables provider`
 
 **验收**：`cd apps\crawler; node --test test/quota.test.ts; $LASTEXITCODE` → `0`；`Select-String -Path .\apps\pc\src\main\crawler\secrets.ts -Pattern 'safeStorage'` 命中 ≥ 1
 **完成判据**：TC-B3-09；**回滚**：删 `secrets.json` 条目即回禁用态，IPC 下线不影响其它路由
@@ -281,7 +281,7 @@
 | B3 | Task 14 入队 / 缓存 / 令牌桶 | 已完成 | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE`；`node --test test/quota.test.ts; $LASTEXITCODE` |
 | B3 | Task 15 打分 / 落盘 / ZIP / 物料 | 已完成 | `cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` |
 | B3 | Task 16 失败分类与重试 | 已完成 | `cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` |
-| B3 | Task 17 token 与禁用态 | 待做 | `cd apps\crawler; node --test test/quota.test.ts; $LASTEXITCODE` |
+| B3 | Task 17 token 与禁用态 | 已完成 | `cd apps\crawler; node --test test/quota.test.ts; $LASTEXITCODE` |
 | B4 | Task 18 抓取页四 Tab | 待做 | `cd apps\pc; node --test test/crawler-pages.test.ts; $LASTEXITCODE` |
 | B4 | Task 19 配方库 Tab | 待做 | `cd apps\pc; node --test test/recipes-page.test.ts; $LASTEXITCODE` |
 | B4 | Task 20 preview 对照 | 待做 | 人工：两份 `preview.html` 逐区对照 + 按 TC ID 截图 |

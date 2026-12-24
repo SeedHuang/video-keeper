@@ -7,6 +7,7 @@ import { shutdownRoute } from './routes/shutdown.ts'
 import { jobRoutes } from './routes/jobs.ts'
 import { resultRoutes } from './routes/results.ts'
 import { sourceRoutes } from './routes/sources.ts'
+import { subtitleJobRoutes } from './routes/subtitle-jobs.ts'
 import { validateRoute } from './routes/validate.ts'
 import type { Ctx, EngineDeps, HttpReply, Route, SidecarLogger } from './types.ts'
 import { SHUTDOWN_TIMEOUT_MS } from '../lifecycle.ts'
@@ -147,6 +148,7 @@ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
     validateRoute(engine),
     ...jobRoutes(engine),
     ...resultRoutes(),
+    ...subtitleJobRoutes({ libraryDb: opts.libraryDb }),
     healthRoute(opts.version ?? SIDECAR_VERSION),
     shutdownRoute(() => void stop()),
   ]

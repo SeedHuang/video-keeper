@@ -125,15 +125,9 @@ export class SubtitleQueue {
 
   /** 手动重试：只对 `failed` / `no_match` 生效，`attempts + 1`（S-53） */
   retry(jobId: string): RetryOutcome {
-    const row = this.getRow(jobId)
-    if (row === undefined) return { ok: false, reason: 'not_found' }
-    if (row.state !== 'failed' && row.state !== 'no_match') return { ok: false, state: row.state, reason: 'state' }
-    const attempts = row.attempts >= MAX_ATTEMPTS ? MAX_ATTEMPTS - 1 : row.attempts + 1
-    this.db
-      .prepare("UPDATE subtitle_job SET state = 'queued', attempts = ?, error = NULL, finished_at = NULL WHERE id = ?")
-      .run(attempts, jobId)
-    this.nextAttemptAt.delete(jobId)
-    return { ok: true, state: 'queued', attempts }
+    const outcome = retrySubtitleJob(this.db, jobId)
+    if (outcome.ok) this.nextAttemptAt.delete(jobId)
+    return outcome
   }
 
   /** 取一条可跑的：`queued`、`attempts < 3`、且退避到点 */
@@ -165,10 +159,6 @@ export class SubtitleQueue {
       outcomes.push(outcome)
     }
     return outcomes
-  }
-
-  private getRow(id: string): JobRow | undefined {
-    return this.db.prepare('SELECT * FROM subtitle_job WHERE id = ?').get(id) as JobRow | undefined
   }
 
   private async process(row: JobRow): Promise<ProcessOutcome> {
@@ -357,4 +347,17 @@ export class SubtitleQueue {
 export async function runSubtitleQueueOnce(options: SubtitleQueueOptions): Promise<ProcessOutcome | null> {
   const queue = new SubtitleQueue(options)
   return queue.runOnce()
+}
+
+/** 手动重试：只动一行，不依赖 provider（路由直接用） */
+export function retrySubtitleJob(db: DatabaseSync, jobId: string): RetryOutcome {
+  const row = db.prepare('SELECT * FROM subtitle_job WHERE id = ?').get(jobId) as JobRow | undefined
+  if (row === undefined) return { ok: false, reason: 'not_found' }
+  if (row.state !== 'failed' && row.state !== 'no_match') return { ok: false, state: row.state, reason: 'state' }
+  const attempts = row.attempts >= MAX_ATTEMPTS ? MAX_ATTEMPTS - 1 : row.attempts + 1
+  db.prepare("UPDATE subtitle_job SET state = 'queued', attempts = ?, error = NULL, finished_at = NULL WHERE id = ?").run(
+    attempts,
+    jobId,
+  )
+  return { ok: true, state: 'queued', attempts }
 }

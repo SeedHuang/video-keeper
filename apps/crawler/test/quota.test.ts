@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DatabaseSync } from 'node:sqlite'
+import { classifyFailure } from '../src/subtitle/errors.ts'
+import { enqueueSubtitleJobs } from '../src/subtitle/enqueue.ts'
 import { ProviderError, type SubtitleProvider } from '../src/subtitle/provider.ts'
 import { AssrtProvider } from '../src/subtitle/providers/assrt.ts'
 import {
@@ -24,6 +26,12 @@ function setMeta(db: DatabaseSync, key: string, value: number): void {
     `INSERT INTO crawl_meta (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
   ).run(key, String(value))
+}
+
+function seedIp(db: DatabaseSync, id: string, title: string): void {
+  db.prepare(
+    'INSERT INTO library_ip (id, kind, content_type, title, year, shard, updated_at) VALUES (?, ?, NULL, ?, ?, ?, 1)',
+  ).run(id, 'movie', title, 2019, '')
 }
 
 function seedQueuedJob(db: DatabaseSync, id: string): void {
@@ -107,6 +115,47 @@ test('P5 TC-B3-08 sixth request rejected locally with 429', async () => {
     const row = subJob(h.db, 'sj-1')
     assert.equal(row.state, 'queued', '配额拒不是 failed：任务回 queued')
     assert.equal(row.attempts, 0, 'attempts 不变')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5 TC-B3-09 empty token disables provider', async () => {
+  const h = await startHarness()
+  try {
+    seedIp(h.libraryDb, 'ip-1', '流浪地球')
+    let fetchCalls = 0
+    const provider = new AssrtProvider({
+      token: '',
+      fetch: async () => {
+        fetchCalls += 1
+        return { status: 200, text: async () => '{"status":0}' }
+      },
+    })
+
+    const out = enqueueSubtitleJobs(['ip-1'], {
+      db: h.db,
+      libraryDb: h.libraryDb,
+      now: () => 1000,
+      providerConfigured: false,
+    })
+    assert.equal(out.disabled, true, 'empty token disables provider')
+    assert.equal(out.created, 0)
+    assert.equal(out.reason, 'provider_not_configured')
+    assert.equal(fetchCalls, 0, '空 token 一次请求都不发')
+    assert.equal(JSON.stringify(out).includes('E_PROVIDER_AUTH'), false, '空 token 不出 E_PROVIDER_AUTH')
+    const rows = h.db.prepare('SELECT count(*) AS n FROM subtitle_job').get() as { n: number }
+    assert.equal(rows.n, 0, '空 token 不建行')
+
+    // 真发请求后 401 才是 E_PROVIDER_AUTH：分类为 auth 且暂停队列
+    const failure = classifyFailure(new ProviderError('auth', 'assrt search 凭证无效（401）', { status: 401 }))
+    assert.equal(failure.kind, 'auth')
+    assert.equal(failure.pauseQueue, true)
+    assert.match(failure.message, /token/, '文案给「去配置 token」，不回上游原文')
+
+    // provider 自身也拦空 token：连 URL 都不拼
+    await assert.rejects(() => provider.search({ title: '流浪地球' }), /token/)
+    assert.equal(fetchCalls, 0)
   } finally {
     await h.close()
   }
