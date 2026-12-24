@@ -7,7 +7,7 @@
 > **回答目标**：P5 要做到「干跑可验、确认后进 `ipinfo`、配额可复跑」，各接口/表/进程/页面如何落到本仓现有代码上，按什么批次做，用什么命令机判
 > **不适用**：资源库扫描与分片算法（P3，本轮只调用）、双端同步协议（P4）、Android 播放与浏览（P6）、设置页七组与诊断包（P7）、Playwright/Chromium 与 `browser` 引擎实装、OpenSubtitles / SubDL / Whisper、ASS 特效与内嵌字幕提取、真实影视站配方
 > **退回重做记录**：无
-> **交付签名**：spec｜技术设计席｜正文基线 `aaf969c`｜证据 `pnpm check` 末行「待实现后补跑」（本条于 B4 交付时回填末行原文，现无法核验，故写「待实现后补」）
+> **交付签名**：spec｜技术设计席｜正文基线 `aaf969c`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，B4 交付实跑回填）
 
 ---
 
@@ -418,4 +418,4 @@ cd d:\Seed\video-keeper\docs\prds\20261224080625-p5-crawler-subtitle
 
 ## 9 交付签名
 
-> **交付签名**：spec｜技术设计席｜正文基线 `aaf969c`｜证据 `pnpm check` 末行「待实现后补跑」（B4 交付时回填真实末行原文；现未实现，故不填）
+> **交付签名**：spec｜技术设计席｜正文基线 `aaf969c`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0）

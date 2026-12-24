@@ -5,8 +5,8 @@
 > **来源 spec**：`docs/prds/20261224080625-p5-crawler-subtitle/spec.md`
 > **来源 PRD**：`docs/prds/20261224080625-p5-crawler-subtitle/index.md`
 > **Testcase**：`docs/prds/20261224080625-p5-crawler-subtitle/testcase.md`（76 TC / 72 R）
-> **状态**：草案｜**创建**：2026-12-24
-> **交付签名**：plan｜待交付回填｜正文基线 <commit 短 sha>｜证据 <命令> 末行 `<末行原文>`（交付时回填）
+> **状态**：已交付｜**创建**：2026-12-24
+> **交付签名**：plan｜实现席｜正文基线 `ce8c309`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0）
 
 **Goal**：把 `crawler.db` 迁到 v2 六表、起一个只绑 loopback 的 crawler sidecar（一次 token、`/health`、启动复位、单实例、退出三选一），落地配方两层校验、干跑与 10 分钟 `draftId`、任务执行（检查点 / 并发 2 / 连续失败 5）、结果匹配与批量确认、合并进 `ipinfo` 并让 `dataVersion` 只增，再接字幕 provider / 配额桶 / 打分落盘，最后落两个页面，做到「干跑可验、确认后进 `ipinfo`、配额可复跑」。
 
@@ -254,10 +254,10 @@
 ## Task 21: 交付门（B4）
 
 **目的**：全量类型检查与全部测试绿、生成物同步、无「跳过」。**文件**：不改代码，只跑门并回填签名
-- [ ] `pnpm -r typecheck` 覆盖七个包且 exit 0；`pnpm check` 五步（typecheck / gen-dirty / gen / gen-diff / test）无失败、无跳过（S-66）
-- [ ] 只改 `errors.json` 不跑 `pnpm gen` 时 `gen-diff` 必红（验证一次后恢复），生成物文件头保留「自动生成，勿手改」（S-67）
-- [ ] 每条用例标题 `P5 ` 开头含 TC ID、同文件唯一；`apps/*/test` 内 `playwright` / `chromium` / `opensubtitles` / `subdl` / `whisper` 命中 0；人工 TC 不写成自动化（S-68）
-- [ ] 回填本文件头部交付签名与 `pnpm check` 末行原文
+- [x] `pnpm -r typecheck` 覆盖七个包且 exit 0；`pnpm check` 五步（typecheck / gen-dirty / gen / gen-diff / test）无失败、无跳过（S-66）
+- [x] 只改 `errors.json` 不跑 `pnpm gen` 时 `gen-diff` 必红（验证一次后恢复），生成物文件头保留「自动生成，勿手改」（S-67）
+- [x] 每条用例标题 `P5 ` 开头含 TC ID、同文件唯一；`apps/*/test` 内 `playwright` / `chromium` / `opensubtitles` / `subdl` / `whisper` 命中 0；人工 TC 不写成自动化（S-68）
+- [x] 回填本文件头部交付签名与 `pnpm check` 末行原文
 
 **验收**：`cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` → `0` 且末行 `check 全部通过`
 **完成判据**：TC-B4-12 / TC-B4-13 / TC-B4-14；**回滚**：门红不回滚代码，按失败步骤逐项修到绿再提交
@@ -285,7 +285,7 @@
 | B4 | Task 18 抓取页四 Tab | 已完成 | `cd apps\pc; node --test test/crawler-pages.test.ts; $LASTEXITCODE` |
 | B4 | Task 19 配方库 Tab | 已完成 | `cd apps\pc; node --test test/recipes-page.test.ts; $LASTEXITCODE` |
 | B4 | Task 20 preview 对照 | 待做 | 人工：两份 `preview.html` 逐区对照 + 按 TC ID 截图 |
-| B4 | Task 21 交付门 | 待做 | `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` → 末行 `check 全部通过` |
+| B4 | Task 21 交付门 | 已完成 | `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` → 末行 `check 全部通过` |
 
 ## 附录 A TC 认领表
 

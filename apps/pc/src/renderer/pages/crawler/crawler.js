@@ -66,9 +66,14 @@ function renderQuota(quota) {
     bar.hidden = false
     el('quota-remaining').textContent = String(quota.remaining ?? '—')
     el('quota-limit').textContent = String(quota.limitPerMin ?? '—')
-    const minutes = quota.resetAt ? Math.max(0, Math.ceil((quota.resetAt - Date.now()) / 60000)) : 0
+    const left = Math.max(0, (quota.resetAt ?? Date.now()) - Date.now())
+    const mm = String(Math.floor(left / 60000)).padStart(2, '0')
+    const ss = String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
+    bar.classList.toggle('warn', quota.remaining === 0)
     el('quota-text').textContent =
-      quota.remaining === 0 ? `配额已用完，${minutes} 分钟后重试` : `本窗口还可请求 ${quota.remaining} 次`
+      quota.remaining === 0
+        ? `剩余 0 / ${quota.limitPerMin ?? '—'} 次/分钟 · ${mm}:${ss} 后重置 · 配额已用完，稍后重试`
+        : `剩余 ${quota.remaining} / ${quota.limitPerMin ?? '—'} 次/分钟 · ${mm}:${ss} 后重置`
   } else {
     bar.hidden = true
   }

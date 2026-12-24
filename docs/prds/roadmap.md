@@ -114,6 +114,6 @@ PRD 进入 `designing-testcase-first` 前逐条打勾：
 | P2 | 已定稿 | 2026-12-23 | 设计完成（45 TC / 35 S / 11 Task）；实现 B0–B3 已提交，PC 侧 56 用例全绿、`pnpm check` 通过；Android 工具链（JDK 17 / Gradle 8.9 / SDK 35）已补，`gradlew test` BUILD SUCCESSFUL（TC-B3-07/08/09） | 进行中（待人工点验四步引导与扫码登录） |
 | P3 | 已定稿 | 2026-12-23 | 设计完成（66 TC / 68 R / 14 Task）；实现 14 个 Task 全部提交，PC 侧 122 用例全绿、`pnpm check` 通过 | 已完成（待人工按 preview 逐区对照） |
 | P4 | 已定稿 | 2026-12-24 | 设计完成（72 TC / 73 R / 15 Task）；PC 侧 B0–B2 与同步页、Android 内核与 Room 六表、同步中心骨架均已提交；PC 126 用例、Android 19 个 JVM 单测全绿，`assembleDebug` 通过 | 实现完成（待真机联调与页面对照） |
-| P5 | 未开 | — | — | — |
+| P5 | 已定稿 | 2026-12-24 | 设计完成（76 TC / 72 R / 21 Task）；21 个 Task 全部提交（B0 → B4），PC 侧 165 用例、`packages/protocol` 与 `apps/crawler` 全绿，`pnpm check` 末行 `check 全部通过` | 实现完成（自动化面；遗留人工 `TC-B4-09/10/11` 按两份 `preview.html` 逐区截图对照） |
 | P6 | 已定稿 | 2026-12-24 | 14 个 Task 全部落地并提交（B0 `80813cb` → B4 `f746d5a`）；全量 `gradlew test` 18 个测试类 / 87 用例 / failures 0；`tc_b0_01`..`tc_b4_10` 命中 | 实现完成（自动化面）；遗留人工项 `TC-B3-14`、`TC-B4-01/04/07/08` 需真机对照九个 `preview.html` 截图 |
 | P7 | 未开 | — | — | — |
