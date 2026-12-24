@@ -58,20 +58,14 @@ async function cleanupActive(): Promise<void> {
   }
 }
 
-let cleanupRegistered = false
-
 /**
- * R-14：ESM 缓存会让模块级 afterEach 只挂到首个加载本 helper 的 spec，
- * 其余 spec 必须在顶层显式调用本函数（幂等：同模块只注册一次）。
+ * R-14：本 helper 在 Playwright 的 ESM 下只会求值一次（模块缓存跨 spec 共享），
+ * 模块级 afterEach 只会挂到首个加载它的 spec；因此每个 spec 必须在顶层显式调用本函数，
+ * 每次调用都真的注册一个 afterEach（挂到当前 spec 的 suite）。cleanupActive 重复执行是空转。
  */
 export function registerAppCleanup(): void {
-  if (cleanupRegistered) return
-  cleanupRegistered = true
   pwTest.afterEach(cleanupActive)
 }
-
-// 模块级兜底（首个加载 helper 的 spec 由它保护）；与 registerAppCleanup 共用同一清理函数，重复执行是空转
-pwTest.afterEach(cleanupActive)
 
 async function post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
   const res = await fetch(`http://127.0.0.1:7311${path}`, {
