@@ -13,4 +13,6 @@ apps/android/build/
 *.apk
 tools/bin/win-x64/
 *.part
+apps/pc/web/src/.umi/
+apps/pc/web/src/.umi-production/
 .superpowers/

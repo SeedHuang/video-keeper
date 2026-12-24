@@ -1,9 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import config from '../.umirc'
-
-// vitest.config.ts 把 @umijs/max 别名到了 react-router-dom，.umirc.ts 里的 defineConfig 在测试环境不存在；
-// 这里补一个恒等桩，保证读到的是配置对象本身。
-vi.mock('@umijs/max', () => ({ defineConfig: (config: unknown) => config }))
 
 const routes = (config.routes ?? []) as Array<{ path?: string; routes?: unknown[] }>
 

@@ -14,7 +14,7 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"], "@@/*": ["src/*"] }
+    "paths": { "@/*": ["src/*"], "@@/*": ["./src/.umi/*"] }
   },
   "include": ["src", "test", "tests", "scripts", ".umirc.ts", "vitest.config.ts", "playwright.config.ts"],
   "exclude": ["dist", "node_modules", "src/.umi", "src/.umi-production"]

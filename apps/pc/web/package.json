@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "pretypecheck": "max setup",
     "typecheck": "tsc --noEmit",
     "build": "max build",
     "dev": "max dev",

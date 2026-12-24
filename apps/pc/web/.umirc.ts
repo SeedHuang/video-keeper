@@ -1,6 +1,4 @@
-import { defineConfig } from '@umijs/max'
-
-export default defineConfig({
+const config = {
   title: '守藏',
   history: { type: 'hash' },
   hash: true,
@@ -33,4 +31,6 @@ export default defineConfig({
     '/api': { target: 'http://127.0.0.1:7311', changeOrigin: false },
     '/sync': { target: 'http://127.0.0.1:7311', changeOrigin: false },
   },
-})
+}
+
+export default config
