@@ -9,7 +9,7 @@
 > **回答目标**：配方 v2 与浏览器渲染桥如何落到本仓现有代码上、按什么批次做、用什么命令机判
 > **不适用**：AI 生成配方、批量「列表→逐个详情」、海报下载、人物关系入库、登录/验证码处理、真实站点配方入仓、字幕链路、Android、设置页
 > **退回重做记录**：无
-> **交付签名**：spec｜技术设计席｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+> **交付签名**：spec｜技术设计席｜正文基线 `18811fc`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
 
 ---
 
@@ -298,4 +298,4 @@ cd d:\Seed\video-keeper\docs\prds\20261224123941-p5-1-crawler-render
 
 ## 9 交付签名
 
-> **交付签名**：spec｜技术设计席｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+> **交付签名**：spec｜技术设计席｜正文基线 `18811fc`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）

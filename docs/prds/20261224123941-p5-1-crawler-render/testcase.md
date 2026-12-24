@@ -6,7 +6,7 @@
 > **独立性声明**：本席未参与 P5.1 PRD 起草，也未参与 Q-1..Q-7 的七项裁定；本文件只依 `docs/prds/20261224123941-p5-1-crawler-render/index.md`（已定稿，唯一需求源）逐条折用例，只记录测试设计与判据，不改 PRD、不改 `demo-code.md`、不改 `apps/crawler`、`apps/pc` 任何代码与测试文件，不裁决 PRD 与 `demo-code.md` 之间的口径分歧（分歧一律进 §6 问题项）。
 > **被测件**：仓库 `d:\Seed\video-keeper` 的 P5.1 交付面 —— `apps/crawler`（配方 v2 解析与校验、`normalize.target:auto`、`browser` 引擎、干跑 `fields`/`normalized`、详情任务、`/results` 字段）、`apps/pc/src/main/crawler/render-bridge.ts`（待建）、`apps/pc/src/main/crawler/supervisor.ts`（env 注入）、`apps/pc/src/main/library/merge.ts`（合并写回）、`apps/pc/src/renderer/pages/{crawler,recipes}` 两个页面；不含 Android 侧。
 > **依据件**：`docs/prds/20261224123941-p5-1-crawler-render/index.md`（唯一需求源，已定稿）；字段形状只读参考同目录 `demo-code.md`（配方 v2 全文、干跑响应、渲染桥契约、期望 `normalized` 关键值）；上游已交付 P5 的 `docs/prds/20261224080625-p5-crawler-subtitle/index.md` 与 `testcase.md`（写法与表头沿用）；原始验证件 `docs/prds/20261224080625-p5-crawler-subtitle/artifacts/spike/recipe-run-movie.json`、`recipe-run-series.json`。
-> **交付签名**：testcase｜senior-sdet｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+> **交付签名**：testcase｜senior-sdet｜正文基线 `18811fc`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
 > **执行环境**：Windows 10/11 + PowerShell 5 + Node 24 + pnpm；测试入口是各包 `scripts.test` 的 `node --test`（`apps/crawler/package.json:11`「"test": "node --test"」、`apps/pc/package.json:20`「"test": "node --test"」），Node 24 直跑 `.ts`（现成例：`apps/crawler/test/smoke.test.ts:1`「import test from 'node:test'」）；`apps/pc` 测试在 `node --test` 下**没有 Electron 运行时**（`apps/pc/package.json:20`），故一切渲染用例注入 fake `Renderer`。
 
 ---

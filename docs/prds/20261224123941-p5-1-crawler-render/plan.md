@@ -6,7 +6,7 @@
 > **来源 PRD**：`docs/prds/20261224123941-p5-1-crawler-render/index.md`
 > **Testcase**：`docs/prds/20261224123941-p5-1-crawler-render/testcase.md`（39 TC / 33 R）
 > **状态**：草案（待实施）｜**创建**：2026-12-24
-> **交付签名**：plan｜实现席｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+> **交付签名**：plan｜实现席｜正文基线 `18811fc`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
 
 **Goal**：把已定稿的配方 v2 语言与「渲染后取数」搬进应用：配方库能建/导 v2 配方并试跑出 `title`/`year`/`directors`/`cast`/`characters`；新建抓取对 `browser` 配方不再 415，详情任务 1 个 URL 产出 1 条结果；待确认能看到导演/演员/角色；确认合并后 `library_ip.title`/`year` 更新、`dataVersion` 只增，资源库页可见。
 
@@ -2284,7 +2284,7 @@ cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE
 期望：前两条末行 `# fail 0` 且 exit `0`（`# skipped` 不增长）；第三条末行 `check 全部通过` 且 exit `0`，五条 `[check] <step> -> …` 全出现、无 `跳过` 字样。随后回填三份签名的「正文基线」（取本次提交哈希）与证据行：`docs/prds/20261224123941-p5-1-crawler-render/spec.md` 第 12 行、`testcase.md` 头部签名行、本文件头部 `> **交付签名**` 行，证据统一写 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`。
 
 - [ ] **Step 5: 提交**：`cd d:\Seed\video-keeper; git add apps/pc/test/recipes-page.test.ts docs/prds/20261224123941-p5-1-crawler-render/spec.md docs/prds/20261224123941-p5-1-crawler-render/testcase.md docs/prds/20261224123941-p5-1-crawler-render/plan.md; git commit -m "test(p5.1): 回归全绿与交付门签名回填"`。
-- 执行说明（实交口径）：本步原写「一个提交同时含测试与三份文档签名」，但「正文基线取本次提交哈希」在单提交内自指不可能，故实交拆两笔——**测试提交**（`fix(p5.1): 回退旧 P5 用例标题并收窄标题守卫`）只含测试，**文档提交**（`docs(p5.1): 签名基线改指提交 E`）只含三份文档，三份签名的「正文基线」取**测试提交的短哈希**（即提交 E `e16049a`）。
+- 执行说明（实交口径）：本步原写「一个提交同时含测试与三份文档签名」，但「正文基线取本次提交哈希」在单提交内自指不可能，故实交拆两笔——**测试提交**只含测试，**文档提交**只含三份文档；三份签名的「正文基线」取**最后一次改动代码/测试的提交**短哈希（本交付为 `18811fc`，其后只剩文档提交）。
 
 ## 实施进度表
 
