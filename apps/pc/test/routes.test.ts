@@ -41,7 +41,9 @@ test('TC-B3-06 扫码授权后 PC 轮询拿到会话', async () => {
     const qr = (await (await fetch(`http://127.0.0.1:${s.port}/api/pairing/qr`, { method: 'POST' })).json()) as {
       grantId: string
       checkCode: string
+      qrSvg?: string
     }
+    assert.match(qr.qrSvg ?? '', /<svg[\s\S]*<\/svg>/, '二维码由主进程渲染成 SVG，登录页可直接插入')
     await fetch(`http://127.0.0.1:${s.port}/api/pc-login/authorize`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -33,6 +33,10 @@ document.getElementById('submit').addEventListener('click', async () => {
 async function refreshQr() {
   const res = await fetch(`${BASE}/api/pairing/qr`, { method: 'POST' })
   const qr = await res.json()
+  const box = document.getElementById('qr')
+  if (typeof qr.qrSvg === 'string' && qr.qrSvg !== '') {
+    box.innerHTML = qr.qrSvg
+  }
   checkCodeEl.textContent = `核对码 ${qr.checkCode} · 2 分钟内有效`
 }
 

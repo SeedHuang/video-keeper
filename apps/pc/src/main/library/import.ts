@@ -1,0 +1,327 @@
+import { randomUUID } from 'node:crypto'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { basename, extname, join } from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
+import { fileHash } from '../sync/hash.ts'
+import { bindAll } from './bind.ts'
+import { scanAll } from './scan.ts'
+import { buildShards } from './shards.ts'
+
+/** 拖入 / 选择导入时按扩展名分流到 media 子目录 */
+export const VIDEO_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'ts', 'm2ts', 'wmv', 'flv']
+export const AUDIO_EXTS = ['mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'opus']
+export const SUBTITLE_EXTS = ['srt', 'ass', 'ssa', 'vtt']
+
+export function mediaDirFor(fileName: string): string | null {
+  const ext = extname(fileName).replace(/^\./, '').toLowerCase()
+  if (VIDEO_EXTS.includes(ext)) return 'media/video'
+  if (AUDIO_EXTS.includes(ext)) return 'media/audio'
+  if (SUBTITLE_EXTS.includes(ext)) return 'media/subtitles'
+  return null
+}
+
+/** 同名不同内容：自动加 ` (2)`、` (3)`…，最多到 99 */
+export function uniqueName(dir: string, fileName: string, exists: (path: string) => boolean = existsSync): string {
+  if (!exists(join(dir, fileName))) return fileName
+  const ext = extname(fileName)
+  const stem = basename(fileName, ext)
+  for (let index = 2; index <= 99; index += 1) {
+    const candidate = `${stem} (${index})${ext}`
+    if (!exists(join(dir, candidate))) return candidate
+  }
+  return `${stem} (${Date.now()})${ext}`
+}
+
+export type ImportFileStatus = 'queued' | 'copying' | 'done' | 'skipped' | 'failed' | 'canceled'
+
+export interface ImportFileState {
+  source: string
+  name: string
+  status: ImportFileStatus
+  bytes: number
+  copied: number
+  relativePath: string | null
+  reason: string | null
+}
+
+export type ImportPhase = 'copying' | 'indexing' | 'probing' | 'done' | 'canceled' | 'failed'
+
+export interface ImportTaskState {
+  id: string
+  phase: ImportPhase
+  totalBytes: number
+  copiedBytes: number
+  files: ImportFileState[]
+  scanned: number
+  error: string | null
+  startedAt: number
+  finishedAt: number | null
+}
+
+export interface ImportServiceOptions {
+  libraryDb: DatabaseSync
+  /** 每次取最新资源目录：引导期可能在运行中被设置 */
+  resourceRoot: () => string | null
+  now?: () => number
+  newId?: () => string
+  deviceId?: string
+  /** 导入完成后的探测；缺省不动（单测可控） */
+  probe?: () => Promise<unknown>
+  /** 可注入：单测模拟慢复制 / 取消 */
+  hashFile?: (absPath: string) => Promise<string>
+  copyImpl?: (source: string, part: string, onChunk: (n: number) => void, isCanceled: () => boolean) => Promise<boolean>
+}
+
+export type ImportPhaseListener = (task: ImportTaskState) => void
+
+const CHUNK = 512 * 1024
+
+/** 流式复制到 `<目标>.part` 再 rename：中途取消/失败不留半成品 */
+async function copyStream(
+  source: string,
+  part: string,
+  onChunk: (n: number) => void,
+  isCanceled: () => boolean,
+): Promise<boolean> {
+  const read = createReadStream(source, { highWaterMark: CHUNK })
+  const write = createWriteStream(part)
+  try {
+    for await (const chunk of read) {
+      if (isCanceled()) {
+        read.destroy()
+        write.destroy()
+        rmSync(part, { force: true })
+        return false
+      }
+      const ok = write.write(chunk)
+      onChunk((chunk as Buffer).length)
+      if (!ok) await new Promise<void>((resolve) => write.once('drain', resolve))
+    }
+    await new Promise<void>((resolve, reject) => {
+      write.end(() => resolve())
+      write.on('error', reject)
+    })
+    return true
+  } catch (err) {
+    read.destroy()
+    write.destroy()
+    rmSync(part, { force: true })
+    throw err
+  }
+}
+
+/**
+ * 导入服务：一次只复制一个文件，按字节回报进度，可取消；
+ * 批次结束统一 `scan → bind → 探测 → 重建分片`，`dataVersion` 随之 +1。
+ */
+export class ImportService {
+  private readonly libraryDb: DatabaseSync
+  private readonly resourceRoot: () => string | null
+  private readonly now: () => number
+  private readonly newId: () => string
+  private readonly deviceId: string
+  private readonly probe: (() => Promise<unknown>) | null
+  private readonly hashFile: (absPath: string) => Promise<string>
+  private readonly copy: NonNullable<ImportServiceOptions['copyImpl']>
+  private readonly tasks: ImportTaskState[] = []
+  private readonly canceled = new Set<string>()
+  private listener: ImportPhaseListener | null = null
+  private running = false
+
+  constructor(options: ImportServiceOptions) {
+    this.libraryDb = options.libraryDb
+    this.resourceRoot = options.resourceRoot
+    this.now = options.now ?? (() => Date.now())
+    this.newId = options.newId ?? (() => randomUUID())
+    this.deviceId = options.deviceId ?? 'local-pc'
+    this.probe = options.probe ?? null
+    this.hashFile = options.hashFile ?? ((absPath) => fileHash(absPath))
+    this.copy = options.copyImpl ?? copyStream
+  }
+
+  onChange(listener: ImportPhaseListener): void {
+    this.listener = listener
+  }
+
+  list(): ImportTaskState[] {
+    return this.tasks.map((task) => ({ ...task, files: task.files.map((file) => ({ ...file })) }))
+  }
+
+  get(id: string): ImportTaskState | null {
+    const task = this.tasks.find((item) => item.id === id)
+    return task === undefined ? null : { ...task, files: task.files.map((file) => ({ ...file })) }
+  }
+
+  cancel(id: string): boolean {
+    const task = this.tasks.find((item) => item.id === id)
+    if (task === undefined || task.phase === 'done' || task.phase === 'canceled' || task.phase === 'failed') return false
+    this.canceled.add(id)
+    return true
+  }
+
+  /** 入队并立刻开始（串行，一次只跑一批） */
+  enqueue(paths: string[]): ImportTaskState {
+    const files: ImportFileState[] = paths.map((source) => ({
+      source,
+      name: basename(source),
+      status: 'queued',
+      bytes: 0,
+      copied: 0,
+      relativePath: null,
+      reason: null,
+    }))
+    const task: ImportTaskState = {
+      id: this.newId(),
+      phase: 'copying',
+      totalBytes: 0,
+      copiedBytes: 0,
+      files,
+      scanned: 0,
+      error: null,
+      startedAt: this.now(),
+      finishedAt: null,
+    }
+    this.tasks.unshift(task)
+    void this.run(task)
+    return this.snapshot(task)
+  }
+
+  private snapshot(task: ImportTaskState): ImportTaskState {
+    return { ...task, files: task.files.map((file) => ({ ...file })) }
+  }
+
+  private emit(task: ImportTaskState): void {
+    this.listener?.(this.snapshot(task))
+  }
+
+  private async run(task: ImportTaskState): Promise<void> {
+    while (this.running) await new Promise((resolve) => setTimeout(resolve, 50))
+    this.running = true
+    const root = this.resourceRoot()
+    try {
+      if (root === null || root === '') {
+        task.phase = 'failed'
+        task.error = 'E_NO_RESOURCE'
+        return
+      }
+      for (const file of task.files) {
+        if (this.canceled.has(task.id)) {
+          file.status = 'canceled'
+          continue
+        }
+        await this.importOne(task, file, root)
+      }
+
+      const copied = task.files.some((file) => file.status === 'done')
+      if (copied) {
+        task.phase = 'indexing'
+        this.emit(task)
+        task.scanned = scanAll(this.libraryDb, root).files
+        // 行是 scan 之后才有的：这里补 hash，供下次导入做内容去重
+        const setHash = this.libraryDb.prepare('UPDATE library_file SET hash = ? WHERE path = ?')
+        for (const file of task.files) {
+          if (file.status !== 'done' || file.relativePath === null) continue
+          try {
+            setHash.run(await this.hashFile(join(root, ...file.relativePath.split('/'))), file.relativePath)
+          } catch {
+            // hash 只做去重加速，失败不影响导入
+          }
+        }
+        bindAll(this.libraryDb, this.now())
+        buildShards(this.libraryDb, root, { deviceId: this.deviceId, now: this.now() })
+        if (this.probe !== null) {
+          task.phase = 'probing'
+          this.emit(task)
+          await this.probe()
+        }
+      }
+      task.phase = this.canceled.has(task.id) ? 'canceled' : 'done'
+    } catch (err) {
+      task.phase = 'failed'
+      task.error = (err as Error).message
+    } finally {
+      task.finishedAt = this.now()
+      this.canceled.delete(task.id)
+      this.running = false
+      this.emit(task)
+    }
+  }
+
+  private async importOne(task: ImportTaskState, file: ImportFileState, root: string): Promise<void> {
+    const dir = mediaDirFor(file.source)
+    if (dir === null) {
+      file.status = 'skipped'
+      file.reason = '不支持的文件类型'
+      return
+    }
+    try {
+      const stat = statSync(file.source)
+      if (!stat.isFile()) {
+        file.status = 'skipped'
+        file.reason = '不是文件'
+        return
+      }
+      file.bytes = stat.size
+      task.totalBytes += stat.size
+    } catch {
+      file.status = 'skipped'
+      file.reason = '源文件不可读'
+      return
+    }
+
+    const destDir = join(root, ...dir.split('/'))
+    mkdirSync(destDir, { recursive: true })
+    const targetName = uniqueName(destDir, file.name)
+    const target = join(destDir, targetName)
+
+    // 内容去重：库内同 size 且 hash 相同的文件视为已存在（文件名无关）
+    const sameSize = this.libraryDb
+      .prepare('SELECT path, hash FROM library_file WHERE size_bytes = ? AND hash IS NOT NULL')
+      .all(file.bytes) as { path: string; hash: string }[]
+    if (sameSize.length > 0) {
+      try {
+        const sourceHash = await this.hashFile(file.source)
+        const duplicated = sameSize.some(
+          (row) => row.hash === sourceHash && existsSync(join(root, ...row.path.split('/'))),
+        )
+        if (duplicated) {
+          file.status = 'skipped'
+          file.reason = '库里已有相同文件'
+          file.copied = file.bytes
+          task.copiedBytes += file.bytes
+          return
+        }
+      } catch {
+        // 哈希失败就按普通导入继续，不阻断
+      }
+    }
+
+    file.status = 'copying'
+    this.emit(task)
+    const part = `${target}.part`
+    try {
+      const ok = await this.copy(
+        file.source,
+        part,
+        (n) => {
+          file.copied += n
+          task.copiedBytes += n
+          this.emit(task)
+        },
+        () => this.canceled.has(task.id),
+      )
+      if (!ok) {
+        file.status = 'canceled'
+        file.reason = '已取消'
+        return
+      }
+      renameSync(part, target)
+      file.status = 'done'
+      file.relativePath = `${dir}/${targetName}`
+    } catch (err) {
+      rmSync(part, { force: true })
+      file.status = 'failed'
+      file.reason = `复制失败：${(err as Error).message}`
+    }
+  }
+}

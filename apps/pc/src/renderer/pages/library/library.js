@@ -248,9 +248,103 @@ el('rebuild').addEventListener('click', async () => {
   await load()
 })
 
-el('add-file').addEventListener('click', () => {
-  el('notice').style.display = 'block'
-  el('notice').textContent = '把文件拖进窗口，或直接放进资源目录的 media 子目录'
+const PHASE_LABEL = {
+  copying: '复制中',
+  indexing: '建立索引',
+  probing: '探测元数据',
+  done: '完成',
+  canceled: '已取消',
+  failed: '失败',
+}
+
+let importTimer = null
+
+function importPercent(task) {
+  if (task.totalBytes <= 0) return task.phase === 'done' ? 100 : 0
+  return Math.min(100, Math.round((task.copiedBytes / task.totalBytes) * 100))
+}
+
+function renderImports(tasks) {
+  const box = el('imports')
+  if (tasks.length === 0) {
+    box.hidden = true
+    return
+  }
+  box.hidden = false
+  el('imports-list').innerHTML = tasks
+    .slice(0, 3)
+    .map((task) => {
+      const percent = importPercent(task)
+      const files = task.files
+        .map((file) => {
+          const cls = file.status === 'done' ? 'ok' : file.status === 'failed' ? 'bad' : ''
+          const reason = file.reason === null ? '' : ` · ${file.reason}`
+          return `<span class="import-file ${cls}">${file.name} · ${file.status}${reason}</span>`
+        })
+        .join('')
+      const cancel =
+        task.phase === 'copying'
+          ? `<button class="ghost" data-cancel="${task.id}">取消</button>`
+          : ''
+      const error = task.error === null ? '' : ` · ${task.error}`
+      return `<div class="import-card"><div class="muted">${PHASE_LABEL[task.phase] ?? task.phase} · ${percent}%（${fmtBytes(task.copiedBytes)} / ${fmtBytes(task.totalBytes)}）${error}</div><div class="import-bar"><i style="width:${percent}%"></i></div><div class="import-files">${files}</div>${cancel}</div>`
+    })
+    .join('')
+}
+
+async function refreshImports() {
+  if (!window.keeper?.library?.importTasks) return []
+  const tasks = await window.keeper.library.importTasks()
+  renderImports(tasks)
+  const active = tasks.some((task) => ['copying', 'indexing', 'probing'].includes(task.phase))
+  if (active && importTimer === null) {
+    importTimer = setInterval(() => {
+      void refreshImports()
+    }, 500)
+  }
+  if (!active) {
+    if (importTimer !== null) {
+      clearInterval(importTimer)
+      importTimer = null
+    }
+    await load()
+  }
+  return tasks
+}
+
+async function startImport(paths) {
+  if (paths.length === 0) return
+  el('notice').style.display = 'none'
+  const task = await window.keeper?.library?.importFiles(paths)
+  if (task === null || task === undefined) {
+    el('notice').style.display = 'block'
+    el('notice').textContent = '导入失败：导入服务没有响应'
+    return
+  }
+  await refreshImports()
+}
+
+el('imports-list').addEventListener('click', async (event) => {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  const id = target.dataset.cancel
+  if (id) await window.keeper?.library?.cancelImport(id)
+  await refreshImports()
+})
+
+el('add-file').addEventListener('click', async () => {
+  const pick = window.keeper?.file?.pickFiles
+  if (!pick) {
+    el('notice').style.display = 'block'
+    el('notice').textContent = '把文件拖进资源页，或直接放进资源目录的 media 子目录'
+    return
+  }
+  await startImport(await pick())
+})
+
+// 拖入由 preload 接管路径解析，导入开始后这里只负责显示进度
+window.keeper?.library?.onDrop?.(() => {
+  void refreshImports()
 })
 
 document.addEventListener('keydown', (e) => {

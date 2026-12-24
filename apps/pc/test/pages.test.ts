@@ -16,10 +16,13 @@ test('TC-B3-01/03 概览页：四张统计卡、降级卡、引导态', () => {
   assert.ok(!html.includes('<video'), '概览不内嵌播放器')
 })
 
-test('TC-B3-02 概览页脚本：最近入库只取已探测成功', () => {
+test('TC-B3-02 概览页最近入库只取已探测成功，空态跳资源页', () => {
   const js = read('overview/overview.js')
+  const html = read('overview/index.html')
   assert.match(js, /onlyProbed=1/)
-  assert.match(js, /还没有内容，拖文件进来/)
+  assert.match(html, /去资源页添加文件/, '空态不给「拖进来上传」的假承诺，改为跳资源页')
+  assert.match(html, /href="\.\.\/library\/index\.html"/)
+  assert.match(js, /window\.addEventListener\('focus'/, '回到概览自动重载最近入库')
 })
 
 test('TC-B3-06/07 资源页：420px 抽屉、无播放键、删除确认四要素', () => {

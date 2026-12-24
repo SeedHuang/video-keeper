@@ -12,6 +12,21 @@ export interface EnsureResult {
 const BACKUP_DIR = 'backup'
 const BACKUP_KEEP = 3
 
+/** 后续版本追加的可选列：老库版本号已到 2 但没这些列时，启动时补齐（幂等） */
+const OPTIONAL_COLUMNS: Record<string, { table: string; column: string; ddl: string }[]> = {
+  'library.db': [
+    { table: 'library_file', column: 'probe_error', ddl: 'ALTER TABLE library_file ADD COLUMN probe_error TEXT' },
+    { table: 'library_file', column: 'lang', ddl: 'ALTER TABLE library_file ADD COLUMN lang TEXT' },
+  ],
+}
+
+function repairOptionalColumns(db: DatabaseSync, file: string): void {
+  for (const item of OPTIONAL_COLUMNS[file] ?? []) {
+    const columns = db.prepare(`PRAGMA table_info(${item.table})`).all() as { name: string }[]
+    if (!columns.some((column) => column.name === item.column)) db.exec(item.ddl)
+  }
+}
+
 function backupDir(root: string): string {
   return join(root, BACKUP_DIR)
 }
@@ -78,6 +93,7 @@ export function ensureDatabases(root: string): EnsureResult {
             throw err
           }
         }
+        repairOptionalColumns(db, file)
       } catch (err) {
         throw new Error(`迁移失败：${path}（${(err as Error).message}）`)
       }

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { ImportService } from '../../src/main/library/import.ts'
 import { startServer } from '../../src/main/server/index.ts'
 import type { CrawlerSecrets, CrawlerSidecar } from '../../src/main/server/routes/crawler.ts'
 import { registerRoutes } from '../../src/main/server/routes/index.ts'
@@ -10,6 +11,7 @@ export async function startTestServer(deps: {
   syncDb?: DatabaseSync
   crawlerSidecar?: CrawlerSidecar
   crawlerSecrets?: CrawlerSecrets
+  importService?: ImportService
 }) {
   return startServer({
     port: 0,
@@ -22,6 +24,7 @@ export async function startTestServer(deps: {
         syncDb: deps.syncDb,
         crawlerSidecar: deps.crawlerSidecar,
         crawlerSecrets: deps.crawlerSecrets,
+        importService: deps.importService,
       }),
   })
 }

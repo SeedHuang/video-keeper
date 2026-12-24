@@ -6,6 +6,7 @@ import { systemClock } from './clock.ts'
 import { ConfigError, createConfigService } from './config/settings.ts'
 import { CrawlerSecrets } from './crawler/secrets.ts'
 import { CrawlerSupervisor } from './crawler/supervisor.ts'
+import { AUDIO_EXTS, ImportService, SUBTITLE_EXTS, VIDEO_EXTS } from './library/import.ts'
 import { bindAll } from './library/bind.ts'
 import { reconcile } from './library/reconcile.ts'
 import { scanAll } from './library/scan.ts'
@@ -33,6 +34,11 @@ const crawlerSecrets = new CrawlerSecrets({ dataRoot: root })
 function registerIpc(): void {
   ipcMain.handle('file:pickRecipeFile', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openFile'] })
+    return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
+  })
+  // 引导第 1 步：用系统目录选择器，不再手输路径
+  ipcMain.handle('file:pickFolder', async () => {
+    const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] })
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
   })
   ipcMain.handle('window:hide', () => {
@@ -68,6 +74,24 @@ app.whenReady().then(async () => {
     const syncDb = new DatabaseSync(join(root, 'sync.db'))
     const config = createConfigService({ root, logger })
     const supervisor = new CrawlerSupervisor({ dataRoot: root })
+    // 导入服务先建：路由要暴露 /api/library/imports 供页面轮询进度
+    const importService = new ImportService({
+      libraryDb,
+      resourceRoot: () => {
+        try {
+          return config.getResourceRoot()
+        } catch {
+          return null
+        }
+      },
+      deviceId: 'local-pc',
+      probe: () =>
+        probePending(libraryDb as DatabaseSync, {
+          root: config.getResourceRoot(),
+          bin: resolveFfprobe({ repoRoot: process.cwd() }),
+          logger,
+        }),
+    })
     await startServer({
       port: 7311,
       retries: 3,
@@ -82,6 +106,7 @@ app.whenReady().then(async () => {
           config,
           crawlerSidecar: supervisor,
           crawlerSecrets,
+          importService,
         }),
     })
 
@@ -91,6 +116,27 @@ app.whenReady().then(async () => {
     } catch (err) {
       logger.warn('抓取服务未启动', { err: String(err) })
     }
+
+    // 导入：系统选择器 / 拖入 → 任务队列（流式复制、进度、取消）→ 索引 → 探测
+    importService.onChange((task) => {
+      logger.info('导入进度', { id: task.id, phase: task.phase, files: task.files.length })
+    })
+    ipcMain.handle('file:pickFiles', async () => {
+      const r = await dialog.showOpenDialog({
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: '媒体与字幕', extensions: [...VIDEO_EXTS, ...AUDIO_EXTS, ...SUBTITLE_EXTS] }],
+      })
+      return r.canceled ? [] : r.filePaths
+    })
+    ipcMain.handle('library:importFiles', (_event, paths: unknown) => {
+      if (!Array.isArray(paths)) return null
+      const list = paths.filter((p): p is string => typeof p === 'string' && p !== '')
+      return list.length === 0 ? null : importService.enqueue(list)
+    })
+    ipcMain.handle('library:importTasks', () => importService.list())
+    ipcMain.handle('library:cancelImport', (_event, id: unknown) =>
+      typeof id === 'string' ? importService.cancel(id) : false,
+    )
 
     // 启动即对账一次：扫描 → 绑定 → 分片 → 异步探测
     try {

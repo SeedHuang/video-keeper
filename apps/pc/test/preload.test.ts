@@ -10,9 +10,9 @@ const fakeInvoke = async (channel: string, payload?: unknown) => {
   throw new Error('no channel')
 }
 
-test('TC-B3-01 只暴露五组能力（P3 增 shell.openPath，P5 增 crawler）', () => {
+test('TC-B3-01 只暴露六组能力（P3 增 shell.openPath 与 library 导入，P5 增 crawler）', () => {
   const api = createKeeperApi(fakeInvoke)
-  assert.deepEqual(Object.keys(api).sort(), ['crawler', 'file', 'notify', 'shell', 'window'])
+  assert.deepEqual(Object.keys(api).sort(), ['crawler', 'file', 'library', 'notify', 'shell', 'window'])
 })
 
 test('TC-B3-02 不存在的路径返回 null', async () => {

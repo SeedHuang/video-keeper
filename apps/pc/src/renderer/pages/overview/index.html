@@ -24,6 +24,7 @@
       th { color: #a0a0ab; font-weight: 400; }
       .muted { color: #a0a0ab; font-size: 13px; }
       .empty { padding: 28px; text-align: center; color: #a0a0ab; border: 1px dashed #2c2c36; border-radius: 10px; }
+      .empty a { color: #5b8cff; text-decoration: none; }
       .degraded { color: #8a8a96; font-size: 13px; }
       .err { color: #ff6b6b; font-size: 13px; }
       #guide { display: none; }
@@ -71,7 +72,7 @@
               <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>时间</th></tr></thead>
               <tbody id="recent"></tbody>
             </table>
-            <p class="empty" id="recent-empty" hidden>还没有内容，拖文件进来</p>
+            <p class="empty" id="recent-empty" hidden><a href="../library/index.html" id="recent-empty-link">还没有内容 · 去资源页添加文件 →</a></p>
           </div>
           <div style="display:flex; flex-direction:column; gap:12px">
             <div class="card"><div class="k">后台任务</div><p class="degraded" id="tasks">未启用（P4 / P5）</p></div>

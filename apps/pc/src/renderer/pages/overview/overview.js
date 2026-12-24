@@ -69,14 +69,16 @@ async function load() {
       tbody.append(tr)
     }
     document.getElementById('recent-empty').hidden = (list.items ?? []).length > 0
-    if ((list.items ?? []).length === 0) {
-      document.getElementById('recent-empty').textContent = '还没有内容，拖文件进来'
-    }
   } catch (err) {
     document.getElementById('recent-err').hidden = false
     document.getElementById('recent-err').textContent = '最近入库加载失败'
   }
 }
+
+// 从资源页导入后切回概览：聚焦即重载，不用手动刷新
+window.addEventListener('focus', () => {
+  void load()
+})
 
 document.getElementById('refresh').addEventListener('click', () => load())
 document.getElementById('add-file').addEventListener('click', () => {
