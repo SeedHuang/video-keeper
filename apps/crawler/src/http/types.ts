@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { RenderLike } from '../engine/browser.ts'
 import type { FetchLike } from '../engine/runner.ts'
 import type { DraftStore } from '../draft/store.ts'
 import type { MatchCandidate } from '../match/match.ts'
@@ -52,4 +53,6 @@ export interface EngineDeps {
   dryRunTimeoutMs: number
   /** 匹配候选（`library_ip`）：没接库时返回空数组，结果全留 `pending` */
   candidates: () => MatchCandidate[]
+  /** browser 配方的渲染通道：没注入时走「E_RENDER_FAILED」 */
+  render?: RenderLike
 }

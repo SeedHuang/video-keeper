@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ensureDatabases } from '../../pc/src/main/db/migrate.ts'
+import type { RenderLike } from '../src/engine/browser.ts'
 import type { FetchLike, FetchResponseLike } from '../src/engine/runner.ts'
 import { createSidecar } from '../src/http/server.ts'
 
@@ -44,6 +45,8 @@ export interface HarnessOptions {
   now?: () => number
   sleep?: (ms: number) => Promise<void>
   dryRunTimeoutMs?: number
+  /** browser 配方走 fake 桥：注入后不真打渲染桥、不真起 Electron */
+  render?: RenderLike
 }
 
 /** fetch 规范禁止访问的端口：系统分配撞上时换一个 */
@@ -75,6 +78,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
       now: opts.now,
       sleep: opts.sleep ?? (async () => {}),
       dryRunTimeoutMs: opts.dryRunTimeoutMs,
+      render: opts.render,
     })
   let sidecar = await makeSidecar()
   for (let attempt = 0; attempt < 5 && BLOCKED_PORTS.has(sidecar.port); attempt += 1) {

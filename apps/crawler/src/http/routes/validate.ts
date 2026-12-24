@@ -1,6 +1,7 @@
 import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
+import { normalizeFromRender } from '../../engine/browser.ts'
 import { dryRun } from '../../engine/runner.ts'
-import type { Recipe, RecipeV2 } from '../../recipe/schema.ts'
+import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
 import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
 import { errorReply, type EngineDeps, type Route } from '../types.ts'
 
@@ -53,7 +54,24 @@ export function validateRoute(engine: EngineDeps): Route {
         }
       }
 
-      // 干跑这条路径仍只吃 v1 形态（list）：v2 的 entry / 对象 engine 由 B2 接入
+      // v2 的 browser 配方走渲染通道（S-18）：桥的失败码原样透传，不吞成 E_INTERNAL
+      if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
+        const render = engine.render
+        if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
+        const outcome = await render(recipe, url)
+        if (!outcome.ok) {
+          return {
+            status: 200,
+            body: { ok: false, itemCount: 0, samples: [], selectorErrors: [], fieldErrors: [outcome.message], recipeErrors: [], renderCode: outcome.code },
+          }
+        }
+        return {
+          status: 200,
+          body: { ok: true, itemCount: 1, samples: [], selectorErrors: [], fieldErrors: [], recipeErrors: [], normalized: normalizeFromRender(recipe, outcome) },
+        }
+      }
+
+      // 干跑这条路径仍只吃 v1 形态（list）：v1 的 browser 没有 wait，继续按不支持处理
       const dryRunRecipe = recipe as Recipe
       if (dryRunRecipe.engine === 'browser') {
         return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')

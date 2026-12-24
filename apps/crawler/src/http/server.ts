@@ -13,6 +13,7 @@ import type { Ctx, EngineDeps, HttpReply, Route, SidecarLogger } from './types.t
 import { SHUTDOWN_TIMEOUT_MS } from '../lifecycle.ts'
 import { DraftStore } from '../draft/store.ts'
 import { DRY_RUN_TIMEOUT_MS, type FetchLike } from '../engine/runner.ts'
+import { createRender, type BrowserEngineDeps, type RenderLike } from '../engine/browser.ts'
 import { listCandidates } from '../match/match.ts'
 
 export const SIDECAR_VERSION = '0.0.0'
@@ -34,6 +35,8 @@ export interface SidecarOptions {
   fetch?: FetchLike
   sleep?: (ms: number) => Promise<void>
   dryRunTimeoutMs?: number
+  /** browser 配方的渲染通道：不注入时按 `KEEPER_RENDER_ENDPOINT` / `KEEPER_RENDER_TOKEN` 打主进程渲染桥 */
+  render?: RenderLike
 }
 
 export interface Sidecar {
@@ -89,6 +92,12 @@ const defaultFetch: FetchLike = async (url) => {
   return { status: res.status, text: () => res.text() }
 }
 
+/** 打渲染桥的默认出网点：只注入进 `engine.render`，测试换成 fake 便不出网 */
+const defaultFetchJson: BrowserEngineDeps['fetchJson'] = async (url, init) => {
+  const res = await fetch(url, init)
+  return { status: res.status, text: () => res.text() }
+}
+
 /** 起一个只绑 loopback 的 sidecar；端口由系统分配（`port: 0`） */
 export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
   const token = opts.token ?? createToken()
@@ -96,6 +105,9 @@ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
   const startedAt = now()
   const logger = opts.logger ?? createLogger()
   const shutdownTimeoutMs = opts.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS
+  // token 只活在主进程与 env（supervisor 注入），不落盘、不进日志
+  const renderEndpoint = process.env.KEEPER_RENDER_ENDPOINT ?? ''
+  const renderToken = process.env.KEEPER_RENDER_TOKEN ?? ''
 
   const engine: EngineDeps = {
     fetch: opts.fetch ?? defaultFetch,
@@ -103,6 +115,7 @@ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
     drafts: new DraftStore(now),
     dryRunTimeoutMs: opts.dryRunTimeoutMs ?? DRY_RUN_TIMEOUT_MS,
     candidates: opts.libraryDb ? () => listCandidates(opts.libraryDb as DatabaseSync) : () => [],
+    render: opts.render ?? (renderEndpoint === '' ? undefined : createRender({ endpoint: renderEndpoint, token: renderToken, fetchJson: defaultFetchJson })),
   }
 
   let closing: Promise<{ elapsedMs: number }> | null = null
