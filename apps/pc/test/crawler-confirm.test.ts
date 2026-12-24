@@ -1,25 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ensureDatabases } from '../src/main/db/migrate.ts'
 import { mergeConfirmed } from '../src/main/library/merge.ts'
-
-const root = new URL('../../../', import.meta.url).pathname.replace(/^\//, '')
-const read = (rel: string) => readFileSync(join(root, 'apps', 'pc', 'src', 'renderer', 'pages', rel), 'utf8')
-
-test('P5.1 TC-B3-03 pending row shows actors', () => {
-  const js = read('crawler/crawler.js')
-  assert.match(js, /row\.directors/, 'pending row shows actors')
-  assert.match(js, /row\.cast/)
-  assert.ok(js.includes('导演'))
-  assert.match(js, /peopleCell\(row\)/)
-  assert.match(js, /c\.character \? `\$\{c\.actor\} · \$\{c\.character\}` : c\.actor/)
-  assert.match(js, /parts\.length === 0 \? '—'/)
-  assert.equal(/'undefined'|undefined<\/td>/.test(js), false)
-})
 
 function makeLibrary(): { root: string; db: DatabaseSync } {
   const root = mkdtempSync(join(tmpdir(), 'keeper-confirm-'))

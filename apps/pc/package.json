@@ -17,6 +17,6 @@
     "build": "tsc -p tsconfig.build.json && node scripts/build-preload.cjs",
     "dev": "pnpm build && electron .",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test"
+    "test": "node --test \"test/*.test.ts\""
   }
 }

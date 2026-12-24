@@ -570,7 +570,7 @@ test('P5.1 TC-B1-08 spawn env has render endpoint', async () => {
     assert.deepEqual(captured.args[0].slice(1), ['--root', 'C:\\tmp\\keeper-root'], 'args 只有脚本与 root')
     assert.match(captured.args[0][0], /apps[\\/]crawler[\\/]src[\\/]main\.ts$/)
     assert.equal(captured.args[0].includes(env.KEEPER_RENDER_TOKEN), false, 'token 不进 args')
-    const rendererFiles = readFileSync(join(ROOT, 'apps', 'pc', 'src', 'renderer', 'pages', 'recipes', 'recipes.js'), 'utf8')
+    const rendererFiles = readFileSync(join(ROOT, 'apps', 'pc', 'web', 'src', 'pages', 'recipes', 'index.tsx'), 'utf8')
     assert.equal(rendererFiles.includes(env.KEEPER_RENDER_TOKEN), false, 'token not in renderer files')
     assert.equal(rendererFiles.includes('KEEPER_RENDER_TOKEN'), false)
   } finally {
