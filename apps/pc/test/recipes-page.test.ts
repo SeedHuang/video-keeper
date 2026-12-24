@@ -34,10 +34,14 @@ function jsSlice(from: string, to: string): string {
 }
 
 test('P5 TC-B4-05 list has seven columns, drawer is 900px', () => {
+  // 列定义交给 ui/table.js 渲染，列名在页面脚本的列模型里
+  assert.ok(js.includes("mountTable('table-recipes'"), '列表未交给表格组件')
   for (const column of ['名称 / ID', '引擎', '匹配', '状态', '版本', '更新时间', '操作']) {
-    assert.ok(html.includes(`<th>${column}</th>`), `list has seven columns：缺 ${column}`)
+    assert.ok(js.includes(`title: '${column}'`), `list has seven columns：缺 ${column}`)
   }
   assert.match(html, /width: 900px/, 'drawer is 900px')
+  assert.ok(js.includes("mountDrawer('drawer'"), '抽屉走共享抽屉组件')
+  assert.equal(html.includes('drawer-head'), false, '抽屉标题栏不再由页面手写')
   assert.match(html, /grid-template-columns: 640px 260px/, 'YAML 区与解析面板两栏并存')
   assert.match(html, /ui-monospace/, 'YAML 区等宽')
   assert.ok(html.includes('id="gutter"'), 'YAML 区带行号')
@@ -90,7 +94,7 @@ test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {
   assert.match(js, /save\.setAttribute\('aria-describedby', 'parse-error-0'\)/, '禁用原因指向第一条错误')
   assert.match(js, /el\('recipe-id'\)\.readOnly = item !== null/, 'id readonly when editing')
   assert.match(js, /res\.status === 409\)[\s\S]{0,240}?return/, '409 时不关抽屉，YAML 不丢')
-  assert.match(js, /el\('drawer-error'\)\.hidden = false/, '保存失败回显原因')
+  assert.match(js, /setError\('drawer-error'/, '保存失败回显原因')
 })
 
 test('P5 TC-B4-08 copy suffix tried once, trial timeout fifteen seconds', () => {

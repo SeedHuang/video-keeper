@@ -1,7 +1,19 @@
-import { BASE } from '../../ui/ui.js'
+import { BASE, setError } from '../../ui/ui.js'
+import { mountFields } from '../../ui/field.js'
 
-const err = document.getElementById('error')
-const lockHint = document.getElementById('lock-hint')
+mountFields('fields-login', [
+  {
+    id: 'username',
+    label: '用户名',
+    control: '<div class="inp"><input id="username" placeholder="用户名" autocomplete="username" /></div>',
+  },
+  {
+    id: 'password',
+    label: '密码',
+    control: '<div class="inp"><input id="password" type="password" placeholder="密码" autocomplete="current-password" /></div>',
+  },
+])
+
 const checkCodeEl = document.getElementById('check-code')
 
 export function formatLock(remainSeconds) {
@@ -18,18 +30,15 @@ document.getElementById('submit').addEventListener('click', async () => {
   })
   const body = await res.json()
   if (body.error === 'E_LOCKED') {
-    lockHint.textContent = formatLock(body.remainSeconds)
-    lockHint.classList.add('show')
+    setError('lock-hint', formatLock(body.remainSeconds))
     return
   }
   if (body.error) {
-    err.textContent = '用户名或密码不正确'
-    err.classList.add('show')
+    setError('error', '用户名或密码不正确')
     return
   }
-  err.textContent = ''
-  err.classList.remove('show')
-  lockHint.classList.remove('show')
+  setError('error', '')
+  setError('lock-hint', '')
   if (body.token) localStorage.setItem('keeper.token', body.token)
   location.href = '../overview/index.html'
 })

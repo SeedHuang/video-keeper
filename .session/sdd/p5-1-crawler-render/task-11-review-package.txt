@@ -1,0 +1,478 @@
+﻿## commits
+bb1863d feat(p5.1): 结果补导演与演员并渲染到待确认页
+## stat
+ apps/crawler/src/http/routes/results.ts       |  34 +++++++
+ apps/crawler/test/job-detail.test.ts          |  45 +++++++++
+ apps/pc/src/renderer/pages/crawler/crawler.js | 130 +++++++++++++++++++++++++-
+ apps/pc/src/renderer/pages/crawler/index.html |  35 ++++++-
+ apps/pc/test/crawler-confirm.test.ts          |  18 ++++
+ 5 files changed, 257 insertions(+), 5 deletions(-)
+## diff
+diff --git a/apps/crawler/src/http/routes/results.ts b/apps/crawler/src/http/routes/results.ts
+index 1ca47ff..6a0fd88 100644
+--- a/apps/crawler/src/http/routes/results.ts
++++ b/apps/crawler/src/http/routes/results.ts
+@@ -21,33 +21,67 @@ export const OVERWRITE_FIELDS = ['title', 'year'] as const
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ function getResultRow(db: DatabaseSync, id: string): ResultRow | null {
+   const row = db.prepare('SELECT * FROM crawl_result WHERE id = ?').get(id) as ResultRow | undefined
+   return row ?? null
+ }
+ 
++function parseObject(raw: string): Record<string, unknown> {
++  try {
++    return asRecord(JSON.parse(raw) as unknown)
++  } catch {
++    return {}
++  }
++}
++
++/** 整份 normalized 里的两数组原样回，坏 JSON / 缺键都回空数组（旧 P5 结果不崩） */
++function payloadArrays(raw: string): { directors: unknown[]; cast: unknown[] } {
++  const obj = parseObject(raw)
++  return {
++    directors: Array.isArray(obj.directors) ? obj.directors : [],
++    cast: Array.isArray(obj.cast) ? obj.cast : [],
++  }
++}
++
++/** 失败占位行（S-21）带 `failed` 与失败码；非失败行三项一律 false / null */
++function payloadFailure(raw: string): { failed: boolean; error: string | null; message: string | null } {
++  const obj = parseObject(raw)
++  return {
++    failed: obj.failed === true,
++    error: typeof obj.error === 'string' ? obj.error : null,
++    message: typeof obj.message === 'string' ? obj.message : null,
++  }
++}
++
+ function toResultVM(row: ResultRow): Record<string, unknown> {
+   const payload = parsePayload(row.payload_json)
++  const arrays = payloadArrays(row.payload_json)
++  const failure = payloadFailure(row.payload_json)
+   return {
+     id: row.id,
+     jobId: row.job_id,
+     sourceUrl: row.source_url,
+     title: payload.title,
+     year: payload.year,
+     confidence: row.confidence,
+     matchStatus: row.match_status,
+     matchedIpId: row.matched_ip_id,
+     createdAt: row.created_at,
+     willOverwrite: [...OVERWRITE_FIELDS],
++    directors: arrays.directors,
++    cast: arrays.cast,
++    failed: failure.failed,
++    error: failure.error,
++    message: failure.message,
+   }
+ }
+ 
+ function parseStatuses(query: URLSearchParams): string[] {
+   const raw = (query.get('status') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+   return raw.length > 0 ? raw : DEFAULT_STATUSES
+ }
+ 
+ /** `confirmed` 只从 pending / matched 进；同一行重复确认幂等（S-35） */
+ export function resultRoutes(): Route[] {
+diff --git a/apps/crawler/test/job-detail.test.ts b/apps/crawler/test/job-detail.test.ts
+index fc58844..99096d3 100644
+--- a/apps/crawler/test/job-detail.test.ts
++++ b/apps/crawler/test/job-detail.test.ts
+@@ -31,20 +31,22 @@ const movieRaw = {
+  * 所以每条失败用例各自用一个入口 URL，避免上一条用例的计数污染下一条。
+  */
+ const URL_MOVIE = 'https://movie.douban.com/subject/1292052/'
+ const URL_TIMEOUT = 'https://movie.douban.com/subject/1292720/'
+ const URL_SERIES = 'https://movie.douban.com/subject/26811535/'
+ const URL_EMPTY_TITLE = 'https://movie.douban.com/subject/1291546/'
+ const URL_FIVE = 'https://movie.douban.com/subject/1292063/'
+ const URL_MIXED = 'https://movie.douban.com/subject/1295644/'
+ const URL_BLOCKED = 'https://movie.douban.com/subject/1292001/'
+ const URL_CANCEL = 'https://movie.douban.com/subject/1291843/'
++const URL_RESULTS_VM = 'https://movie.douban.com/subject/1291931/'
++const URL_FAILED_ROW = 'https://movie.douban.com/subject/1291932/'
+ 
+ type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
+ 
+ const TERMINAL = ['done', 'paused', 'failed', 'canceled']
+ 
+ async function settled(h: Harness, jobId: string): Promise<void> {
+   assert.equal(
+     await waitFor(() => TERMINAL.includes(String(jobById(h.db, jobId)?.state))),
+     true,
+     '任务到终态后才断言（避免关库竞态）',
+@@ -379,10 +381,53 @@ test('P5.1 TC-B2-05 dry run surfaces render code', async () => {
+     const before = (h.db.prepare('SELECT count(*) AS n FROM crawl_result').get() as { n: number }).n
+     const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: URL_MOVIE })
+     assert.equal(res.status, 200)
+     assert.equal(JSON.stringify(res.body).includes('E_RENDER_BLOCKED'), true, 'dry run surfaces render code')
+     assert.equal(JSON.stringify(res.body).includes('E_UNSUPPORTED'), false)
+     assert.equal((h.db.prepare('SELECT count(*) AS n FROM crawl_result').get() as { n: number }).n, before, 'dry run writes nothing on failure')
+   } finally {
+     await h.close()
+   }
+ })
++
++test('P5.1 TC-B3-02 results vm has directors and cast', async () => {
++  const h = await startHarness({
++    render: async () => ({ ok: true, raw: movieRaw, finalUrl: URL_RESULTS_VM, durationMs: 900 }),
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    await createJob(h, post, URL_RESULTS_VM)
++
++    const res = await post('GET', '/results')
++    const item = (res.body.items as Record<string, unknown>[])[0]
++    assert.equal(Array.isArray(item.directors) && (item.directors as unknown[]).length, 1, 'results vm has directors and cast')
++    assert.equal((item.cast as unknown[]).length, 5)
++    assert.deepEqual(item.willOverwrite, ['title', 'year'])
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B3-05 failed result vm carries error and empty arrays', async () => {
++  const h = await startHarness({
++    render: async () => ({ ok: false as const, code: 'E_RENDER_TIMEOUT', message: '等待 #info 超时' }),
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    const draftId = await dryRun(post, URL_FAILED_ROW)
++    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_FAILED_ROW, draftId })
++    const jobId = job.body.id as string
++    await settled(h, jobId)
++
++    const res = await post('GET', `/results?jobId=${jobId}`)
++    const item = (res.body.items as Record<string, unknown>[])[0]
++    assert.equal(item.failed, true, 'failed row is visible in default filter')
++    assert.equal(item.error, 'E_RENDER_TIMEOUT')
++    assert.equal(item.matchStatus, 'pending')
++    assert.deepEqual(item.directors, [], '失败行没有导演数组也回空数组')
++    assert.deepEqual(item.cast, [])
++  } finally {
++    await h.close()
++  }
++})
+diff --git a/apps/pc/src/renderer/pages/crawler/crawler.js b/apps/pc/src/renderer/pages/crawler/crawler.js
+index 856206e..f19a127 100644
+--- a/apps/pc/src/renderer/pages/crawler/crawler.js
++++ b/apps/pc/src/renderer/pages/crawler/crawler.js
+@@ -136,33 +136,46 @@ async function loadJobs() {
+ 
+ function renderJobs() {
+   el('jobs-body').innerHTML = state.jobs
+     .map((job) => {
+       const paused = job.state === 'failed' && job.error ? `<span class="muted">已自动暂停：连续失败 5 次</span>` : ''
+       return `<tr data-job="${escapeHtml(job.id)}"><td>${escapeHtml(job.id)}</td><td>${escapeHtml(job.source_id)}</td><td>${escapeHtml(job.state)} ${paused}</td><td class="num">${job.done_items ?? 0}/${job.total_items ?? '—'}</td><td>${escapeHtml(job.finished_at ?? '—')}</td></tr>`
+     })
+     .join('')
+ }
+ 
++/** 待确认行把导演与演员拼成一格：导演：…；演员：…，两段都空时给 — */
++function peopleCell(row) {
++  const directors = (row.directors ?? []).map((d) => d.name).filter(Boolean)
++  const cast = (row.cast ?? []).map((c) => (c.character ? `${c.actor} · ${c.character}` : c.actor)).filter(Boolean)
++  const parts = []
++  if (directors.length > 0) parts.push(`导演：${directors.join('、')}`)
++  if (cast.length > 0) parts.push(`演员：${cast.join('、')}`)
++  return parts.length === 0 ? '—' : parts.join('；')
++}
++
+ async function loadPending() {
+   if (state.sidecarDown) return
+   if (state.loaded.has('pending')) return
+   state.loaded.add('pending')
+   const res = await api('/api/crawler/results?status=pending')
+   const body = res.ok ? await res.json() : { items: [] }
+   const items = body.items ?? []
+   el('pending-empty').hidden = items.length > 0
+   el('pending-body').innerHTML = items
+-    .map(
+-      (row) =>
+-        `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title ?? '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td class="num">${Math.round((row.confidence ?? 0) * 100)}%</td><td><button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button></td></tr>`,
+-    )
++    .map((row) => {
++      // 失败占位行没有可确认的内容：只透出失败码，不给确认按钮
++      const action = row.failed
++        ? `<span class="muted">抓取失败：${escapeHtml(row.error ?? '')}</span>`
++        : `<button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button>`
++      return `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${Math.round((row.confidence ?? 0) * 100)}%</td><td>${action}</td></tr>`
++    })
+     .join('')
+ }
+ 
+ async function loadSubtitles() {
+   // token 缺失时整块禁用：零请求，只留「去设置」「暂不补字幕」
+   if (state.tokenMissing) return
+   if (state.sidecarDown) return
+   if (state.loaded.has('subtitles')) return
+   state.loaded.add('subtitles')
+   const res = await api('/api/crawler/subtitle-jobs')
+@@ -200,24 +213,133 @@ function switchTab(tab) {
+     el(`tab-${name}`).classList.toggle('active', name === tab)
+     el(`panel-${name}`).hidden = name !== tab
+   }
+   renderQuota(state.overview?.quota ?? null)
+   if (tab === 'jobs') void loadJobs()
+   if (tab === 'pending') void loadPending()
+   if (tab === 'subtitles') void loadSubtitles()
+   if (tab === 'sources') void loadSources()
+ }
+ 
++// ---------- 新建抓取：选配方 → 填入口 → 干跑 → 提交 ----------
++
++let jobDraftId = null
++
++function showJobError(text) {
++  const node = el('job-error')
++  node.textContent = text
++  node.classList.toggle('show', text !== '')
++}
++
++async function openJobDrawer() {
++  jobDraftId = null
++  el('job-drawer').classList.add('show')
++  showJobError('')
++  el('job-result').className = 'vbox'
++  el('job-result').textContent = ''
++  el('job-submit').disabled = true
++  el('job-source-hint').hidden = true
++  const select = el('job-source')
++  select.innerHTML = ''
++  const res = await api('/api/crawler/sources')
++  const items = res.ok ? ((await res.json()).items ?? []) : []
++  for (const row of items) {
++    const option = document.createElement('option')
++    option.value = row.id
++    option.textContent = `${row.name}（v${row.version}）${row.enabled ? '' : ' · 停用'}`
++    select.append(option)
++  }
++  el('job-source-hint').hidden = items.length > 0
++  el('job-dry').disabled = items.length === 0
++}
++
++async function dryRunJob() {
++  const sourceId = el('job-source').value
++  const url = el('job-url').value.trim()
++  const box = el('job-result')
++  jobDraftId = null
++  el('job-submit').disabled = true
++  if (sourceId === '' || url === '') {
++    showJobError('先选配方并填入口地址')
++    return
++  }
++  showJobError('')
++  box.className = 'vbox show'
++  box.textContent = '正在干跑…'
++  const res = await api('/api/crawler/validate', {
++    method: 'POST',
++    body: JSON.stringify({ sourceId, url }),
++  })
++  if (!res.ok) {
++    box.classList.add('bad')
++    box.innerHTML = `<div class="vt">干跑失败</div><div>${
++      res.status === 415 ? '浏览器引擎尚未实装，换 http 配方' : '校验服务不可用，请稍后重试'
++    }</div>`
++    return
++  }
++  const body = await res.json()
++  const samples = body.samples ?? []
++  const errors = [...(body.recipeErrors ?? []), ...(body.fieldErrors ?? []), ...(body.selectorErrors ?? [])].map(
++    (error) => (typeof error === 'string' ? error : (error.message ?? '校验失败')),
++  )
++  if (body.ok) {
++    jobDraftId = body.draftId ?? null
++    box.classList.add('ok')
++    box.innerHTML =
++      `<div class="vt">干跑通过 · ${body.itemCount ?? samples.length} 条</div>` +
++      samples
++        .slice(0, 5)
++        .map((sample) => `<div>${escapeHtml(sample.title)} ${escapeHtml(sample.year ?? '')}</div>`)
++        .join('')
++    el('job-submit').disabled = false
++  } else {
++    box.classList.add('bad')
++    box.innerHTML =
++      '<div class="vt">干跑未通过</div>' +
++      (errors.length > 0
++        ? `<ul>${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join('')}</ul>`
++        : '<div>没有抓到条目，可换入口或检查选择器</div>')
++  }
++}
++
++async function submitJob() {
++  const sourceId = el('job-source').value
++  const url = el('job-url').value.trim()
++  if (sourceId === '' || url === '' || jobDraftId === null) return
++  const res = await api('/api/crawler/jobs', {
++    method: 'POST',
++    body: JSON.stringify({ sourceId, url, draftId: jobDraftId }),
++  })
++  if (!res.ok) {
++    const body = await res.json().catch(() => ({}))
++    showJobError(body.message ?? '提交失败，请重试')
++    return
++  }
++  el('job-drawer').classList.remove('show')
++  state.loaded.delete('jobs')
++  await loadOverview()
++  switchTab('jobs')
++}
++
+ function bind() {
+   for (const name of ['jobs', 'pending', 'subtitles', 'sources']) {
+     el(`tab-${name}`).addEventListener('click', () => switchTab(name))
+   }
++  el('new-job').addEventListener('click', () => void openJobDrawer())
++  el('job-close').addEventListener('click', () => el('job-drawer').classList.remove('show'))
++  el('job-cancel').addEventListener('click', () => el('job-drawer').classList.remove('show'))
++  el('job-dry').addEventListener('click', () => void dryRunJob())
++  el('job-submit').addEventListener('click', () => void submitJob())
++  el('refresh').addEventListener('click', () => {
++    state.loaded.clear()
++    void loadOverview().then(() => switchTab(state.activeTab))
++  })
+   el('jobs-retry').addEventListener('click', () => {
+     state.loaded.clear()
+     void loadOverview()
+   })
+   el('drawer-close').addEventListener('click', () => el('drawer').classList.remove('on'))
+   el('go-settings').addEventListener('click', () => {
+     location.href = '../login/index.html'
+   })
+   el('skip-subtitles').addEventListener('click', () => switchTab('jobs'))
+ }
+diff --git a/apps/pc/src/renderer/pages/crawler/index.html b/apps/pc/src/renderer/pages/crawler/index.html
+index 4c62995..b0add89 100644
+--- a/apps/pc/src/renderer/pages/crawler/index.html
++++ b/apps/pc/src/renderer/pages/crawler/index.html
+@@ -28,20 +28,22 @@
+           <div class="side-foot"><b>抓取服务</b><br /><span id="sidecar-state">—</span></div>
+         </aside>
+ 
+         <main class="main" id="main">
+           <header class="topbar">
+             <div>
+               <h1>抓取</h1>
+               <div class="meta" id="topbar-meta">配方 · 任务 · 待确认 · 字幕</div>
+             </div>
+             <div class="top-actions">
++              <button class="btn ghost" id="refresh">刷新</button>
++              <button class="btn primary" id="new-job">新建抓取</button>
+               <a class="btn ghost" href="../recipes/index.html">配方库</a>
+             </div>
+           </header>
+ 
+           <p class="banner" id="sidecar-down" hidden>抓取服务未启动：请稍后重试或重启应用</p>
+ 
+           <div class="tabs" role="tablist">
+             <button class="tab active" role="tab" data-tab="jobs" id="tab-jobs">任务 <span class="count" id="count-jobs" data-count="0">—</span></button>
+             <button class="tab" role="tab" data-tab="pending" id="tab-pending">待确认 <span class="count" id="count-pending" data-count="0">—</span></button>
+             <button class="tab" role="tab" data-tab="subtitles" id="tab-subtitles">字幕 <span class="count" id="count-subtitles" data-count="0">—</span></button>
+@@ -62,21 +64,21 @@
+             </div>
+             <table>
+               <thead><tr><th>任务</th><th>来源</th><th>状态</th><th class="num">进度</th><th>更新时间</th></tr></thead>
+               <tbody id="jobs-body"></tbody>
+             </table>
+           </section>
+ 
+           <section class="panel" id="panel-pending" hidden>
+             <p class="empty" id="pending-empty" hidden>没有待确认的结果</p>
+             <table>
+-              <thead><tr><th>标题</th><th>年份</th><th class="num">置信度</th><th>操作</th></tr></thead>
++              <thead><tr><th>标题</th><th>年份</th><th>导演 / 演员</th><th class="num">置信度</th><th>操作</th></tr></thead>
+               <tbody id="pending-body"></tbody>
+             </table>
+             <div class="panel-foot">
+               <button class="btn" id="bulk-confirm" disabled>批量确认</button>
+             </div>
+           </section>
+ 
+           <section class="panel" id="panel-subtitles" hidden>
+             <section class="blocked" id="subtitle-blocked" hidden aria-disabled="true">
+               <p class="hintline">字幕能力未配置 token，补字幕会全部跳过。</p>
+@@ -99,20 +101,51 @@
+           </section>
+ 
+           <section class="panel" id="panel-sources" hidden>
+             <p class="empty" id="sources-empty" hidden>先添加抓取配方</p>
+             <table>
+               <thead><tr><th>名称 / ID</th><th>引擎</th><th>匹配</th><th>状态</th><th>版本</th><th>更新时间</th><th>操作</th></tr></thead>
+               <tbody id="sources-body"></tbody>
+             </table>
+           </section>
+ 
++          <aside class="drawer" id="job-drawer">
++            <div class="drawer-head">
++              <div>
++                <h3>新建抓取</h3>
++                <div class="s">选配方 → 填入口 → 干跑 → 提交</div>
++              </div>
++              <button class="btn sm ghost x" id="job-close">关闭</button>
++            </div>
++            <div class="drawer-body">
++              <div class="field">
++                <label for="job-source">配方</label>
++                <div class="inp"><select id="job-source"></select></div>
++                <p class="hintline" id="job-source-hint" hidden>还没有配方，先去配方库新建一个。</p>
++              </div>
++              <div class="field">
++                <label for="job-url">入口地址</label>
++                <div class="inp"><input id="job-url" placeholder="https://example.com/list?page=1" autocomplete="off" /></div>
++                <p class="hintline">干跑最多取 5 条样本，不落库；干跑通过才能提交。</p>
++              </div>
++              <div class="chips">
++                <button class="btn sm ghost" id="job-dry">干跑</button>
++              </div>
++              <div class="vbox" id="job-result"></div>
++              <p class="error" id="job-error"></p>
++            </div>
++            <div class="drawer-foot">
++              <button class="btn primary" id="job-submit" disabled>提交抓取</button>
++              <button class="btn ghost" id="job-cancel">取消</button>
++            </div>
++          </aside>
++
+           <aside class="drawer" id="drawer">
+             <div class="drawer-head">
+               <div>
+                 <h3 id="drawer-title">—</h3>
+                 <div class="s" id="drawer-meta"></div>
+               </div>
+               <button class="btn sm ghost x" id="drawer-close">关闭</button>
+             </div>
+             <div class="drawer-body">
+               <p class="hintline">确认后写入作品与物料；忽略则这条结果不再提示。</p>
+diff --git a/apps/pc/test/crawler-confirm.test.ts b/apps/pc/test/crawler-confirm.test.ts
+new file mode 100644
+index 0000000..1839432
+--- /dev/null
++++ b/apps/pc/test/crawler-confirm.test.ts
+@@ -0,0 +1,18 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { readFileSync } from 'node:fs'
++import { join } from 'node:path'
++
++const root = new URL('../../../', import.meta.url).pathname.replace(/^\//, '')
++const read = (rel: string) => readFileSync(join(root, 'apps', 'pc', 'src', 'renderer', 'pages', rel), 'utf8')
++
++test('P5.1 TC-B3-03 pending row shows actors', () => {
++  const js = read('crawler/crawler.js')
++  assert.match(js, /row\.directors/, 'pending row shows actors')
++  assert.match(js, /row\.cast/)
++  assert.ok(js.includes('导演'))
++  assert.match(js, /peopleCell\(row\)/)
++  assert.match(js, /c\.character \? `\$\{c\.actor\} · \$\{c\.character\}` : c\.actor/)
++  assert.match(js, /parts\.length === 0 \? '—'/)
++  assert.equal(/'undefined'|undefined<\/td>/.test(js), false)
++})

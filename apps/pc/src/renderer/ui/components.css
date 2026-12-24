@@ -212,6 +212,7 @@ a.nav {
 .main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -253,6 +254,46 @@ a.nav {
   flex: 1;
   overflow: auto;
   padding: 14px 20px 30px;
+}
+
+/* ---------- 页面骨架：双栏（概览 / 同步共用） ---------- */
+.cols {
+  display: flex;
+  gap: 14px;
+  margin-top: 14px;
+  align-items: flex-start;
+}
+
+.col-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.col-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.col-rail {
+  width: var(--rail-width, 370px);
+  flex: 0 0 var(--rail-width, 370px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 1100px) {
+  .cols {
+    flex-direction: column;
+  }
+
+  .col-rail {
+    width: 100%;
+    flex: 1 1 auto;
+  }
 }
 
 /* ---------- 按钮 ---------- */
@@ -718,17 +759,61 @@ td.sel input {
   color: var(--text-3);
 }
 
+/* 整卡可点：概览统计卡跳资源页 */
+.stat[data-goto] {
+  cursor: pointer;
+}
+
+.stat[data-goto]:hover {
+  border-color: var(--line-cyan);
+}
+
 .panel {
   background: var(--elevated);
   border: var(--border) solid var(--line);
   clip-path: var(--clip-sm);
 }
 
+.panel.disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* 登录 / 首次运行：居中单卡布局 */
+.auth {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 26px;
+}
+
+.auth-brand {
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  color: var(--text-3);
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.auth-brand b {
+  color: var(--cyan);
+}
+
 /* 单卡页面（引导 / 登录）：切大角 */
 .card {
+  width: 740px;
+  max-width: 100%;
+  padding: 26px 30px 22px;
   background: var(--elevated);
   border: var(--border) solid var(--line);
   clip-path: var(--clip-md);
+}
+
+.card h2 {
+  font-size: 19px;
+  font-weight: 600;
+  margin: 12px 0 0;
+  text-align: center;
 }
 
 .lead {
@@ -843,6 +928,15 @@ tbody tr.sel {
   overflow: auto;
   padding: 0 20px 70px;
   position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.tablewrap .empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .tablewrap thead th {
@@ -1164,7 +1258,6 @@ tbody tr.sel {
   margin: 0;
 }
 
-.drawer-head .sub2,
 .drawer-head .s {
   font-size: 11px;
   color: var(--text-3);
@@ -1632,6 +1725,16 @@ tbody tr.sel {
   flex-direction: column;
   gap: var(--space-3);
   clip-path: var(--clip-sm);
+}
+
+.imports > .meta {
+  margin-bottom: 2px;
+}
+
+.imports-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .import-card {

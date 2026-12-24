@@ -1,0 +1,229 @@
+{
+  "url": "https://movie.douban.com/subject/1292052/",
+  "target": "movie",
+  "recipe": {
+    "id": "douban-subject",
+    "engine": {
+      "type": "browser",
+      "wait": {
+        "selector": "#info",
+        "timeoutMs": 20000
+      }
+    },
+    "fields": [
+      "title",
+      "originalTitle",
+      "year",
+      "poster",
+      "rating",
+      "genres",
+      "releaseDates",
+      "durationMinutes",
+      "episodes",
+      "firstAirDate",
+      "episodeMinutes",
+      "imdb",
+      "screenwriters",
+      "countries",
+      "languages",
+      "directors",
+      "cast",
+      "characters"
+    ]
+  },
+  "raw": {
+    "title": "肖申克的救赎",
+    "originalTitle": "The Shawshank Redemption",
+    "year": 1994,
+    "poster": "https://img3.doubanio.com/view/photo/s_ratio_poster/public/p2936346968.webp",
+    "rating": "9.7",
+    "genres": [
+      "剧情",
+      "犯罪"
+    ],
+    "releaseDates": [
+      "2026-08-28(中国大陆)",
+      "1994-09-10(多伦多电影节)",
+      "1994-10-14(美国)"
+    ],
+    "durationMinutes": 142,
+    "episodes": null,
+    "firstAirDate": null,
+    "episodeMinutes": null,
+    "imdb": "tt0111161",
+    "screenwriters": [
+      "弗兰克·德拉邦特"
+    ],
+    "countries": [
+      "美国"
+    ],
+    "languages": [
+      "英语"
+    ],
+    "directors": [
+      "弗兰克·德拉邦特"
+    ],
+    "cast": [
+      "蒂姆·罗宾斯",
+      "摩根·弗里曼",
+      "鲍勃·冈顿",
+      "威廉·赛德勒",
+      "克兰西·布朗"
+    ],
+    "characters": {
+      "蒂姆·罗宾斯": "安迪·杜佛兰",
+      "摩根·弗里曼": "艾利斯·波伊德·“瑞德”·瑞丁",
+      "鲍勃·冈顿": "监狱长山姆·诺顿",
+      "威廉·赛德勒": "海伍德",
+      "克兰西·布朗": "上尉哈德利"
+    }
+  },
+  "normalized": {
+    "id": "1292052",
+    "title": "肖申克的救赎",
+    "originalTitle": "The Shawshank Redemption",
+    "year": 1994,
+    "poster": "https://img3.doubanio.com/view/photo/s_ratio_poster/public/p2936346968.webp",
+    "rating": "9.7",
+    "genres": [
+      "剧情",
+      "犯罪"
+    ],
+    "countries": [
+      "美国"
+    ],
+    "languages": [
+      "英语"
+    ],
+    "releaseDates": [
+      "2026-08-28(中国大陆)",
+      "1994-09-10(多伦多电影节)",
+      "1994-10-14(美国)"
+    ],
+    "durationMinutes": 142,
+    "episodes": null,
+    "firstAirDate": null,
+    "episodeMinutes": null,
+    "imdb": "tt0111161",
+    "directors": [
+      {
+        "name": "弗兰克·德拉邦特",
+        "role": "director"
+      }
+    ],
+    "cast": [
+      {
+        "actor": "蒂姆·罗宾斯",
+        "character": "安迪·杜佛兰"
+      },
+      {
+        "actor": "摩根·弗里曼",
+        "character": "艾利斯·波伊德·“瑞德”·瑞丁"
+      },
+      {
+        "actor": "鲍勃·冈顿",
+        "character": "监狱长山姆·诺顿"
+      },
+      {
+        "actor": "威廉·赛德勒",
+        "character": "海伍德"
+      },
+      {
+        "actor": "克兰西·布朗",
+        "character": "上尉哈德利"
+      }
+    ],
+    "screenwriters": [
+      "弗兰克·德拉邦特"
+    ]
+  },
+  "diagnostics": {
+    "title": {
+      "value": "肖申克的救赎"
+    },
+    "originalTitle": {
+      "value": "The Shawshank Redemption"
+    },
+    "year": {
+      "value": 1994
+    },
+    "poster": {
+      "value": "https://img3.doubanio.com/view/photo/s_ratio_poster/public/p2936346968.webp"
+    },
+    "rating": {
+      "value": "9.7"
+    },
+    "genres": {
+      "count": 2,
+      "sample": [
+        "剧情",
+        "犯罪"
+      ]
+    },
+    "releaseDates": {
+      "count": 3,
+      "sample": [
+        "2026-08-28(中国大陆)",
+        "1994-09-10(多伦多电影节)",
+        "1994-10-14(美国)"
+      ]
+    },
+    "durationMinutes": {
+      "value": 142
+    },
+    "episodes": {
+      "value": null
+    },
+    "firstAirDate": {
+      "value": null
+    },
+    "episodeMinutes": {
+      "value": null
+    },
+    "imdb": {
+      "value": "tt0111161"
+    },
+    "screenwriters": {
+      "count": 1,
+      "sample": [
+        "弗兰克·德拉邦特"
+      ]
+    },
+    "countries": {
+      "count": 1,
+      "sample": [
+        "美国"
+      ]
+    },
+    "languages": {
+      "count": 1,
+      "sample": [
+        "英语"
+      ]
+    },
+    "directors": {
+      "count": 1,
+      "sample": [
+        "弗兰克·德拉邦特"
+      ]
+    },
+    "cast": {
+      "count": 5,
+      "sample": [
+        "蒂姆·罗宾斯",
+        "摩根·弗里曼",
+        "鲍勃·冈顿"
+      ]
+    },
+    "characters": {
+      "value": {
+        "蒂姆·罗宾斯": "安迪·杜佛兰",
+        "摩根·弗里曼": "艾利斯·波伊德·“瑞德”·瑞丁",
+        "鲍勃·冈顿": "监狱长山姆·诺顿",
+        "威廉·赛德勒": "海伍德",
+        "克兰西·布朗": "上尉哈德利"
+      }
+    }
+  },
+  "durationMs": 7205
+}

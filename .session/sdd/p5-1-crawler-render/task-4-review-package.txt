@@ -1,0 +1,338 @@
+﻿# review package task-4  BASE=902f147 HEAD=50f5795
+
+## git log
+50f5795 feat(p5.1): 渲染桥回环服务与一次性 token 鉴权
+
+## diff --stat
+ apps/pc/src/main/crawler/render-bridge.ts | 156 +++++++++++++++++++++++++++++
+ apps/pc/test/render-bridge.test.ts        | 159 ++++++++++++++++++++++++++++++
+ 2 files changed, 315 insertions(+)
+
+## diff -U10
+diff --git a/apps/pc/src/main/crawler/render-bridge.ts b/apps/pc/src/main/crawler/render-bridge.ts
+new file mode 100644
+index 0000000..0cec906
+--- /dev/null
++++ b/apps/pc/src/main/crawler/render-bridge.ts
+@@ -0,0 +1,156 @@
++import { randomBytes } from 'node:crypto'
++import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
++import type { AddressInfo } from 'node:net'
++
++export interface Renderer {
++  load(url: string, wait: { selector: string; timeoutMs: number }): Promise<{ finalUrl: string; title: string }>
++  eval(script: string): Promise<unknown>
++  dispose(): Promise<void>
++}
++
++export interface RenderBridgeOptions {
++  renderer: Renderer
++  /** 缺省随机生成；只经 env 交给 sidecar，不落盘、不进日志 */
++  token?: string
++  host?: string
++  pageTimeoutMs?: number
++  scriptMaxBytes?: number
++  /** 注入点：日志只记 method/path/status，不记 Authorization */
++  logger?: (line: { method: string; path: string; status: number }) => void
++}
++
++export interface RenderBridge {
++  endpoint: string
++  token: string
++  close(): Promise<void>
++}
++
++function send(res: ServerResponse, status: number, body: unknown): void {
++  const text = JSON.stringify(body)
++  res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) })
++  res.end(text)
++}
++
++function isAuthorized(header: string | undefined, token: string): boolean {
++  return token !== '' && header === `Bearer ${token}`
++}
++
++function isRecord(value: unknown): value is Record<string, unknown> {
++  return typeof value === 'object' && value !== null && !Array.isArray(value)
++}
++
++function messageOf(err: unknown): string {
++  return err instanceof Error ? err.message : String(err)
++}
++
++function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
++  return new Promise((resolve, reject) => {
++    const chunks: Buffer[] = []
++    let size = 0
++    let tooLarge = false
++    req.on('data', (chunk: Buffer) => {
++      size += chunk.length
++      if (size > limit) {
++        tooLarge = true
++        return
++      }
++      chunks.push(chunk)
++    })
++    req.on('end', () => {
++      if (tooLarge) {
++        reject(new Error(`请求体超过 ${limit} 字节`))
++        return
++      }
++      const text = Buffer.concat(chunks).toString('utf8')
++      if (text === '') {
++        resolve({})
++        return
++      }
++      try {
++        const parsed = JSON.parse(text) as unknown
++        resolve(isRecord(parsed) ? parsed : {})
++      } catch (err) {
++        reject(err)
++      }
++    })
++    req.on('error', (err) => reject(err))
++  })
++}
++
++/**
++ * 主进程渲染桥：只绑回环，只注册 `POST /render`（S-08）。
++ * 每次请求由 `renderer` 新建一个隐藏窗口，`finally` 里销毁（S-14）。
++ */
++export async function createRenderBridge(opts: RenderBridgeOptions): Promise<RenderBridge> {
++  const token = opts.token ?? randomBytes(24).toString('hex')
++  const host = opts.host ?? '127.0.0.1'
++  const bodyMaxBytes = (opts.scriptMaxBytes ?? 65536) + 4096
++  const log = opts.logger ?? (() => {})
++  const renderer = opts.renderer
++
++  const server = createServer((req, res) => {
++    const method = req.method ?? ''
++    const path = (req.url ?? '/').split('?')[0]
++    void (async () => {
++      if (method !== 'POST' || path !== '/render') {
++        log({ method, path, status: 404 })
++        send(res, 404, { error: 'not_found' })
++        return
++      }
++      // 401 在 renderer.load 之前返回：鉴权失败一次渲染都不发起（S-09）
++      if (!isAuthorized(req.headers.authorization, token)) {
++        log({ method, path, status: 401 })
++        send(res, 401, { error: 'E_RENDER_UNAUTHORIZED' })
++        return
++      }
++      let raw: Record<string, unknown>
++      try {
++        raw = await readJson(req, bodyMaxBytes)
++      } catch (err) {
++        log({ method, path, status: 400 })
++        send(res, 400, { error: 'render_bad_request', message: messageOf(err) })
++        return
++      }
++      const url = typeof raw.url === 'string' ? raw.url : ''
++      const waitRaw = raw.wait
++      const wait = isRecord(waitRaw)
++        ? { selector: String(waitRaw.selector ?? ''), timeoutMs: Number(waitRaw.timeoutMs ?? 0) }
++        : { selector: '', timeoutMs: 0 }
++      const script = typeof raw.script === 'string' ? raw.script : ''
++
++      const startedAt = Date.now()
++      let page: { finalUrl: string; title: string } | null = null
++      let result: unknown = null
++      try {
++        try {
++          page = await renderer.load(url, wait)
++          result = await renderer.eval(script)
++        } finally {
++          await renderer.dispose() // 每次 /render 新建，请求结束即销毁（S-14）
++        }
++      } catch (err) {
++        log({ method, path, status: 500 })
++        send(res, 500, { error: 'render_failed', message: messageOf(err) })
++        return
++      }
++      log({ method, path, status: 200 })
++      send(res, 200, {
++        ok: true,
++        result,
++        finalUrl: page === null ? '' : page.finalUrl,
++        durationMs: Date.now() - startedAt,
++      })
++    })()
++  })
++
++  await new Promise<void>((resolve) => server.listen(0, host, resolve))
++  const port = (server.address() as AddressInfo).port
++  return {
++    endpoint: `http://${host}:${port}`,
++    token,
++    close: () =>
++      new Promise<void>((resolve) => {
++        server.close(() => resolve())
++      }),
++  }
++}
+diff --git a/apps/pc/test/render-bridge.test.ts b/apps/pc/test/render-bridge.test.ts
+new file mode 100644
+index 0000000..5b51083
+--- /dev/null
++++ b/apps/pc/test/render-bridge.test.ts
+@@ -0,0 +1,159 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { createRenderBridge, type Renderer } from '../src/main/crawler/render-bridge.ts'
++
++interface Fake extends Renderer {
++  created: number
++  disposed: number
++  loaded: number
++}
++
++const preset = {
++  title: '肖申克的救赎',
++  year: 1994,
++  directors: [{ name: '弗兰克·德拉邦特', role: '导演' }],
++}
++
++function fakeRenderer(result: unknown = preset): Fake {
++  const fake: Fake = {
++    created: 0,
++    disposed: 0,
++    loaded: 0,
++    async load(url) {
++      fake.created += 1
++      fake.loaded += 1
++      return { finalUrl: url, title: '豆瓣电影' }
++    },
++    async eval() {
++      return result
++    },
++    async dispose() {
++      fake.disposed += 1
++    },
++  }
++  return fake
++}
++
++type LogLine = { method: string; path: string; status: number }
++
++function collector(): { lines: LogLine[]; logger: (line: LogLine) => void } {
++  const lines: LogLine[] = []
++  return { lines, logger: (line) => lines.push(line) }
++}
++
++async function post(endpoint: string, body: unknown, token?: string) {
++  const headers: Record<string, string> = { 'content-type': 'application/json' }
++  if (token !== undefined) headers.authorization = `Bearer ${token}`
++  const res = await fetch(`${endpoint}/render`, { method: 'POST', headers, body: JSON.stringify(body) })
++  const text = await res.text()
++  return { status: res.status, body: text === '' ? {} : (JSON.parse(text) as Record<string, unknown>) }
++}
++
++const sample = {
++  url: 'https://movie.douban.com/subject/1292052/',
++  wait: { selector: '#info', timeoutMs: 20000 },
++  script: '() => ({ ok: 1 })',
++}
++
++test('P5.1 TC-B1-01 render ok shape', async () => {
++  const renderer = fakeRenderer()
++  const bridge = await createRenderBridge({ renderer })
++  try {
++    const res = await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(res.status, 200)
++    assert.equal(res.body.ok, true)
++    assert.deepEqual(Object.keys(res.body).sort(), ['durationMs', 'finalUrl', 'ok', 'result'])
++    assert.deepEqual(res.body.result, preset, 'result 原样返回（中文与嵌套对象不被转义损坏）')
++    assert.equal(res.body.finalUrl, sample.url)
++    assert.equal(typeof res.body.durationMs, 'number')
++    assert.ok((res.body.durationMs as number) >= 0)
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-01 window per request', async () => {
++  const renderer = fakeRenderer()
++  const bridge = await createRenderBridge({ renderer })
++  try {
++    await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(renderer.created, 1, 'single request creates one window')
++    assert.equal(renderer.disposed, 1, 'single request disposes one window')
++    await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(renderer.created, 2, 'second request creates a new window')
++    assert.equal(renderer.disposed, 2, 'second request disposes its window')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-08 binds loopback only', async () => {
++  const bridge = await createRenderBridge({ renderer: fakeRenderer() })
++  try {
++    assert.match(bridge.endpoint, /^http:\/\/127\.0\.0\.1:\d+$/)
++    const res = await fetch(`${bridge.endpoint}/nope`, { method: 'POST' })
++    assert.equal(res.status, 404, 'only POST /render is registered')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-08 empty configured token never authorizes', async () => {
++  const renderer = fakeRenderer()
++  const bridge = await createRenderBridge({ renderer, token: '' })
++  try {
++    assert.match(bridge.endpoint, /^http:\/\/127\.0\.0\.1:\d+$/)
++    const res = await post(bridge.endpoint, sample, '')
++    assert.equal(res.status, 401)
++    assert.equal(res.body.error, 'E_RENDER_UNAUTHORIZED')
++    assert.equal(renderer.loaded, 0, 'no render when bridge token is empty')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-02 rejects missing token', async () => {
++  const renderer = fakeRenderer()
++  const { lines, logger } = collector()
++  const bridge = await createRenderBridge({ renderer, logger })
++  try {
++    const res = await post(bridge.endpoint, sample)
++    assert.equal(res.status, 401)
++    assert.equal(res.body.error, 'E_RENDER_UNAUTHORIZED', 'rejects missing token')
++    assert.equal(res.body.result, undefined)
++    assert.equal(renderer.loaded, 0, 'no render on 401')
++    assert.deepEqual(lines, [{ method: 'POST', path: '/render', status: 401 }], '日志只记 method/path/status')
++    assert.equal(JSON.stringify(lines).includes(bridge.token), false, '日志不含 token 明文')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-02 rejects wrong token', async () => {
++  const renderer = fakeRenderer()
++  const { lines, logger } = collector()
++  const bridge = await createRenderBridge({ renderer, logger })
++  try {
++    const res = await post(bridge.endpoint, sample, 'wrong')
++    assert.equal(res.status, 401, 'rejects wrong token')
++    assert.equal(res.body.error, 'E_RENDER_UNAUTHORIZED')
++    assert.equal(renderer.loaded, 0, 'no render on 401')
++    assert.equal(JSON.stringify(lines).includes('wrong'), false, '日志不含 Authorization 内容')
++    assert.equal(JSON.stringify(lines).includes(bridge.token), false, '日志不含 token 明文')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-02 rejects empty token head', async () => {
++  const renderer = fakeRenderer()
++  const bridge = await createRenderBridge({ renderer })
++  try {
++    const res = await post(bridge.endpoint, sample, '')
++    assert.equal(res.status, 401)
++    assert.equal(res.body.error, 'E_RENDER_UNAUTHORIZED')
++    assert.equal(renderer.loaded, 0, 'no render on empty bearer')
++  } finally {
++    await bridge.close()
++  }
++})

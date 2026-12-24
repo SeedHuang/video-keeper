@@ -1,4 +1,22 @@
-import { api, el, escapeHtml } from '../../ui/ui.js'
+import { alertDialog, api, confirmDialog, el, escapeHtml, setError } from '../../ui/ui.js'
+import { badge } from '../../ui/badge.js'
+import { btn } from '../../ui/button.js'
+import { mountDrawer } from '../../ui/drawer.js'
+import { mountFields } from '../../ui/field.js'
+import { mountPager } from '../../ui/pager.js'
+import { mountSidebar } from '../../ui/shell.js'
+import { mountTable, nameCell } from '../../ui/table.js'
+
+mountSidebar('sidebar', { active: 'crawler', foot: '<b>当前页</b><br />配方库' })
+
+mountFields('fields-recipe', [
+  {
+    id: 'recipe-id',
+    label: 'ID（小写字母 / 数字 / 连字符）',
+    control: '<div class="inp"><input id="recipe-id" autocomplete="off" /></div>',
+  },
+  { id: 'recipe-name', label: '名称', control: '<div class="inp"><input id="recipe-name" autocomplete="off" /></div>' },
+])
 
 const PAGE_SIZE = 20
 const PARSE_DEBOUNCE_MS = 300
@@ -29,17 +47,70 @@ function currentPage() {
   return all.slice(start, start + PAGE_SIZE)
 }
 
+const table = mountTable('table-recipes', {
+  empty: '还没有配方，先新建或导入一个',
+  columns: [
+    {
+      title: '名称 / ID',
+      cell: (item) => nameCell({ title: item.name, meta: item.id }),
+    },
+    { title: '引擎', cell: (item) => escapeHtml(item.engine) },
+    { title: '匹配', cell: (item) => escapeHtml(item.match) },
+    {
+      title: '状态',
+      cell: (item) => (item.enabled ? badge('启用', 'green') : badge('停用')),
+    },
+    { title: '版本', cell: (item) => `${escapeHtml(item.form ?? 'v1')} · 修订 ${escapeHtml(item.version)}` },
+    { title: '更新时间', cell: (item) => escapeHtml(new Date(item.updatedAt ?? 0).toLocaleString()) },
+    {
+      title: '操作',
+      cell: (item) =>
+        btn({ label: '编辑', attrs: `data-edit="${escapeHtml(item.id)}"` }) +
+        btn({ label: '复制', attrs: `data-copy="${escapeHtml(item.id)}"` }) +
+        btn({ label: '删除', attrs: `data-delete="${escapeHtml(item.id)}"` }),
+    },
+  ],
+  onRowClick: (item, event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement)) return
+    if ('edit' in target.dataset) openDrawer(item)
+    else if ('copy' in target.dataset) void duplicate(item)
+    else if ('delete' in target.dataset) void removeRecipe(item)
+  },
+})
+
+const pager = mountPager('pager-recipes', {
+  pageSize: PAGE_SIZE,
+  onChange: (page) => {
+    state.page = page
+    renderList()
+  },
+})
+
+const drawer = mountDrawer('drawer', { title: '配方', subtitle: 'YAML 源' })
+
 function renderList() {
   const all = visibleItems()
-  const rows = currentPage()
-  el('empty').hidden = all.length > 0
-  el('rows').innerHTML = rows
-    .map(
-      (item) =>
-        `<tr data-source="${escapeHtml(item.id)}"><td><div class="name">${escapeHtml(item.name)}</div><div class="meta">${escapeHtml(item.id)}</div></td><td>${escapeHtml(item.engine)}</td><td>${escapeHtml(item.match)}</td><td>${item.enabled ? '<span class="badge green">启用</span>' : '<span class="badge">停用</span>'}</td><td>${escapeHtml(item.form ?? 'v1')} · 修订 ${escapeHtml(item.version)}</td><td>${new Date(item.updatedAt ?? 0).toLocaleString()}</td><td><div class="ops"><button class="btn sm ghost" data-edit="${escapeHtml(item.id)}">编辑</button><button class="btn sm ghost" data-copy="${escapeHtml(item.id)}">复制</button><button class="btn sm ghost" data-delete="${escapeHtml(item.id)}">删除</button></div></td></tr>`,
-    )
-    .join('')
-  el('page-info').textContent = `第 ${state.page} 页 · 共 ${all.length} 条`
+  state.page = pager.update(state.page, all.length)
+  table.setRows(currentPage())
+}
+
+/** 删除配方要走后端 DELETE /sources/:id；删完刷新列表 */
+async function removeRecipe(item) {
+  const ok = await confirmDialog({
+    title: '删除配方',
+    message: `删除配方「${item.name}」？已建的抓取任务不受影响，但不能再新建用它的任务。`,
+    okText: '删除',
+    danger: true,
+  })
+  if (!ok) return
+  // fastify 对带 content-type: json 的空体直接 400，DELETE 也要带一个空对象体
+  const res = await api(`/api/crawler/sources/${encodeURIComponent(item.id)}`, { method: 'DELETE', body: '{}' })
+  if (!res.ok) {
+    await alertDialog({ title: '删除失败', message: '配方可能已被删除，请刷新后重试。' })
+    return
+  }
+  await loadList()
 }
 
 async function loadList() {
@@ -73,9 +144,8 @@ function renderGutter() {
 function openDrawer(item) {
   state.editing = item
   state.draftId = null
-  el('drawer').classList.add('on')
-  el('drawer-error').hidden = true
-  el('drawer-title').textContent = item ? '编辑配方' : '新建配方'
+  drawer.open({ title: item ? '编辑配方' : '新建配方', subtitle: 'YAML 源' })
+  setError('drawer-error', '')
   el('recipe-id').value = item?.id ?? ''
   // 编辑已有配方时 id 只读
   el('recipe-id').readOnly = item !== null
@@ -88,7 +158,7 @@ function openDrawer(item) {
 }
 
 function closeDrawer() {
-  el('drawer').classList.remove('on')
+  drawer.close()
   state.editing = null
   state.draftId = null
 }
@@ -212,13 +282,11 @@ async function saveRecipe() {
   if (res.status === 409) {
     // 版本冲突：抽屉不关、YAML 不丢，只回显原因
     const body = await res.json()
-    el('drawer-error').hidden = false
-    el('drawer-error').textContent = body.message ?? '配方已被改动，请刷新后重试'
+    setError('drawer-error', body.message ?? '配方已被改动，请刷新后重试')
     return
   }
   if (!res.ok) {
-    el('drawer-error').hidden = false
-    el('drawer-error').textContent = '保存失败，请稍后重试'
+    setError('drawer-error', '保存失败，请稍后重试')
     return
   }
   closeDrawer()
@@ -245,7 +313,6 @@ async function duplicate(item) {
 
 function bind() {
   el('new').addEventListener('click', () => openDrawer(null))
-  el('drawer-close').addEventListener('click', closeDrawer)
   el('cancel').addEventListener('click', closeDrawer)
   el('yaml').addEventListener('input', () => {
     renderGutter()
@@ -257,20 +324,6 @@ function bind() {
     state.keyword = event.target.value
     state.page = 1
     renderList()
-  })
-  el('rows').addEventListener('click', (event) => {
-    const target = event.target
-    if (!(target instanceof HTMLElement)) return
-    const edit = target.dataset.edit
-    const copy = target.dataset.copy
-    if (edit) {
-      const item = state.items.find((row) => row.id === edit)
-      if (item) openDrawer(item)
-    }
-    if (copy) {
-      const item = state.items.find((row) => row.id === copy)
-      if (item) void duplicate(item)
-    }
   })
 }
 

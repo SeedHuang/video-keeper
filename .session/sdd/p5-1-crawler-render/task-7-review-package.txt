@@ -1,0 +1,507 @@
+﻿# review package task-7  BASE=3e9732b HEAD=69f3e59
+
+## git log
+69f3e59 feat(p5.1): sidecar browser 引擎与渲染通道注入
+
+## diff --stat
+ apps/crawler/src/engine/browser.ts         |  78 +++++++++++++++
+ apps/crawler/src/http/routes/validate.ts   |  22 ++++-
+ apps/crawler/src/http/server.ts            |  13 +++
+ apps/crawler/src/http/types.ts             |   3 +
+ apps/crawler/test/support.ts               |   4 +
+ apps/crawler/test/validate-browser.test.ts | 151 +++++++++++++++++++++++++++++
+ 6 files changed, 269 insertions(+), 2 deletions(-)
+
+## diff -U10
+diff --git a/apps/crawler/src/engine/browser.ts b/apps/crawler/src/engine/browser.ts
+new file mode 100644
+index 0000000..0c1c586
+--- /dev/null
++++ b/apps/crawler/src/engine/browser.ts
+@@ -0,0 +1,78 @@
++import { normalizeRecipe, type NormalizedRecipe } from '../recipe/normalize.ts'
++import type { RecipeV2 } from '../recipe/schema.ts'
++
++export interface BrowserEngineDeps {
++  endpoint: string
++  token: string
++  fetchJson: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; text(): Promise<string> }>
++}
++
++/** S-18：只拼常量骨架，选择器/标签一律 JSON.stringify 插值，不做字符串拼接 */
++export function compileRecipeScript(recipe: RecipeV2): string {
++  const fields = Object.fromEntries(
++    Object.entries(recipe.fields).map(([key, field]) => [
++      key,
++      {
++        from: field.from,
++        selector: field.selector ?? null,
++        attr: field.attr ?? null,
++        list: field.list === true,
++        transforms: field.transforms ?? [],
++        sources: field.sources ?? [],
++      },
++    ]),
++  )
++  return `(() => {
++  const FIELDS = ${JSON.stringify(fields)};
++  const read = (selector, attr) => {
++    const nodes = Array.from(document.querySelectorAll(selector));
++    const values = nodes.map((n) => (attr === null ? n.textContent : n.getAttribute(attr)));
++    return values.map((v) => (v === null ? '' : String(v).trim())).filter((v) => v !== '');
++  };
++  const out = {};
++  for (const [key, field] of Object.entries(FIELDS)) {
++    const selectors = field.sources.length > 0 ? field.sources.map((s) => s.selector) : [field.selector];
++    out[key] = selectors.flatMap((selector) => read(selector, field.attr));
++  }
++  return out;
++})()`
++}
++
++export type RenderOutcome =
++  | { ok: true; raw: Record<string, unknown>; finalUrl: string; durationMs: number }
++  | { ok: false; code: string; message: string }
++
++export async function runBrowser(deps: BrowserEngineDeps, url: string, recipe: RecipeV2, timeoutMs: number): Promise<RenderOutcome> {
++  if (recipe.engine.type !== 'browser') return { ok: false, code: 'E_RENDER_FAILED', message: '配方不是 browser 引擎' }
++  const at = Date.now()
++  let res: { status: number; text(): Promise<string> }
++  try {
++    res = await deps.fetchJson(`${deps.endpoint}/render`, {
++      method: 'POST',
++      headers: { authorization: `Bearer ${deps.token}`, 'content-type': 'application/json' },
++      body: JSON.stringify({ url, wait: recipe.engine.wait, script: compileRecipeScript(recipe) }),
++    })
++  } catch (err) {
++    const code = Date.now() - at >= timeoutMs ? 'E_RENDER_TIMEOUT' : 'E_RENDER_FAILED'
++    return { ok: false, code, message: (err as Error).message }
++  }
++  const body = JSON.parse(await res.text()) as Record<string, unknown>
++  if (res.status === 401) return { ok: false, code: 'E_RENDER_UNAUTHORIZED', message: '渲染桥鉴权失败' }
++  if (body.ok !== true) return { ok: false, code: String(body.code ?? 'E_RENDER_FAILED'), message: String(body.message ?? '') }
++  return {
++    ok: true,
++    raw: (body.result ?? {}) as Record<string, unknown>,
++    finalUrl: String(body.finalUrl ?? ''),
++    durationMs: Number(body.durationMs ?? 0),
++  }
++}
++
++export type RenderLike = (recipe: RecipeV2, url: string) => Promise<RenderOutcome>
++
++export function createRender(deps: BrowserEngineDeps): RenderLike {
++  return (recipe, url) => runBrowser(deps, url, recipe, recipe.engine.type === 'browser' ? recipe.engine.wait.timeoutMs : 20000)
++}
++
++export function normalizeFromRender(recipe: RecipeV2, outcome: Extract<RenderOutcome, { ok: true }>): NormalizedRecipe {
++  return normalizeRecipe(recipe, outcome.raw)
++}
+diff --git a/apps/crawler/src/http/routes/validate.ts b/apps/crawler/src/http/routes/validate.ts
+index 733f87b..0260e35 100644
+--- a/apps/crawler/src/http/routes/validate.ts
++++ b/apps/crawler/src/http/routes/validate.ts
+@@ -1,13 +1,14 @@
+ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
++import { normalizeFromRender } from '../../engine/browser.ts'
+ import { dryRun } from '../../engine/runner.ts'
+-import type { Recipe, RecipeV2 } from '../../recipe/schema.ts'
++import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
+ import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
+ import { errorReply, type EngineDeps, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ /** 干跑：带 / 不带 `yaml` 是同一接口、同一 `draftId` 池（Q-1 强制） */
+ export function validateRoute(engine: EngineDeps): Route {
+   return {
+@@ -46,21 +47,38 @@ export function validateRoute(engine: EngineDeps): Route {
+             ok: false,
+             itemCount: 0,
+             samples: [],
+             selectorErrors: [],
+             fieldErrors: [],
+             recipeErrors,
+           },
+         }
+       }
+ 
+-      // 干跑这条路径仍只吃 v1 形态（list）：v2 的 entry / 对象 engine 由 B2 接入
++      // v2 的 browser 配方走渲染通道（S-18）：桥的失败码原样透传，不吞成 E_INTERNAL
++      if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
++        const render = engine.render
++        if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
++        const outcome = await render(recipe, url)
++        if (!outcome.ok) {
++          return {
++            status: 200,
++            body: { ok: false, itemCount: 0, samples: [], selectorErrors: [], fieldErrors: [outcome.message], recipeErrors: [], renderCode: outcome.code },
++          }
++        }
++        return {
++          status: 200,
++          body: { ok: true, itemCount: 1, samples: [], selectorErrors: [], fieldErrors: [], recipeErrors: [], normalized: normalizeFromRender(recipe, outcome) },
++        }
++      }
++
++      // 干跑这条路径仍只吃 v1 形态（list）：v1 的 browser 没有 wait，继续按不支持处理
+       const dryRunRecipe = recipe as Recipe
+       if (dryRunRecipe.engine === 'browser') {
+         return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')
+       }
+       if (!/^https?:\/\//.test(url)) {
+         return errorReply(400, 'bad_request', '入口必须是 http / https')
+       }
+ 
+       const result = await dryRun({ recipe: dryRunRecipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
+       const draftId = engine.drafts.put({ sourceId, url, recipeVersion })
+diff --git a/apps/crawler/src/http/server.ts b/apps/crawler/src/http/server.ts
+index 9ed9940..ded0932 100644
+--- a/apps/crawler/src/http/server.ts
++++ b/apps/crawler/src/http/server.ts
+@@ -6,20 +6,21 @@ import { healthRoute } from './routes/health.ts'
+ import { shutdownRoute } from './routes/shutdown.ts'
+ import { jobRoutes } from './routes/jobs.ts'
+ import { resultRoutes } from './routes/results.ts'
+ import { sourceRoutes } from './routes/sources.ts'
+ import { subtitleJobRoutes } from './routes/subtitle-jobs.ts'
+ import { validateRoute } from './routes/validate.ts'
+ import type { Ctx, EngineDeps, HttpReply, Route, SidecarLogger } from './types.ts'
+ import { SHUTDOWN_TIMEOUT_MS } from '../lifecycle.ts'
+ import { DraftStore } from '../draft/store.ts'
+ import { DRY_RUN_TIMEOUT_MS, type FetchLike } from '../engine/runner.ts'
++import { createRender, type BrowserEngineDeps, type RenderLike } from '../engine/browser.ts'
+ import { listCandidates } from '../match/match.ts'
+ 
+ export const SIDECAR_VERSION = '0.0.0'
+ export const SIDECAR_HOST = '127.0.0.1'
+ 
+ export interface SidecarOptions {
+   db: DatabaseSync
+   /** `library.db`：只读 `library_ip` 做匹配、B3 写字幕物料；没接时匹配候选恒空 */
+   libraryDb?: DatabaseSync
+   token?: string
+@@ -27,20 +28,22 @@ export interface SidecarOptions {
+   logger?: SidecarLogger
+   now?: () => number
+   /** `POST /shutdown` 的收摊上限，默认 5000ms */
+   shutdownTimeoutMs?: number
+   onShutdown?: (info: { elapsedMs: number; timedOut: boolean }) => void
+   routes?: Route[]
+   /** 以下四项都可注入：测试不真出网、不真等延迟 */
+   fetch?: FetchLike
+   sleep?: (ms: number) => Promise<void>
+   dryRunTimeoutMs?: number
++  /** browser 配方的渲染通道：不注入时按 `KEEPER_RENDER_ENDPOINT` / `KEEPER_RENDER_TOKEN` 打主进程渲染桥 */
++  render?: RenderLike
+ }
+ 
+ export interface Sidecar {
+   server: Server
+   host: string
+   port: number
+   token: string
+   /** 收摊完成后 resolve 为耗时；未触发 `shutdown` 时一直是 pending */
+   closed: Promise<{ elapsedMs: number }>
+   close: () => Promise<{ elapsedMs: number }>
+@@ -82,34 +85,44 @@ function send(res: ServerResponse, status: number, body: unknown): void {
+     'content-length': Buffer.byteLength(text),
+   })
+   res.end(text)
+ }
+ 
+ const defaultFetch: FetchLike = async (url) => {
+   const res = await fetch(url)
+   return { status: res.status, text: () => res.text() }
+ }
+ 
++/** 打渲染桥的默认出网点：只注入进 `engine.render`，测试换成 fake 便不出网 */
++const defaultFetchJson: BrowserEngineDeps['fetchJson'] = async (url, init) => {
++  const res = await fetch(url, init)
++  return { status: res.status, text: () => res.text() }
++}
++
+ /** 起一个只绑 loopback 的 sidecar；端口由系统分配（`port: 0`） */
+ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
+   const token = opts.token ?? createToken()
+   const now = opts.now ?? (() => Date.now())
+   const startedAt = now()
+   const logger = opts.logger ?? createLogger()
+   const shutdownTimeoutMs = opts.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS
++  // token 只活在主进程与 env（supervisor 注入），不落盘、不进日志
++  const renderEndpoint = process.env.KEEPER_RENDER_ENDPOINT ?? ''
++  const renderToken = process.env.KEEPER_RENDER_TOKEN ?? ''
+ 
+   const engine: EngineDeps = {
+     fetch: opts.fetch ?? defaultFetch,
+     sleep: opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+     drafts: new DraftStore(now),
+     dryRunTimeoutMs: opts.dryRunTimeoutMs ?? DRY_RUN_TIMEOUT_MS,
+     candidates: opts.libraryDb ? () => listCandidates(opts.libraryDb as DatabaseSync) : () => [],
++    render: opts.render ?? (renderEndpoint === '' ? undefined : createRender({ endpoint: renderEndpoint, token: renderToken, fetchJson: defaultFetchJson })),
+   }
+ 
+   let closing: Promise<{ elapsedMs: number }> | null = null
+   let signalClosed: (info: { elapsedMs: number }) => void = () => {}
+   const closed = new Promise<{ elapsedMs: number }>((resolve) => {
+     signalClosed = resolve
+   })
+ 
+   const server: Server = createServer((req, res) => {
+     void handle(req, res)
+diff --git a/apps/crawler/src/http/types.ts b/apps/crawler/src/http/types.ts
+index 21c74ac..86ab527 100644
+--- a/apps/crawler/src/http/types.ts
++++ b/apps/crawler/src/http/types.ts
+@@ -1,11 +1,12 @@
+ import type { DatabaseSync } from 'node:sqlite'
++import type { RenderLike } from '../engine/browser.ts'
+ import type { FetchLike } from '../engine/runner.ts'
+ import type { DraftStore } from '../draft/store.ts'
+ import type { MatchCandidate } from '../match/match.ts'
+ 
+ /** 可注入 logger：默认实现见 `createLogger`；测试注入内存实现以断言「token 不进日志」 */
+ export interface SidecarLogger {
+   info(message: string, meta?: Record<string, unknown>): void
+   warn(message: string, meta?: Record<string, unknown>): void
+   error(message: string, meta?: Record<string, unknown>): void
+ }
+@@ -45,11 +46,13 @@ export const errorReply = (status: number, error: string, message: string, reaso
+ })
+ 
+ /** 路由层可注入的执行依赖：假 fetch / 假 sleep / 假时钟都从这里进 */
+ export interface EngineDeps {
+   fetch: FetchLike
+   sleep: (ms: number) => Promise<void>
+   drafts: DraftStore
+   dryRunTimeoutMs: number
+   /** 匹配候选（`library_ip`）：没接库时返回空数组，结果全留 `pending` */
+   candidates: () => MatchCandidate[]
++  /** browser 配方的渲染通道：没注入时走「E_RENDER_FAILED」 */
++  render?: RenderLike
+ }
+diff --git a/apps/crawler/test/support.ts b/apps/crawler/test/support.ts
+index 5b95f08..4bf2081 100644
+--- a/apps/crawler/test/support.ts
++++ b/apps/crawler/test/support.ts
+@@ -1,15 +1,16 @@
+ import { mkdtempSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { DatabaseSync } from 'node:sqlite'
+ import { ensureDatabases } from '../../pc/src/main/db/migrate.ts'
++import type { RenderLike } from '../src/engine/browser.ts'
+ import type { FetchLike, FetchResponseLike } from '../src/engine/runner.ts'
+ import { createSidecar } from '../src/http/server.ts'
+ 
+ export interface Harness {
+   db: DatabaseSync
+   /** `library.db`：匹配候选来自这里的 `library_ip` */
+   libraryDb: DatabaseSync
+   root: string
+   token: string
+   port: number
+@@ -37,20 +38,22 @@ export function manyItems(count: number, prefix = '片名'): { title: string; ye
+ 
+ export function ok(body: string): FetchResponseLike {
+   return { status: 200, text: async () => body }
+ }
+ 
+ export interface HarnessOptions {
+   handler?: FetchLike
+   now?: () => number
+   sleep?: (ms: number) => Promise<void>
+   dryRunTimeoutMs?: number
++  /** browser 配方走 fake 桥：注入后不真打渲染桥、不真起 Electron */
++  render?: RenderLike
+ }
+ 
+ /** fetch 规范禁止访问的端口：系统分配撞上时换一个 */
+ const BLOCKED_PORTS = new Set<number>([
+   1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110,
+   111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532,
+   540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061,
+   6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+ ])
+ 
+@@ -68,20 +71,21 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness>
+     return ok(pageHtml([{ title: '示例影片', year: 2001 }]))
+   }
+   const makeSidecar = () =>
+     createSidecar({
+       db,
+       libraryDb,
+       fetch: fetchImpl,
+       now: opts.now,
+       sleep: opts.sleep ?? (async () => {}),
+       dryRunTimeoutMs: opts.dryRunTimeoutMs,
++      render: opts.render,
+     })
+   let sidecar = await makeSidecar()
+   for (let attempt = 0; attempt < 5 && BLOCKED_PORTS.has(sidecar.port); attempt += 1) {
+     await sidecar.close()
+     sidecar = await makeSidecar()
+   }
+   return {
+     db,
+     libraryDb,
+     root,
+diff --git a/apps/crawler/test/validate-browser.test.ts b/apps/crawler/test/validate-browser.test.ts
+new file mode 100644
+index 0000000..eb8d6a5
+--- /dev/null
++++ b/apps/crawler/test/validate-browser.test.ts
+@@ -0,0 +1,151 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { startHarness, client } from './support.ts'
++import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
++
++const DETAIL_URL = 'https://movie.douban.com/subject/1292052/'
++
++const v2Yaml = `id: douban-subject
++name: 豆瓣详情
++engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
++entry:
++  detail: { url: "{{url}}" }
++fields:
++  title: { from: "css", selector: "h1 span" }
++  directors: { from: "css", selector: "#info span[rel=\\"v:director\\"]", list: true, unique: true }
++  cast: { from: "css", selector: "#info span.actor", list: true }
++normalize:
++  target: auto
++rate: { concurrency: 2, delayMs: 800 }
++`
++
++const browserRecipe = {
++  id: 'x',
++  name: 'x',
++  engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } },
++  entry: { detail: { url: '{{url}}' } },
++  fields: { title: { from: 'css' as const, selector: 'h1' } },
++  normalize: { target: 'auto' as const },
++}
++
++function bridgeDeps(body: Record<string, unknown>, status = 200) {
++  return {
++    endpoint: 'http://127.0.0.1:1',
++    token: 't',
++    fetchJson: async () => ({ status, text: async () => JSON.stringify(body) }),
++  }
++}
++
++test('P5.1 TC-B2-01 browser dry run returns 200', async () => {
++  const h = await startHarness({
++    render: async () => ({ ok: true, raw: { h1: ['肖申克的救赎'] }, finalUrl: 'https://movie.douban.com/subject/1292052/', durationMs: 900 }),
++  })
++  try {
++    const post = client(h)
++    const res = await post('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
++    assert.equal(res.status, 200)
++    assert.equal(res.body.error, undefined, 'no E_UNSUPPORTED')
++    assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, 0)
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-01 browser dry run writes nothing', async () => {
++  const h = await startHarness({
++    render: async () => ({ ok: true, raw: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 900 }),
++  })
++  try {
++    const before = {
++      job: h.db.prepare('SELECT count(*) AS n FROM crawl_job').get()?.n,
++      result: h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n,
++      subtitle: h.db.prepare('SELECT count(*) AS n FROM subtitle_job').get()?.n,
++    }
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: DETAIL_URL })
++    assert.equal(res.status, 200)
++    assert.equal(res.body.ok, true, 'dry run succeeds')
++    assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_job').get()?.n, before.job, 'crawl_job 行数不变')
++    assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, before.result, 'crawl_result 行数不变')
++    assert.equal(h.db.prepare('SELECT count(*) AS n FROM subtitle_job').get()?.n, before.subtitle, 'subtitle_job 行数不变')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-01 script is compiled from whitelist only', () => {
++  const script = compileRecipeScript({
++    id: 'x',
++    name: 'x',
++    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
++    entry: { detail: { url: '{{url}}' } },
++    fields: { title: { from: 'css', selector: 'h1 span[property="v:itemreviewed"]' } },
++    normalize: { target: 'auto' },
++  })
++  assert.ok(script.includes(JSON.stringify('h1 span[property="v:itemreviewed"]')), 'selector 走 JSON 字面量')
++  assert.equal(script.includes('process'), false)
++})
++
++test('P5.1 TC-B2-01 runBrowser surfaces bridge codes', async () => {
++  const deps = {
++    endpoint: 'http://127.0.0.1:1',
++    token: 't',
++    fetchJson: async () => ({ status: 200, text: async () => JSON.stringify({ ok: false, code: 'E_RENDER_TIMEOUT', message: '等待 #info 超时' }) }),
++  }
++  const recipe = {
++    id: 'x',
++    name: 'x',
++    engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } },
++    entry: { detail: { url: '{{url}}' } },
++    fields: { title: { from: 'css' as const, selector: 'h1' } },
++    normalize: { target: 'auto' as const },
++  }
++  const out = await runBrowser(deps, 'https://movie.douban.com/subject/1292052/', recipe, 20000)
++  assert.equal(out.ok, false)
++  if (!out.ok) assert.equal(out.code, 'E_RENDER_TIMEOUT')
++})
++
++test('P5.1 TC-B2-01 runBrowser passes E_RENDER_BLOCKED through', async () => {
++  const out = await runBrowser(bridgeDeps({ ok: false, code: 'E_RENDER_BLOCKED', message: '站点要求人工验证' }), DETAIL_URL, browserRecipe, 20000)
++  assert.equal(out.ok, false)
++  if (!out.ok) {
++    assert.equal(out.code, 'E_RENDER_BLOCKED')
++    assert.equal(out.message, '站点要求人工验证')
++  }
++})
++
++test('P5.1 TC-B2-01 runBrowser passes E_RENDER_FAILED through', async () => {
++  const out = await runBrowser(bridgeDeps({ ok: false, code: 'E_RENDER_FAILED', message: '导航失败' }), DETAIL_URL, browserRecipe, 20000)
++  assert.equal(out.ok, false)
++  if (!out.ok) assert.equal(out.code, 'E_RENDER_FAILED')
++})
++
++test('P5.1 TC-B2-01 runBrowser success carries raw and finalUrl and durationMs', async () => {
++  const out = await runBrowser(
++    bridgeDeps({ ok: true, result: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 900, queuedMs: 12 }),
++    DETAIL_URL,
++    browserRecipe,
++    20000,
++  )
++  assert.equal(out.ok, true)
++  if (out.ok) {
++    assert.deepEqual(out.raw, { title: ['肖申克的救赎'] })
++    assert.equal(out.finalUrl, DETAIL_URL)
++    assert.equal(out.durationMs, 900)
++  }
++})
++
++test('P5.1 TC-B2-01 runBrowser reports unreachable bridge as readable failure', async () => {
++  const deps = {
++    endpoint: 'http://127.0.0.1:1',
++    token: 't',
++    fetchJson: async () => {
++      throw new Error('connect ECONNREFUSED 127.0.0.1:1')
++    },
++  }
++  const out = await runBrowser(deps, DETAIL_URL, browserRecipe, 20000)
++  assert.equal(out.ok, false, 'bridge unreachable is a failure, not a crash')
++  if (!out.ok) {
++    assert.equal(out.code, 'E_RENDER_FAILED')
++    assert.match(out.message, /ECONNREFUSED/, '可读错误带原始原因')
++  }
++})

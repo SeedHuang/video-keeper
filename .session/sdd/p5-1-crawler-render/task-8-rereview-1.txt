@@ -1,0 +1,373 @@
+﻿# re-review task-8 round 1  FIX_BASE=91c4acd HEAD=26082d5
+
+## diff -U10
+diff --git a/apps/crawler/src/engine/browser.ts b/apps/crawler/src/engine/browser.ts
+index 48bb91e..649153e 100644
+--- a/apps/crawler/src/engine/browser.ts
++++ b/apps/crawler/src/engine/browser.ts
+@@ -13,55 +13,54 @@ export function compileRecipeScript(recipe: RecipeV2): string {
+     Object.entries(recipe.fields).map(([key, field]) => [
+       key,
+       {
+         from: field.from,
+         selector: field.selector ?? null,
+         attr: field.attr ?? null,
+         list: field.list === true,
+         transforms: field.transforms ?? [],
+         sources: field.sources ?? [],
+         scope: field.scopeList ?? null,
+-        key: field.key ?? null,
+       },
+     ]),
+   )
+   return `(() => {
+   const FIELDS = ${JSON.stringify(fields)};
+   const textOf = (node) => (node.textContent === null || node.textContent === undefined ? '' : String(node.textContent)).replace(/\\s+/g, ' ').trim();
+   const read = (selector, attr) => {
+     const nodes = Array.from(document.querySelectorAll(selector));
+     const values = nodes.map((n) => (attr === null ? n.textContent : n.getAttribute(attr)));
+     return values.map((v) => (v === null ? '' : String(v).trim())).filter((v) => v !== '');
+   };
+   // 行对象：行整体文本登记在 scope.item 名下，行内元素按 class 名登记（'.name' → row.name），
+-  // 这样 normalize 的行级分支（row[key] / row[value] / row[where.scope]）才取得到值
+-  const readRows = (scope, keyName) => Array.from(document.querySelectorAll(scope.selector)).map((rowNode) => {
++  // 这样 normalize 的行级分支（row[key] / row[value] / row[where.scope]）才取得到值。
++  // 行内找不到 key 对应的元素时**不兜整行文本**：那是脏值，交给 buildFields 报「行内找不到 key」
++  const readRows = (scope) => Array.from(document.querySelectorAll(scope.selector)).map((rowNode) => {
+     const row = {};
+     const put = (name, value) => {
+       if (typeof name === 'string' && name !== '' && row[name] === undefined) row[name] = value;
+     };
+     const register = (node) => {
+       const classes = node.classList === undefined || node.classList === null ? [] : Array.from(node.classList);
+       const value = textOf(node);
+       for (const name of classes) put(name, value);
+     };
+     register(rowNode);
+     Array.from(rowNode.querySelectorAll('*')).forEach(register);
+     put(scope.item, textOf(rowNode));
+-    put(keyName, textOf(rowNode));
+     return row;
+   });
+   const out = {};
+   for (const [key, field] of Object.entries(FIELDS)) {
+     const selectors = (field.sources.length > 0 ? field.sources.map((s) => s.selector) : [field.selector]).filter((s) => typeof s === 'string' && s !== '');
+     out[key] = selectors.flatMap((selector) => read(selector, field.attr));
+-    if (field.scope !== null) out[field.scope.selector] = readRows(field.scope, field.key);
++    if (field.scope !== null) out[field.scope.selector] = readRows(field.scope);
+   }
+   return out;
+ })()`
+ }
+ 
+ export type RenderOutcome =
+   | { ok: true; raw: Record<string, unknown>; finalUrl: string; durationMs: number; queuedMs?: number }
+   | { ok: false; code: string; message: string }
+ 
+ export async function runBrowser(deps: BrowserEngineDeps, url: string, recipe: RecipeV2, timeoutMs: number): Promise<RenderOutcome> {
+@@ -103,21 +102,25 @@ export async function runBrowser(deps: BrowserEngineDeps, url: string, recipe: R
+ }
+ 
+ /** S-19：每个字段键必现；取到给 `value`，列表给 `count` + `sample`（≤3），没取到给 `value: null` 并补带 `keyPath` 的原因 */
+ export function buildFields(recipe: RecipeV2, raw: Record<string, unknown>): { fields: Record<string, unknown>; fieldErrors: string[] } {
+   const fields: Record<string, unknown> = {}
+   const fieldErrors: string[] = []
+   for (const [key, field] of Object.entries(recipe.fields)) {
+     const values = readFieldValues(field, raw, key)
+     if (values.length === 0) {
+       fields[key] = { value: null }
+-      fieldErrors.push(`fields.${key}：没有取到值（selector=${field.selector ?? field.sources?.[0]?.selector ?? field.scopeList?.selector ?? ''}）`)
++      const scope = field.scopeList
++      const where = scope
++        ? `行内找不到 ${field.key ?? scope.item}（scopeList.selector=${scope.selector}）`
++        : `没有取到值（selector=${field.selector ?? field.sources?.[0]?.selector ?? ''}）`
++      fieldErrors.push(`fields.${key}：${where}`)
+     } else if (values.length === 1 && !field.list && !field.scopeList) {
+       fields[key] = { value: values[0] }
+     } else {
+       fields[key] = { count: values.length, sample: values.slice(0, 3) }
+     }
+   }
+   return { fields, fieldErrors }
+ }
+ 
+ export type RenderLike = (recipe: RecipeV2, url: string) => Promise<RenderOutcome>
+diff --git a/apps/crawler/src/engine/runner.ts b/apps/crawler/src/engine/runner.ts
+index d6bffb1..73039d4 100644
+--- a/apps/crawler/src/engine/runner.ts
++++ b/apps/crawler/src/engine/runner.ts
+@@ -219,21 +219,22 @@ function extract(recipe: Recipe, body: string, maxSamples: number = MAX_SAMPLES)
+     if (title && title.trim() !== '') {
+       if (samples.length < maxSamples) samples.push({ title: title.trim(), year })
+     } else {
+       fieldErrors.push('fields.title：这一条没有取到标题')
+     }
+   }
+ 
+   return { itemCount: scopes.length, samples, selectorErrors, fieldErrors }
+ }
+ 
+-function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | 'timeout'> {
++/** 与给定上限竞速：`timeoutMs` 内没结果就回 `'timeout'`（干跑预算靠它落地，光算不竞速等于没约束） */
++export function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | 'timeout'> {
+   return new Promise((resolve, reject) => {
+     const timer = setTimeout(() => resolve('timeout'), timeoutMs)
+     timer.unref?.()
+     task.then(
+       (value) => {
+         clearTimeout(timer)
+         resolve(value)
+       },
+       (err) => {
+         clearTimeout(timer)
+diff --git a/apps/crawler/src/http/routes/validate.ts b/apps/crawler/src/http/routes/validate.ts
+index 36124c8..96be405 100644
+--- a/apps/crawler/src/http/routes/validate.ts
++++ b/apps/crawler/src/http/routes/validate.ts
+@@ -1,13 +1,13 @@
+ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
+ import { buildFields, normalizeFromRender } from '../../engine/browser.ts'
+-import { dryRun, dryRunTimeoutFor } from '../../engine/runner.ts'
++import { dryRun, dryRunTimeoutFor, withTimeout } from '../../engine/runner.ts'
+ import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
+ import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
+ import { errorReply, type EngineDeps, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ /** 干跑：带 / 不带 `yaml` 是同一接口、同一 `draftId` 池（Q-1 强制） */
+ export function validateRoute(engine: EngineDeps): Route {
+@@ -51,26 +51,53 @@ export function validateRoute(engine: EngineDeps): Route {
+             fieldErrors: [],
+             recipeErrors,
+           },
+         }
+       }
+ 
+       // v2 的 browser 配方走渲染通道（S-18）：桥的失败码原样透传，不吞成 E_INTERNAL
+       if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
+         const render = engine.render
+         if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
+-        const outcome = await render(recipe, url)
++        // S-16：渲染还没回来时拿不到 queuedMs，入队前的预算按 0 算（= wait.timeoutMs + 5000）；
++        // 预算必须真参与竞速，否则只是个印在响应里的数字
++        const limitMs = dryRunTimeoutFor(recipe)
++        const outcome = await withTimeout(render(recipe, url), limitMs)
++        if (outcome === 'timeout') {
++          const built = buildFields(recipe, {})
++          return {
++            status: 200,
++            body: {
++              ok: false,
++              itemCount: 0,
++              samples: [],
++              selectorErrors: [],
++              fieldErrors: [
++                { keyPath: '', message: `干跑超预算（${limitMs}ms）` },
++                ...built.fieldErrors.map((message) => ({ keyPath: message.slice(0, message.indexOf('：')), message })),
++              ],
++              recipeErrors: [],
++              fields: built.fields,
++              normalized: {},
++              timedOut: true,
++              durationMs: limitMs,
++              budget: limitMs,
++              renderCode: 'E_RENDER_TIMEOUT',
++              draftId: engine.drafts.put({ sourceId, url, recipeVersion }),
++            },
++          }
++        }
+         const raw = outcome.ok ? outcome.raw : {}
+         const built = buildFields(recipe, raw)
+         // 桥失败时先给一条可读原因，再逐字段说清哪些取不到
+         const bridgeErrors = outcome.ok ? [] : [{ keyPath: 'engine.render', message: outcome.message }]
+-        // S-16：预算 = wait.timeoutMs + queuedMs + 5000；排队时间不计成渲染超时
++        // 排队时长只有桥回了才知道：报告里的 budget 把 queuedMs 计进去（竞速时它是 0）
+         const budget = dryRunTimeoutFor(recipe, outcome.ok ? outcome.queuedMs : undefined)
+         return {
+           status: 200,
+           body: {
+             ok: outcome.ok && built.fieldErrors.length === 0,
+             itemCount: outcome.ok ? 1 : 0,
+             samples: [],
+             selectorErrors: [],
+             fieldErrors: [...bridgeErrors, ...built.fieldErrors.map((message) => ({ keyPath: message.slice(0, message.indexOf('：')), message }))],
+             recipeErrors: [],
+diff --git a/apps/crawler/test/validate-browser.test.ts b/apps/crawler/test/validate-browser.test.ts
+index 03bd7e3..d61bead 100644
+--- a/apps/crawler/test/validate-browser.test.ts
++++ b/apps/crawler/test/validate-browser.test.ts
+@@ -15,20 +15,35 @@ entry:
+   detail: { url: "{{url}}" }
+ fields:
+   title: { from: "css", selector: "h1 span" }
+   directors: { from: "css", selector: "#info span[rel=\\"v:director\\"]", list: true, unique: true }
+   cast: { from: "css", selector: "#info span.actor", list: true }
+ normalize:
+   target: auto
+ rate: { concurrency: 2, delayMs: 800 }
+ `
+ 
++const scopeListYaml = `id: douban-celebs
++name: 豆瓣演员
++engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
++entry:
++  detail: { url: "{{url}}" }
++fields:
++  cast: { from: "css", scopeList: { selector: ".celebrity", item: "celebrity" }, key: "name" }
++normalize:
++  target: auto
++rate: { concurrency: 2, delayMs: 800 }
++`
++
++/** 预算 1 + 0 + 5000 = 5001ms：竞速用例只等这个数，不真等 25s */
++const tinyBudgetYaml = v2Yaml.replace('timeoutMs: 20000', 'timeoutMs: 1')
++
+ const browserRecipe = {
+   id: 'x',
+   name: 'x',
+   engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } },
+   entry: { detail: { url: '{{url}}' } },
+   fields: { title: { from: 'css' as const, selector: 'h1' } },
+   normalize: { target: 'auto' as const },
+ }
+ 
+ function bridgeDeps(body: Record<string, unknown>, status = 200) {
+@@ -244,20 +259,40 @@ test('P5.1 TC-B2-01 scopeList rows feed characters', () => {
+   const raw = run(document)
+   const rows = raw['.celebrity']
+   assert.equal(Array.isArray(rows) && (rows as unknown[]).length, 3, '脚本按 scopeList.selector 产出行对象数组')
+   const out = normalizeRecipe(recipe, raw)
+   assert.equal(out.characters['蒂姆·罗宾斯'], '安迪·杜佛兰', '演员行 → characters 映射')
+   assert.equal(out.characters['弗兰克·德拉邦特'], undefined, '导演行被 where 剔除')
+   assert.deepEqual(out.cast.map((c) => c.actor), ['蒂姆·罗宾斯', '摩根·弗里曼'], 'cast 只留演员')
+   assert.equal(out.cast[0].character, '安迪·杜佛兰')
+ })
+ 
++test('P5.1 TC-B2-01 scopeList row does not fall back to whole row text', () => {
++  const recipe: RecipeV2 = {
++    id: 'celebs',
++    name: '演员行',
++    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
++    entry: { detail: { url: '{{url}}' } },
++    fields: {
++      cast: { from: 'css', scopeList: { selector: '.celebrity', item: 'celebrity' }, key: 'name' },
++    },
++    normalize: { target: 'auto' },
++  }
++  // 行里只有 class=role 的元素，没有 class=name：不得把整行文本当演员名兜进去
++  const document = stubDocument({ '.celebrity': [stubNode('', ['celebrity'], [stubNode('蒂姆·罗宾斯 饰 安迪·杜佛兰', ['role'])])] })
++  const run = new Function('document', `return ${compileRecipeScript(recipe)}`) as (doc: unknown) => Record<string, unknown>
++  const raw = run(document)
++  const row = (raw['.celebrity'] as Record<string, unknown>[])[0]
++  assert.equal(row.name, undefined, '行内找不到 key 不兜整行文本')
++  assert.equal(row.role, '蒂姆·罗宾斯 饰 安迪·杜佛兰', '行内 class 照常登记')
++})
++
+ test('P5.1 TC-B2-01 fields directors count 1', async () => {
+   const h = await startHarness({
+     render: async () => ({
+       ok: true,
+       raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'], characters: ['安迪·杜佛兰', '瑞德'] },
+       finalUrl: 'https://movie.douban.com/subject/1292052/',
+       durationMs: 800,
+     }),
+   })
+   try {
+@@ -277,37 +312,83 @@ test('P5.1 TC-B2-01 fields directors count 1', async () => {
+ })
+ 
+ test('P5.1 TC-B2-03 timeout budget formula', () => {
+   const recipe = { engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } } }
+   assert.equal(dryRunTimeoutFor(recipe as never, 0), 25000, 'timeout budget formula')
+   assert.equal(dryRunTimeoutFor(recipe as never, 8000), 33000)
+   assert.equal(dryRunTimeoutFor(recipe as never, undefined), 25000)
+ })
+ 
+ test('P5.1 TC-B2-03 slow sample not timed out', async () => {
++  // 桥自己说花了 16s（durationMs），接口必须立刻回；预算按 wait.timeoutMs 放大，不能退回固定 15s
+   const h = await startHarness({
+-    dryRunTimeoutMs: 25000,
+-    render: async () => {
+-      const at = Date.now()
+-      while (Date.now() - at < 16000) await new Promise((r) => setTimeout(r, 5))
+-      return {
+-        ok: true,
+-        raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'] },
+-        finalUrl: 'https://movie.douban.com/subject/1292052/',
+-        durationMs: 16000,
+-      }
+-    },
++    render: async () => ({
++      ok: true,
++      raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'] },
++      finalUrl: 'https://movie.douban.com/subject/1292052/',
++      durationMs: 16000,
++    }),
+   })
+   try {
+     const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
++    assert.equal(res.body.durationMs, 16000, '16s 样本原样回报')
+     assert.equal(res.body.ok, true, 'slow sample not timed out')
+     assert.notEqual(res.body.timedOut, true)
++    assert.equal((res.body.budget as number) >= 16000 + 5000, true, 'budget >= 16000 + 5000')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-03 over budget is timed out', async () => {
++  // 渲染永不回：预算必须真参与竞速，不能只是印在响应里的数字
++  const h = await startHarness({ render: () => new Promise<never>(() => {}) })
++  try {
++    const at = Date.now()
++    const res = await client(h)('POST', '/sources/validate', { yaml: tinyBudgetYaml, url: DETAIL_URL })
++    const elapsed = Date.now() - at
++    assert.equal(res.status, 200, '超预算仍回 200')
++    assert.equal(res.body.timedOut, true, 'over budget is timed out')
++    assert.equal(res.body.ok, false)
++    assert.equal(res.body.itemCount, 0)
++    const budget = res.body.budget as number
++    assert.equal(budget, 5001, '1 + 0 + 5000')
++    assert.equal(elapsed < budget + 1000, true, `响应在预算 + 1s 内（实际 ${elapsed}ms）`)
++    const fields = res.body.fields as Record<string, { value?: unknown }>
++    assert.deepEqual(Object.keys(fields).sort(), ['cast', 'directors', 'title'], '超预算也每键必现')
++    assert.equal(fields.directors.value, null)
++    const fieldErrors = res.body.fieldErrors as { keyPath?: string; message?: string }[]
++    assert.equal(fieldErrors[0]?.keyPath, '', '预算错误 keyPath 为空')
++    assert.equal(String(fieldErrors[0]?.message ?? '').includes('干跑超预算'), true, 'message 说明超预算')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-01 scopeList row missing key class makes dry run fail', async () => {
++  // raw 就是脚本产出的行：行里没有 name 这一格（不再兜整行），cast 必须判缺失而不是 ok:true
++  const h = await startHarness({
++    render: async () => ({
++      ok: true,
++      raw: { '.celebrity': [{ role: '蒂姆·罗宾斯 饰 安迪·杜佛兰', celebrity: '蒂姆·罗宾斯 饰 安迪·杜佛兰' }] },
++      finalUrl: DETAIL_URL,
++      durationMs: 300,
++    }),
++  })
++  try {
++    const res = await client(h)('POST', '/sources/validate', { yaml: scopeListYaml, url: DETAIL_URL })
++    assert.equal(res.body.ok, false, '行内找不到 key 时干跑不通过')
++    const fields = res.body.fields as Record<string, { value?: unknown; count?: number }>
++    assert.equal(fields.cast.value, null, 'cast 给 value: null')
++    assert.equal(fields.cast.count, undefined, '没有拿整行文本凑 count')
++    const fieldErrors = res.body.fieldErrors as { keyPath?: string; message?: string }[]
++    assert.equal(fieldErrors.some((e) => e.keyPath === 'fields.cast' && String(e.message ?? '').includes('行内找不到 name')), true, '原因写明行内找不到 name')
+   } finally {
+     await h.close()
+   }
+ })
+ 
+ test('P5.1 TC-B2-03 queued sample counted in budget', async () => {
+   const h = await startHarness({
+     render: async () => ({
+       ok: true,
+       raw: { title: ['九门'], directors: ['白一骢'], cast: ['陈伟霆', '张艺兴'] },

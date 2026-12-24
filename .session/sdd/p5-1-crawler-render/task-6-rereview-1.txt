@@ -1,0 +1,129 @@
+﻿# re-review task-6 round 1  FIX_BASE=72d1c43 HEAD=3e9732b
+
+## diff -U10
+diff --git a/apps/pc/src/main/crawler/render-bridge.ts b/apps/pc/src/main/crawler/render-bridge.ts
+index 029f4d1..2488361 100644
+--- a/apps/pc/src/main/crawler/render-bridge.ts
++++ b/apps/pc/src/main/crawler/render-bridge.ts
+@@ -297,13 +297,16 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
+ 
+   await new Promise<void>((resolve) => server.listen(0, host, resolve))
+   const address = server.address() as AddressInfo
+   return {
+     endpoint: `http://${host}:${address.port}`,
+     token,
+     address: address.address,
+     close: () =>
+       new Promise<void>((resolve) => {
+         server.close(() => resolve())
++        // 不等在途请求：一次卡在 wait.selector 的 /render 会让 server.close 干等满 20s，
++        // 退出路径（stop）不能因此被拖住；先 close 停止 accept，再掐断已建的连接
++        server.closeAllConnections?.()
+       }),
+   }
+ }
+diff --git a/apps/pc/src/main/crawler/supervisor.ts b/apps/pc/src/main/crawler/supervisor.ts
+index 699cb0b..7d75862 100644
+--- a/apps/pc/src/main/crawler/supervisor.ts
++++ b/apps/pc/src/main/crawler/supervisor.ts
+@@ -265,32 +265,35 @@ export class CrawlerSupervisor {
+   }
+ 
+   async counts(): Promise<{ running: number; queued: number }> {
+     const body = await this.request<{ counts?: Record<string, number>; items?: unknown[] }>('/jobs?state=running,queued')
+     const counts = body.counts ?? {}
+     return { running: counts.running ?? 0, queued: counts.queued ?? 0 }
+   }
+ 
+   async stop(choice: QuitChoice): Promise<void> {
+     this.stopping = true
+-    // 先关桥：无论走哪条退出分支都不留监听端口
+-    await this.closeBridge()
+     const child = this.child
+     if (!child) {
++      await this.closeBridge()
+       this.handshake = null
+       return
+     }
+     if (choice === 'interrupt') {
++      // 「立即停止」先杀进程再关桥：不能让一次卡住的 /render 拖住退出
+       this.killTree(child)
+       this.handshake = null
++      await this.closeBridge()
+       return
+     }
++    // pause / continue 先关桥：不留监听端口，再让 sidecar 走正常收尾
++    await this.closeBridge()
+     try {
+       await this.request('/jobs/pause-all', { method: 'POST' })
+     } catch {
+       /* 已停机就跳过 */
+     }
+     try {
+       await this.request('/shutdown', { method: 'POST' })
+     } catch {
+       /* 已停机就跳过 */
+     }
+diff --git a/apps/pc/test/render-bridge.test.ts b/apps/pc/test/render-bridge.test.ts
+index 3727bdb..5ee809c 100644
+--- a/apps/pc/test/render-bridge.test.ts
++++ b/apps/pc/test/render-bridge.test.ts
+@@ -499,20 +499,58 @@ async function assertBridgeClosedAfterStop(choice: 'interrupt' | 'continue'): Pr
+     await assert.rejects(
+       () => fetch(`${env.KEEPER_RENDER_ENDPOINT}/render`, { method: 'POST' }),
+       `stop('${choice}') 后桥必须已关闭，不留孤儿服务`,
+     )
+   } finally {
+     // 断言早早失败时也要收摊，否则桥的监听端口会让本进程挂住
+     if (!stopped) await supervisor.stop('interrupt')
+   }
+ }
+ 
++test('P5.1 TC-B1-08 interrupt does not wait for in-flight render', async () => {
++  let onLoad: () => void = () => {}
++  const loadStarted = new Promise<void>((resolve) => {
++    onLoad = resolve
++  })
++  const hanging = fakeRenderer()
++  // 卡在 wait.selector 的渲染：load 永不 resolve（生产里要等满 wait.timeoutMs，最长 20s）
++  hanging.load = () => {
++    onLoad()
++    return new Promise<never>(() => {})
++  }
++  const captured = { env: [] as Record<string, string>[] }
++  const supervisor = new CrawlerSupervisor({
++    dataRoot: 'C:\\tmp\\keeper-root',
++    renderer: hanging,
++    spawn: (_cmd, _args, env) => {
++      captured.env.push(env)
++      return fakeChild()
++    },
++  })
++  await supervisor.start()
++  const env = captured.env[0]
++  // 不 await：请求一直挂在桥里，模拟「用户点立即停止时正在渲染」
++  const inflight = post(env.KEEPER_RENDER_ENDPOINT, sample, env.KEEPER_RENDER_TOKEN).catch(() => null)
++  await loadStarted
++  const outcome = await Promise.race([
++    supervisor.stop('interrupt').then(() => 'stopped' as const),
++    new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 1000)),
++  ])
++  assert.equal(outcome, 'stopped', '「立即停止」不能等一次卡住的渲染收尾')
++  assert.equal(supervisor.isUp(), false, 'stop 后不再算已起')
++  await assert.rejects(
++    () => fetch(`${env.KEEPER_RENDER_ENDPOINT}/render`, { method: 'POST' }),
++    'stop 后桥必须已关闭',
++  )
++  await inflight
++})
++
+ test('P5.1 TC-B1-08 token never logged', async () => {
+   const lines: string[] = []
+   const record = (...args: unknown[]): void => {
+     lines.push(args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg) ?? String(arg))).join(' '))
+   }
+   const names = ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const
+   const saved = names.map((name) => [name, console[name]] as const)
+ 
+   let token = ''
+   const { supervisor, captured } = supervisorWith()

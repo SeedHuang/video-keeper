@@ -1,4 +1,35 @@
-import { alertDialog, api, confirmDialog, el, escapeHtml } from '../../ui/ui.js'
+import { alertDialog, api, confirmDialog, el, escapeHtml, setError } from '../../ui/ui.js'
+import { badge } from '../../ui/badge.js'
+import { btn } from '../../ui/button.js'
+import { mountDrawer } from '../../ui/drawer.js'
+import { mountFields } from '../../ui/field.js'
+import { mountPager } from '../../ui/pager.js'
+import { mountSidebar } from '../../ui/shell.js'
+import { mountTable, nameCell } from '../../ui/table.js'
+import { mountTabs } from '../../ui/tabs.js'
+
+mountSidebar('sidebar', {
+  active: 'crawler',
+  badge: true,
+  foot: '<b>抓取服务</b><br /><span id="sidecar-state">—</span>',
+})
+
+mountFields('fields-job', [
+  {
+    id: 'job-source',
+    label: '配方',
+    control: '<div class="inp sel"><select id="job-source"></select></div>',
+    hint: '还没有配方，先去配方库新建一个。',
+    hintId: 'job-source-hint',
+    hintHidden: true,
+  },
+  {
+    id: 'job-url',
+    label: '入口地址',
+    control: '<div class="inp"><input id="job-url" placeholder="https://example.com/list?page=1" autocomplete="off" /></div>',
+    hint: '干跑最多取 5 条样本，不落库；干跑通过才能提交。',
+  },
+])
 
 const PAGE_SIZE = 20
 
@@ -11,11 +42,8 @@ const state = {
   jobs: [],
   jobsPage: 1,
   jobsTotal: 0,
-  selectedJobs: new Set(),
   pendingPage: 1,
   pendingTotal: 0,
-  pendingItems: [],
-  selectedPending: new Set(),
   subsPage: 1,
   subsTotal: 0,
   sourcesPage: 1,
@@ -29,32 +57,40 @@ function badgeCount(counts) {
 }
 
 function renderBadge(counts) {
-  const badge = el('nav-badge')
+  const node = el('nav-badge')
   const total = badgeCount(counts)
-  badge.textContent = String(total)
+  node.textContent = String(total)
   // 0 时只隐藏，不显示 0 角标
-  badge.hidden = total === 0
-  badge.dataset.count = String(total)
+  node.hidden = total === 0
+  node.dataset.count = String(total)
 }
 
-function setCount(id, value) {
-  const node = el(id)
+const tabs = mountTabs('tabs', {
+  items: [
+    { value: 'jobs', label: '任务' },
+    { value: 'pending', label: '待确认' },
+    { value: 'subtitles', label: '字幕' },
+    { value: 'sources', label: '配方库' },
+  ],
+  value: 'jobs',
+  onChange: (tab) => switchTab(tab),
+})
+
+function setCount(tab, value) {
   if (state.sidecarDown || state.overview === null) {
-    node.textContent = '—'
-    node.dataset.count = '—'
+    tabs.setCount(tab, '—')
     return
   }
-  node.textContent = String(value ?? 0)
-  node.dataset.count = String(value ?? 0)
+  tabs.setCount(tab, value ?? 0)
 }
 
 /** 四 Tab 计数与徽标同源：都读这一次 overview，不各自再拉一遍 */
 function renderCounts(overview) {
   const counts = overview.jobs ?? {}
-  setCount('count-jobs', counts.running ?? 0)
-  setCount('count-pending', overview.pendingResults ?? 0)
-  setCount('count-subtitles', overview.subtitleJobs ?? 0)
-  setCount('count-sources', overview.sources ?? 0)
+  setCount('jobs', counts.running ?? 0)
+  setCount('pending', overview.pendingResults ?? 0)
+  setCount('subtitles', overview.subtitleJobs ?? 0)
+  setCount('sources', overview.sources ?? 0)
   renderBadge(counts)
 }
 
@@ -115,7 +151,6 @@ async function loadOverview() {
   applySidecarState(overview === null)
   if (overview === null) {
     el('jobs-skeleton').hidden = true
-    el('jobs-empty').hidden = true
     el('jobs-error').classList.add('show')
     return
   }
@@ -158,54 +193,149 @@ function scheduleJobsPoll() {
   jobsPollTimer = setTimeout(() => void loadJobs(true), 2000)
 }
 
-/** 分页条：总数不超过一页时整条隐藏，首/末页对应按钮置灰 */
-function renderPager(prefix, page, total) {
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  el(`pager-${prefix}`).hidden = total <= PAGE_SIZE
-  el(`${prefix}-pageinfo`).textContent = `第 ${page} / ${pages} 页 · 共 ${total} 条`
-  el(`${prefix}-prev`).disabled = page <= 1
-  el(`${prefix}-next`).disabled = page >= pages
+// ---------- 列表：表头/表体/空态/多选由 ui/table.js 产出，翻页由 ui/pager.js 产出 ----------
+
+/** 状态格：连续失败到阈值后任务停在 paused（不是 failed），两种都把原因带出来 */
+function jobStatusCell(job) {
+  const paused =
+    (job.state === 'paused' || job.state === 'failed') && job.error
+      ? `<div class="muted">已自动暂停：连续失败 5 次</div><div class="muted">${escapeHtml(job.error)}</div>`
+      : ''
+  return `${escapeHtml(job.state)} ${paused}`
 }
 
-function selectedOf(kind) {
-  return kind === 'jobs' ? state.selectedJobs : state.selectedPending
+/** 置信度还没算（null）时给 —，不显示 0%：0% 会被误读成「匹配过但完全不像」 */
+function confidenceCell(row) {
+  return row.confidence === null || row.confidence === undefined ? '—' : `${Math.round(row.confidence * 100)}%`
 }
 
-function itemsOf(kind) {
-  return kind === 'jobs' ? state.jobs : state.pendingItems
+/** 待确认行的操作：确认（需先匹配到作品）+ 删除（物理删，已确认的不可删） */
+function pendingAction(row) {
+  if (row.failed) return `<span class="muted">抓取失败：${escapeHtml(row.error ?? '')}</span>`
+  const confirm = btn({ label: '确认', attrs: `data-confirm="${escapeHtml(row.id)}"` })
+  const remove = btn({ label: '删除', attrs: `data-delete-result="${escapeHtml(row.id)}"` })
+  return confirm + remove
 }
 
-/** 全选框与逐行勾选保持同步：部分选中显示为半选态 */
-function syncSelectAll(kind) {
-  const ids = itemsOf(kind).map((row) => row.id)
-  const selected = selectedOf(kind)
-  const all = el(`sel-${kind}`)
-  const picked = ids.filter((id) => selected.has(id)).length
-  all.checked = ids.length > 0 && picked === ids.length
-  all.indeterminate = picked > 0 && picked < ids.length
-  if (kind === 'pending') {
-    el('bulk-confirm').disabled = picked === 0
-    el('bulk-delete').disabled = picked === 0
-  }
-}
+const jobsTable = mountTable('table-jobs', {
+  empty: '还没有抓取任务',
+  selectable: true,
+  columns: [
+    { title: '任务', cell: (job) => escapeHtml(job.id) },
+    { title: '来源', cell: (job) => escapeHtml(job.source_id) },
+    { title: '状态', cell: jobStatusCell },
+    { title: '进度', num: true, cell: (job) => `${job.done_items ?? 0}/${job.total_items ?? '—'}` },
+    {
+      title: '更新时间',
+      cell: (job) => escapeHtml(job.finished_at ? new Date(job.finished_at).toLocaleString() : '—'),
+    },
+  ],
+  onSelectionChange: () => syncJobsBulk(),
+})
+
+const pendingTable = mountTable('table-pending', {
+  empty: '没有待确认的结果',
+  selectable: true,
+  columns: [
+    { title: '标题', cell: (row) => escapeHtml(row.title || '—') },
+    { title: '年份', cell: (row) => escapeHtml(row.year ?? '—') },
+    { title: '导演 / 演员', cell: (row) => peopleCell(row) },
+    { title: '置信度', num: true, cell: confidenceCell },
+    { title: '操作', cell: pendingAction },
+  ],
+  onSelectionChange: () => syncPendingBulk(),
+})
+
+const subtitlesTable = mountTable('table-subtitles', {
+  empty: '还没有字幕任务',
+  columns: [
+    { title: '作品', cell: (row) => escapeHtml(row.ip_id) },
+    { title: '状态', cell: (row) => escapeHtml(row.state) },
+    { title: '尝试', num: true, cell: (row) => `${row.attempts ?? 0}` },
+    { title: '操作', cell: (row) => escapeHtml(row.error ?? '') },
+  ],
+})
+
+const sourcesTable = mountTable('table-sources', {
+  empty: '先添加抓取配方',
+  columns: [
+    {
+      title: '名称 / ID',
+      cell: (row) => nameCell({ title: row.name, meta: row.id }),
+    },
+    { title: '引擎', cell: (row) => escapeHtml(row.engine) },
+    { title: '匹配', cell: (row) => escapeHtml(row.match) },
+    {
+      title: '状态',
+      cell: (row) => (row.enabled ? badge('启用', 'green') : badge('停用')),
+    },
+    { title: '版本', cell: (row) => `${escapeHtml(row.form ?? 'v1')} · 修订 ${escapeHtml(row.version)}` },
+    { title: '更新时间', cell: (row) => escapeHtml(row.updatedAt ?? '—') },
+    {
+      title: '操作',
+      cell: (row) => `<a class="linkbtn" href="../recipes/index.html?id=${encodeURIComponent(row.id)}">编辑</a>`,
+    },
+  ],
+})
+
+const pagerJobs = mountPager('pager-jobs', {
+  pageSize: PAGE_SIZE,
+  onChange: (page) => {
+    state.jobsPage = page
+    state.loaded.clear()
+    void loadJobs(true)
+  },
+})
+
+const pagerPending = mountPager('pager-pending', {
+  pageSize: PAGE_SIZE,
+  onChange: (page) => {
+    state.pendingPage = page
+    state.loaded.clear()
+    void loadPending(true)
+  },
+})
+
+const pagerSubtitles = mountPager('pager-subtitles', {
+  pageSize: PAGE_SIZE,
+  onChange: (page) => {
+    state.subsPage = page
+    state.loaded.clear()
+    void loadSubtitles(true)
+  },
+})
+
+const pagerSources = mountPager('pager-sources', {
+  pageSize: PAGE_SIZE,
+  onChange: (page) => {
+    state.sourcesPage = page
+    state.loaded.clear()
+    void loadSources(true)
+  },
+})
 
 /** 批量按钮统一在「新建抓取」那一行：按当前 Tab 显隐，任务那条再按选中数细化 */
 function syncBulkButtons() {
   for (const node of document.querySelectorAll('[data-bulk]')) {
     node.hidden = node.dataset.bulk !== state.activeTab
   }
-  syncBulkAction()
+  syncJobsBulk()
+  syncPendingBulk()
 }
 
-/** 顶部批量按钮只服务任务列表：有选中才出现 */
-function syncBulkAction() {
+/** 顶部「删除选中（N）」只服务任务列表：有选中才出现 */
+function syncJobsBulk() {
+  const count = jobsTable.selectedKeys().length
   const button = el('bulk-action')
-  if (state.activeTab !== 'jobs') {
-    button.hidden = true
-    return
-  }
-  button.hidden = state.selectedJobs.size === 0
-  button.textContent = `删除选中（${state.selectedJobs.size}）`
+  button.hidden = state.activeTab !== 'jobs' || count === 0
+  button.textContent = `删除选中（${count}）`
+}
+
+/** 待确认：没有勾选时两个批量按钮置灰 */
+function syncPendingBulk() {
+  const picked = pendingTable.selectedKeys().length
+  el('bulk-confirm').disabled = picked === 0
+  el('bulk-delete').disabled = picked === 0
 }
 
 async function loadJobs(force = false) {
@@ -223,29 +353,12 @@ async function loadJobs(force = false) {
     return loadJobs(true)
   }
   el('jobs-skeleton').hidden = true
-  el('jobs-empty').hidden = state.jobsTotal > 0
-  renderJobs()
-  renderPager('jobs', state.jobsPage, state.jobsTotal)
-  syncSelectAll('jobs')
-  syncBulkAction()
+  jobsTable.setRows(state.jobs)
+  state.jobsPage = pagerJobs.update(state.jobsPage, state.jobsTotal)
+  syncJobsBulk()
   // 计数与徽标同源于 overview：复用 loadOverview（不另起查询），任务收尾后角标才会跟上
   if (force) void loadOverview()
   scheduleJobsPoll()
-}
-
-function renderJobs() {
-  el('jobs-body').innerHTML = state.jobs
-    .map((job) => {
-      // 连续失败到阈值后任务停在 paused（不是 failed），两种都把原因带出来
-      const paused =
-        (job.state === 'paused' || job.state === 'failed') && job.error
-          ? `<div class="muted">已自动暂停：连续失败 5 次</div><div class="muted">${escapeHtml(job.error)}</div>`
-          : ''
-      const finished = job.finished_at ? new Date(job.finished_at).toLocaleString() : '—'
-      const checked = state.selectedJobs.has(job.id) ? ' checked' : ''
-      return `<tr data-job="${escapeHtml(job.id)}"><td class="sel"><input type="checkbox" data-select-job="${escapeHtml(job.id)}"${checked} /></td><td>${escapeHtml(job.id)}</td><td>${escapeHtml(job.source_id)}</td><td>${escapeHtml(job.state)} ${paused}</td><td class="num">${job.done_items ?? 0}/${job.total_items ?? '—'}</td><td>${escapeHtml(finished)}</td></tr>`
-    })
-    .join('')
 }
 
 /** 待确认行把导演与演员拼成一格：导演：…；演员：…，两段都空时给 — */
@@ -265,24 +378,15 @@ async function loadPending(force = false) {
   const res = await api(`/api/crawler/results?status=pending&page=${state.pendingPage}`)
   const body = res.ok ? await res.json() : { items: [], total: 0 }
   const items = body.items ?? []
-  state.pendingItems = items
   state.pendingTotal = body.total ?? items.length
   if (items.length === 0 && state.pendingPage > 1) {
     state.pendingPage -= 1
     state.loaded.delete('pending')
     return loadPending(true)
   }
-  el('pending-empty').hidden = state.pendingTotal > 0
-  el('pending-body').innerHTML = items
-    .map((row) => {
-      // 置信度还没算（null）时给 —，不显示 0%：0% 会被误读成「匹配过但完全不像」
-      const confidence = row.confidence === null || row.confidence === undefined ? '—' : `${Math.round(row.confidence * 100)}%`
-      const checked = state.selectedPending.has(row.id) ? ' checked' : ''
-      return `<tr data-result="${escapeHtml(row.id)}"><td class="sel"><input type="checkbox" data-select-pending="${escapeHtml(row.id)}"${checked} /></td><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${confidence}</td><td>${pendingAction(row)}</td></tr>`
-    })
-    .join('')
-  renderPager('pending', state.pendingPage, state.pendingTotal)
-  syncSelectAll('pending')
+  pendingTable.setRows(items)
+  state.pendingPage = pagerPending.update(state.pendingPage, state.pendingTotal)
+  syncPendingBulk()
   void loadOverview()
 }
 
@@ -302,14 +406,8 @@ async function loadSubtitles(force = false) {
     state.loaded.delete('subtitles')
     return loadSubtitles(true)
   }
-  el('subtitle-empty').hidden = state.subsTotal > 0
-  el('subtitle-body').innerHTML = items
-    .map(
-      (row) =>
-        `<tr data-subtitle="${escapeHtml(row.id)}"><td>${escapeHtml(row.ip_id)}</td><td>${escapeHtml(row.state)}</td><td class="num">${row.attempts ?? 0}</td><td>${escapeHtml(row.error ?? '')}</td></tr>`,
-    )
-    .join('')
-  renderPager('subtitles', state.subsPage, state.subsTotal)
+  subtitlesTable.setRows(items)
+  state.subsPage = pagerSubtitles.update(state.subsPage, state.subsTotal)
 }
 
 async function loadSources(force = false) {
@@ -323,20 +421,14 @@ async function loadSources(force = false) {
   if (state.sources.length === 0 && state.sourcesPage > 1) state.sourcesPage = 1
   const start = (state.sourcesPage - 1) * PAGE_SIZE
   const items = state.sources.slice(start, start + PAGE_SIZE)
-  el('sources-empty').hidden = state.sources.length > 0
-  el('sources-body').innerHTML = items
-    .map(
-      (row) =>
-        `<tr data-source="${escapeHtml(row.id)}"><td><div class="name">${escapeHtml(row.name)}</div><div class="meta">${escapeHtml(row.id)}</div></td><td>${escapeHtml(row.engine)}</td><td>${escapeHtml(row.match)}</td><td>${row.enabled ? '<span class="badge green">启用</span>' : '<span class="badge">停用</span>'}</td><td>${escapeHtml(row.form ?? 'v1')} · 修订 ${escapeHtml(row.version)}</td><td>${escapeHtml(row.updatedAt ?? '—')}</td><td><a class="linkbtn" href="../recipes/index.html?id=${encodeURIComponent(row.id)}">编辑</a></td></tr>`,
-    )
-    .join('')
-  renderPager('sources', state.sourcesPage, state.sources.length)
+  sourcesTable.setRows(items)
+  state.sourcesPage = pagerSources.update(state.sourcesPage, state.sourcesTotal)
 }
 
 function switchTab(tab) {
   state.activeTab = tab
+  tabs.setValue(tab)
   for (const name of ['jobs', 'pending', 'subtitles', 'sources']) {
-    el(`tab-${name}`).classList.toggle('active', name === tab)
     el(`panel-${name}`).hidden = name !== tab
   }
   renderQuota(state.overview?.quota ?? null)
@@ -349,7 +441,7 @@ function switchTab(tab) {
 
 /** 删任务：连带删未确认结果（已确认/已忽略保留，由后端裁决） */
 async function deleteSelectedJobs() {
-  const ids = [...state.selectedJobs]
+  const ids = jobsTable.selectedKeys()
   if (ids.length === 0) return
   const ok = await confirmDialog({
     title: '删除任务',
@@ -361,7 +453,7 @@ async function deleteSelectedJobs() {
   const res = await api('/api/crawler/jobs', { method: 'DELETE', body: JSON.stringify({ ids }) })
   const body = res.ok ? await res.json() : { deleted: 0, skipped: [] }
   const skipped = body.skipped ?? []
-  state.selectedJobs.clear()
+  jobsTable.clearSelection()
   state.loaded.delete('jobs')
   await loadJobs(true)
   if (skipped.length > 0) {
@@ -370,12 +462,6 @@ async function deleteSelectedJobs() {
       message: `有 ${skipped.length} 个任务没删：运行中或已不存在（先取消再删）。`,
     })
   }
-}
-
-/** 待确认行的操作：确认（需先匹配到作品）+ 删除（物理删，已确认的不可删） */
-function pendingAction(row) {
-  if (row.failed) return `<span class="muted">抓取失败：${escapeHtml(row.error ?? '')}</span>`
-  return `<button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button><button class="btn sm ghost" data-delete-result="${escapeHtml(row.id)}">删除</button>`
 }
 
 async function deleteOneResult(id) {
@@ -388,7 +474,7 @@ async function deleteOneResult(id) {
   if (!ok) return
   // fastify 对带 content-type: json 的空体直接 400，DELETE 也要带一个空对象体
   await api(`/api/crawler/results/${id}`, { method: 'DELETE', body: '{}' })
-  state.selectedPending.delete(id)
+  pendingTable.unselect(id)
   state.loaded.delete('pending')
   await loadPending(true)
 }
@@ -402,13 +488,13 @@ async function confirmOneResult(id) {
     })
     return
   }
-  state.selectedPending.delete(id)
+  pendingTable.unselect(id)
   state.loaded.delete('pending')
   await loadPending(true)
 }
 
 async function deleteSelectedPending() {
-  const ids = [...state.selectedPending]
+  const ids = pendingTable.selectedKeys()
   if (ids.length === 0) return
   const ok = await confirmDialog({
     title: '删除结果',
@@ -420,7 +506,7 @@ async function deleteSelectedPending() {
   const res = await api('/api/crawler/results', { method: 'DELETE', body: JSON.stringify({ ids }) })
   const body = res.ok ? await res.json() : { deleted: 0, skipped: [] }
   const skipped = body.skipped ?? []
-  state.selectedPending.clear()
+  pendingTable.clearSelection()
   state.loaded.delete('pending')
   await loadPending(true)
   if (skipped.length > 0) {
@@ -430,14 +516,14 @@ async function deleteSelectedPending() {
 
 /** 批量确认要先匹配到作品：未匹配的会 422，逐条收集失败后统一提示 */
 async function confirmSelectedPending() {
-  const ids = [...state.selectedPending]
+  const ids = pendingTable.selectedKeys()
   if (ids.length === 0) return
   let failed = 0
   for (const id of ids) {
     const res = await api(`/api/crawler/results/${id}/confirm`, { method: 'POST' })
     if (!res.ok) failed += 1
   }
-  state.selectedPending.clear()
+  pendingTable.clearSelection()
   state.loaded.delete('pending')
   await loadPending(true)
   if (failed > 0) {
@@ -448,47 +534,16 @@ async function confirmSelectedPending() {
   }
 }
 
-function bindSelection(bodyId, kind) {
-  el(bodyId).addEventListener('change', (event) => {
-    const input = event.target
-    if (!(input instanceof HTMLInputElement)) return
-    const id = kind === 'jobs' ? input.dataset.selectJob : input.dataset.selectPending
-    if (id === undefined) return
-    const set = selectedOf(kind)
-    if (input.checked) set.add(id)
-    else set.delete(id)
-    syncSelectAll(kind)
-    syncBulkAction()
-  })
-  el(`sel-${kind}`).addEventListener('change', () => {
-    const set = selectedOf(kind)
-    const check = el(`sel-${kind}`).checked
-    for (const row of itemsOf(kind)) {
-      if (check) set.add(row.id)
-      else set.delete(row.id)
-    }
-    for (const box of document.querySelectorAll(`[data-select-${kind === 'jobs' ? 'job' : 'pending'}]`)) {
-      if (box instanceof HTMLInputElement) box.checked = check
-    }
-    syncSelectAll(kind)
-    syncBulkAction()
-  })
-}
-
 // ---------- 新建抓取：选配方 → 填入口 → 干跑 → 提交 ----------
 
 let jobDraftId = null
 
-function showJobError(text) {
-  const node = el('job-error')
-  node.textContent = text
-  node.classList.toggle('show', text !== '')
-}
+const jobDrawer = mountDrawer('job-drawer', { title: '新建抓取', subtitle: '选配方 → 填入口 → 干跑 → 提交' })
 
 async function openJobDrawer() {
   jobDraftId = null
-  el('job-drawer').classList.add('show')
-  showJobError('')
+  jobDrawer.open()
+  setError('job-error', '')
   el('job-result').className = 'vbox'
   el('job-result').textContent = ''
   el('job-submit').disabled = true
@@ -523,10 +578,10 @@ async function dryRunJob() {
   jobDraftId = null
   el('job-submit').disabled = true
   if (sourceId === '' || url === '') {
-    showJobError('先选配方并填入口地址')
+    setError('job-error', '先选配方并填入口地址')
     return
   }
-  showJobError('')
+  setError('job-error', '')
   box.className = 'vbox show'
   box.textContent = '正在干跑…'
   const res = await api('/api/crawler/validate', {
@@ -562,7 +617,7 @@ async function dryRunJob() {
       (errors.length > 0
         ? `<ul>${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join('')}</ul>`
         : '<div>没有抓到条目，可换入口或检查选择器</div>')
-    showJobError('干跑通过后才能提交')
+    setError('job-error', '干跑通过后才能提交')
   }
 }
 
@@ -576,22 +631,18 @@ async function submitJob() {
   })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    showJobError(body.message ?? '提交失败，请重试')
+    setError('job-error', body.message ?? '提交失败，请重试')
     return
   }
-  el('job-drawer').classList.remove('show')
+  jobDrawer.close()
   state.loaded.delete('jobs')
   await loadOverview()
   switchTab('jobs')
 }
 
 function bind() {
-  for (const name of ['jobs', 'pending', 'subtitles', 'sources']) {
-    el(`tab-${name}`).addEventListener('click', () => switchTab(name))
-  }
   el('new-job').addEventListener('click', () => void openJobDrawer())
-  el('job-close').addEventListener('click', () => el('job-drawer').classList.remove('show'))
-  el('job-cancel').addEventListener('click', () => el('job-drawer').classList.remove('show'))
+  el('job-cancel').addEventListener('click', () => jobDrawer.close())
   el('job-dry').addEventListener('click', () => void dryRunJob())
   el('job-submit').addEventListener('click', () => void submitJob())
   el('refresh').addEventListener('click', () => {
@@ -602,19 +653,18 @@ function bind() {
     state.loaded.clear()
     void loadOverview()
   })
-  el('drawer-close').addEventListener('click', () => el('drawer').classList.remove('on'))
   el('go-settings').addEventListener('click', () => {
     location.href = '../login/index.html'
   })
   el('skip-subtitles').addEventListener('click', () => switchTab('jobs'))
 
-  // 多选与批量：任务列表的删除按钮在标题条，待确认的批量操作在列表底部
-  bindSelection('jobs-body', 'jobs')
-  bindSelection('pending-body', 'pending')
+  // 批量按钮：任务那条在标题条，待确认的两个在标题条按选中数置灰
   el('bulk-action').addEventListener('click', () => void deleteSelectedJobs())
   el('bulk-confirm').addEventListener('click', () => void confirmSelectedPending())
   el('bulk-delete').addEventListener('click', () => void deleteSelectedPending())
-  el('pending-body').addEventListener('click', (event) => {
+
+  // 行内操作走事件委托：确认 / 删除由表格组件回传的行 id 决定
+  el('table-pending').addEventListener('click', (event) => {
     const target = event.target
     if (!(target instanceof HTMLElement)) return
     const deleteId = target.dataset.deleteResult
@@ -625,26 +675,6 @@ function bind() {
     const confirmId = target.dataset.confirm
     if (confirmId !== undefined) void confirmOneResult(confirmId)
   })
-
-  const pager = (prefix, pageKey, totalKey, reload) => {
-    el(`${prefix}-prev`).addEventListener('click', () => {
-      if (state[pageKey] <= 1) return
-      state[pageKey] -= 1
-      state.loaded.clear()
-      reload()
-    })
-    el(`${prefix}-next`).addEventListener('click', () => {
-      const pages = Math.max(1, Math.ceil(state[totalKey] / PAGE_SIZE))
-      if (state[pageKey] >= pages) return
-      state[pageKey] += 1
-      state.loaded.clear()
-      reload()
-    })
-  }
-  pager('jobs', 'jobsPage', 'jobsTotal', () => void loadJobs(true))
-  pager('pending', 'pendingPage', 'pendingTotal', () => void loadPending(true))
-  pager('subtitles', 'subsPage', 'subsTotal', () => void loadSubtitles(true))
-  pager('sources', 'sourcesPage', 'sourcesTotal', () => void loadSources(true))
 }
 
 bind()

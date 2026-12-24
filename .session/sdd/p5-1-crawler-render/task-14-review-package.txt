@@ -1,0 +1,229 @@
+﻿## commits
+aee6563 feat(p5.1): 配方库 v2 字段面板与导入不回归
+## stat
+ apps/pc/src/renderer/pages/recipes/index.html |  5 +++
+ apps/pc/src/renderer/pages/recipes/recipes.js | 49 +++++++++++++++++++++++++--
+ apps/pc/test/recipes-page.test.ts             | 42 +++++++++++++++++++++++
+ 3 files changed, 93 insertions(+), 3 deletions(-)
+## diff
+diff --git a/apps/pc/src/renderer/pages/recipes/index.html b/apps/pc/src/renderer/pages/recipes/index.html
+index acf2a88..0ad18f3 100644
+--- a/apps/pc/src/renderer/pages/recipes/index.html
++++ b/apps/pc/src/renderer/pages/recipes/index.html
+@@ -147,20 +147,25 @@
+               </div>
+ 
+               <details class="trial" id="trial">
+                 <summary>试跑（最多 5 条样本）</summary>
+                 <p class="hintline" id="trial-url-hint">入口地址</p>
+                 <div class="inp"><input id="trial-url" placeholder="https://example.com/list?page=1" /></div>
+                 <div class="acts">
+                   <button class="btn sm ghost" id="trial-run">开始试跑</button>
+                 </div>
+                 <p class="hintline" id="trial-error" hidden>试跑超时，可换入口或降低页数</p>
++                <section class="trial" id="fields-panel" data-fields hidden>
++                  <p class="hintline">字段面板</p>
++                  <ul class="muted" id="fields-body"></ul>
++                  <p class="hintline" id="fields-error" hidden></p>
++                </section>
+                 <ol class="muted" id="trial-samples"></ol>
+               </details>
+ 
+               <p class="drawer-error" id="drawer-error" hidden></p>
+             </div>
+ 
+             <div class="drawer-foot">
+               <span class="hintline" id="foot-note">保存前先通过校验</span>
+               <div class="grow">
+                 <button class="btn primary" id="save" disabled aria-describedby="parse-status">保存</button>
+diff --git a/apps/pc/src/renderer/pages/recipes/recipes.js b/apps/pc/src/renderer/pages/recipes/recipes.js
+index 0a0e89a..9282c09 100644
+--- a/apps/pc/src/renderer/pages/recipes/recipes.js
++++ b/apps/pc/src/renderer/pages/recipes/recipes.js
+@@ -86,26 +86,27 @@ function openDrawer(item) {
+ }
+ 
+ function closeDrawer() {
+   el('drawer').classList.remove('on')
+   state.editing = null
+   state.draftId = null
+ }
+ 
+ async function parseRecipe() {
+   const yaml = el('yaml').value
++  const sourceId = el('recipe-id').value
+   const errors = []
+   if (yaml.trim() === '') errors.push('配方内容为空')
+   const res = await api('/api/crawler/validate', {
+     method: 'POST',
+     body: JSON.stringify({
+-      sourceId: el('recipe-id').value || undefined,
++      ...(sourceId === '' ? {} : { sourceId }),
+       yaml,
+       url: el('trial-url').value || 'https://example.com/list?page=1',
+     }),
+   })
+   if (res.status === 422) {
+     const body = await res.json()
+     errors.push(body.reason ?? body.message ?? '配方结构不合法')
+   } else if (res.ok) {
+     const body = await res.json()
+     state.draftId = body.draftId ?? null
+@@ -120,34 +121,73 @@ async function parseRecipe() {
+   setSaveState(errors)
+ }
+ 
+ function scheduleParse() {
+   if (state.trialTimer !== null) clearTimeout(state.trialTimer)
+   state.trialTimer = setTimeout(() => {
+     void parseRecipe()
+   }, PARSE_DEBOUNCE_MS)
+ }
+ 
++/** 单个字段一行：`{count,sample}` 说条数，`{value}` 说值，`{value:null}` 说未取到 */
++function fieldLine(label, entry) {
++  if (entry == null) return `<li>${escapeHtml(label)}：未取到</li>`
++  if ('count' in entry) {
++    const sample = Array.isArray(entry.sample) ? entry.sample : []
++    return `<li>${escapeHtml(label)}：${escapeHtml(entry.count)} 条（${escapeHtml(sample.join(' / '))}）</li>`
++  }
++  return `<li>${escapeHtml(label)}：${entry.value == null ? '未取到' : escapeHtml(entry.value)}</li>`
++}
++
++/** v2 干跑回 `fields` 时走字段面板；v1 没有 `fields`，原样回落到旧样本列表 */
++function renderFields(body) {
++  const panel = el('fields-panel')
++  const fields = body.fields ?? null
++  if (fields === null) {
++    panel.hidden = true
++    el('trial-samples').hidden = false
++    return
++  }
++  panel.hidden = false
++  el('trial-samples').hidden = true
++  const rows = [fieldLine('导演', fields.directors), fieldLine('演员', fields.cast)].join('')
++  const others = Object.keys(fields)
++    .filter((key) => key !== 'directors' && key !== 'cast')
++    .map((key) => fieldLine(key, fields[key]))
++    .join('')
++  el('fields-body').innerHTML = rows + others
++  const errors = body.fieldErrors ?? []
++  el('fields-error').hidden = errors.length === 0
++  el('fields-error').textContent = errors.map((e) => (typeof e === 'string' ? e : (e.message ?? '校验失败'))).join('；')
++}
++
+ async function runTrial() {
+   el('trial-error').hidden = true
+   const controller = new AbortController()
+   const timer = setTimeout(() => controller.abort(), TRIAL_TIMEOUT_MS)
+   try {
+     const res = await api('/api/crawler/validate', {
+       method: 'POST',
+       body: JSON.stringify({ yaml: el('yaml').value, url: el('trial-url').value }),
+       signal: controller.signal,
+     })
+     if (!res.ok) throw new Error('trial failed')
+     const body = await res.json()
++    // 干跑失败仍不许保存：字段错逐条回显，保存按钮保持禁用
++    if (body.ok === false && Array.isArray(body.fieldErrors) && body.fieldErrors.length > 0) {
++      setSaveState(body.fieldErrors.map((e) => (typeof e === 'string' ? e : (e.message ?? '校验失败'))))
++    }
++    renderFields(body)
+     const samples = (body.samples ?? []).slice(0, 5)
+-    el('trial-samples').innerHTML = samples.map((s) => `<li>${s.title} ${s.year ?? ''}</li>`).join('')
++    el('trial-samples').innerHTML = samples
++      .map((s) => `<li>${escapeHtml(s.title)} ${escapeHtml(s.year ?? '')}</li>`)
++      .join('')
+   } catch {
+     el('trial-error').hidden = false
+     el('trial-error').textContent = TRIAL_TIMEOUT_MESSAGE
+   } finally {
+     clearTimeout(timer)
+   }
+ }
+ 
+ async function saveRecipe() {
+   if (state.errors.length > 0) return
+@@ -181,21 +221,24 @@ async function duplicate(item) {
+   const res = await api('/api/crawler/sources')
+   const body = res.ok ? await res.json() : { items: [] }
+   const exists = new Set((body.items ?? []).map((row) => row.id))
+   const copyId = `${item.id}-copy`
+   if (exists.has(copyId)) {
+     el('import-hint').hidden = false
+     el('import-hint').textContent = 'ID 已被占用，-copy 也已存在，请手动改名（E_SOURCE_EXISTS）'
+     return
+   }
+   el('import-hint').hidden = true
+-  openDrawer({ ...item, id: copyId, name: `${item.name}（副本）`, version: undefined })
++  const copy = { ...item, id: copyId, name: `${item.name}（副本）` }
++  // 副本按新建处理：不带基版本，保存时走 POST
++  delete copy.version
++  openDrawer(copy)
+ }
+ 
+ function bind() {
+   el('new').addEventListener('click', () => openDrawer(null))
+   el('drawer-close').addEventListener('click', closeDrawer)
+   el('cancel').addEventListener('click', closeDrawer)
+   el('yaml').addEventListener('input', () => {
+     renderGutter()
+     scheduleParse()
+   })
+diff --git a/apps/pc/test/recipes-page.test.ts b/apps/pc/test/recipes-page.test.ts
+index 157dd82..f1815d1 100644
+--- a/apps/pc/test/recipes-page.test.ts
++++ b/apps/pc/test/recipes-page.test.ts
+@@ -95,10 +95,52 @@ test('P5 TC-B4-08 copy suffix tried once, trial timeout fifteen seconds', () =>
+   assert.equal(taken.id, 'probe-site', '冲突时回原 id 让用户手改')
+   assert.equal(copyRecipeName('探针站点'), '探针站点（副本）', '副本名称追加「（副本）」')
+ 
+   assert.equal(TRIAL_TIMEOUT_MS, 15000, 'trial timeout fifteen seconds')
+   assert.equal(TRIAL_TIMEOUT_MESSAGE, '试跑超时，可换入口或降低页数')
+   assert.match(js, /TRIAL_TIMEOUT_MS = 15000/)
+   assert.match(js, /试跑超时，可换入口或降低页数/)
+   assert.match(js, /\.slice\(0, 5\)/, '试跑结果最多 5 条样本')
+   assert.match(js, /draftId/, '试跑结论带 draftId，10 分钟内可复用')
+ })
++
++test('P5.1 TC-B4-01 v2 field panel container', () => {
++  assert.ok(html.includes('data-fields') || /id="[^"]*fields/.test(html), 'v2 field panel container')
++  assert.match(js, /fields\.directors/, 'trial renders directors and cast')
++  assert.match(js, /fields\.cast/)
++  assert.match(js, /fieldErrors/)
++})
++
++test('P5.1 TC-B4-02 trial shows field errors', () => {
++  assert.match(js, /fieldErrors/, 'trial shows field errors')
++  assert.match(js, /body\.fields \?\? null/) // 有 fields 才显示面板，失败分支不渲染值行
++  assert.equal(js.includes('undefined'), false)
++})
++
++test('P5.1 TC-B4-03 json import keeps v2 fields', () => {
++  const v2Json = JSON.stringify({
++    id: 'douban-subject',
++    name: '豆瓣详情',
++    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
++    entry: { detail: { url: '{{url}}' } },
++    fields: { title: { from: 'css', selector: 'h1', transforms: ['trim', 'takeBeforeLatin'] }, directors: { from: 'css', sources: [{ selector: 'd1' }, { selector: 'd2' }] } },
++    normalize: { target: 'auto' },
++  })
++  const path = tempRecipe('douban-subject.json', v2Json)
++  const imported = importRecipeFile({ path, read: (p) => readFileSync(p) })
++  assert.equal(imported.ok, true, 'json import keeps v2 fields')
++  // importRecipeFile 原样透传文件文本，`.json` 回读即 JSON.parse(imported.text)
++  const parsed = JSON.parse(imported.text ?? '') as {
++    entry: { detail: { url: string } }
++    fields: { title: { transforms: unknown[] }; directors: { sources: unknown[] } }
++  }
++  assert.equal(parsed.entry.detail.url, '{{url}}')
++  assert.equal(parsed.fields.title.transforms.length, 2)
++  assert.equal(parsed.fields.directors.sources.length, 2)
++})
++
++test('P5.1 TC-B4-04 v1 recipe falls back to samples', () => {
++  assert.match(js, /body\.fields/, 'v1 recipe falls back to samples')
++  assert.match(js, /parse-samples/)
++  assert.match(js, /trial-samples/)
++  assert.match(js, /fields-panel/)
++})

@@ -1,4 +1,46 @@
-import { api, el, escapeHtml, fmtBytes, promptDialog } from '../../ui/ui.js'
+import { api, el, escapeHtml, fmtBytes, getJson, promptDialog, setError } from '../../ui/ui.js'
+import { badge } from '../../ui/badge.js'
+import { mountPanelHead } from '../../ui/panel.js'
+import { mountSidebar } from '../../ui/shell.js'
+import { mountStats } from '../../ui/stat.js'
+import { mountTable, nameCell } from '../../ui/table.js'
+
+mountSidebar('sidebar', { active: 'overview', foot: '<b>本地库</b><br /><span id="side-root">—</span>' })
+
+mountStats('cards', [
+  { id: 'stat-ip', label: '作品', hint: '按作品归并的物料组', tone: 'cyan', goto: '../library/index.html?view=byIp' },
+  { id: 'stat-file', label: '文件', hint: '视频 / 音频 / 字幕 / 歌词', goto: '../library/index.html?view=byFile' },
+  { id: 'stat-used', label: '已用', value: '0 B', hint: '磁盘占用', hintId: 'stat-used-hint', goto: '../library/index.html' },
+  { id: 'stat-pending', label: '待确认', hint: '抓取结果待确认', tone: 'yellow' },
+])
+
+mountPanelHead('head-recent', {
+  title: '最近入库',
+  countId: 'recent-count',
+  actions: '<a class="btn sm ghost" href="../library/index.html">查看全部</a>',
+})
+mountPanelHead('head-tasks', { title: '后台任务', actions: '<a class="btn sm ghost" href="../crawler/index.html">全部</a>' })
+mountPanelHead('head-sync', { title: '同步与设备', actions: '<a class="btn sm ghost" href="../sync/index.html">管理</a>' })
+mountPanelHead('head-storage', { title: '存储', actions: '<a class="btn sm ghost" href="../library/index.html">资源</a>' })
+mountPanelHead('head-quick', { title: '快捷动作' })
+
+const recentTable = mountTable('table-recent', {
+  // 空态带「去资源页」链接，节点写在 HTML 里，这里只交给组件控制显隐
+  empty: el('recent-empty'),
+  columns: [
+    {
+      title: '名称',
+      width: '52%',
+      cell: (row) => nameCell({ title: row.path.split('/').pop(), meta: row.path }),
+    },
+    { title: '类型', width: '14%', cell: (row) => badge(row.kind) },
+    { title: '大小', width: '16%', num: true, cell: (row) => fmtBytes(row.size_bytes) },
+    { title: '时间', width: '18%', cell: (row) => escapeHtml(new Date(row.updated_at).toLocaleString()) },
+  ],
+  onRowClick: (row) => {
+    location.href = `../library/index.html?path=${encodeURIComponent(row.path)}`
+  },
+})
 
 function setText(id, text) {
   const node = el(id)
@@ -11,7 +53,7 @@ function stamp() {
 }
 
 async function load() {
-  const cfg = await api('/api/config').then((res) => res.json())
+  const cfg = (await getJson('/api/config', {})) ?? {}
   const root = cfg.resourceRoot ?? cfg.settings?.resourcePath
   setText('side-root', root ?? '未选择目录')
   if (!root) {
@@ -26,7 +68,7 @@ async function load() {
   stamp()
 
   try {
-    const summary = await api('/api/library/summary').then((res) => res.json())
+    const summary = (await getJson('/api/library/summary', {})) ?? {}
     setText('stat-ip', String(summary.ipCount ?? 0))
     setText('stat-file', String(summary.fileCount ?? 0))
     setText('stat-used', fmtBytes(summary.usedBytes ?? 0))
@@ -40,29 +82,16 @@ async function load() {
       `已用 ${fmtBytes(summary.usedBytes ?? 0)} · 可释放 ${fmtBytes(summary.reclaimableBytes ?? 0)}`,
     )
   } catch {
-    el('recent-err').hidden = false
-    el('recent-err').textContent = '统计加载失败，可重试'
+    setError('recent-err', '统计加载失败，可重试')
   }
 
   try {
-    const list = await api('/api/library/files?onlyProbed=1&sort=updated&pageSize=10').then((res) => res.json())
+    const list = (await getJson('/api/library/files?onlyProbed=1&sort=updated&pageSize=10', {})) ?? {}
     const items = list.items ?? []
-    const tbody = el('recent')
-    tbody.innerHTML = ''
-    for (const row of items) {
-      const tr = document.createElement('tr')
-      const name = row.path.split('/').pop()
-      tr.innerHTML = `<td><div class="name">${escapeHtml(name)}</div><div class="meta">${escapeHtml(row.path)}</div></td><td><span class="badge">${escapeHtml(row.kind)}</span></td><td class="num">${fmtBytes(row.size_bytes)}</td><td>${new Date(row.updated_at).toLocaleString()}</td>`
-      tr.addEventListener('click', () => {
-        location.href = `../library/index.html?path=${encodeURIComponent(row.path)}`
-      })
-      tbody.append(tr)
-    }
+    recentTable.setRows(items)
     setText('recent-count', String(items.length))
-    el('recent-empty').hidden = items.length > 0
   } catch {
-    el('recent-err').hidden = false
-    el('recent-err').textContent = '最近入库加载失败'
+    setError('recent-err', '最近入库加载失败')
   }
 }
 
@@ -85,7 +114,7 @@ el('quick-add').addEventListener('click', () => {
   location.href = '../library/index.html'
 })
 el('quick-open').addEventListener('click', async () => {
-  const cfg = await api('/api/config').then((res) => res.json())
+  const cfg = (await getJson('/api/config', {})) ?? {}
   const root = cfg.resourceRoot ?? cfg.settings?.resourcePath
   if (!root) return
   if (window.keeper?.shell?.openPath) await window.keeper.shell.openPath(root)
@@ -107,17 +136,13 @@ el('pick-dir').addEventListener('click', async () => {
   })
   const body = await res.json()
   if (!res.ok) {
-    const err = el('guide-err')
-    err.textContent = body.message ?? '目录不可用'
-    err.classList.add('show')
+    setError('guide-err', body.message ?? '目录不可用')
     return
   }
   location.reload()
 })
 el('new-dir').addEventListener('click', () => {
-  const err = el('guide-err')
-  err.textContent = '请在系统对话框里新建目录后回到这里选择'
-  err.classList.add('show')
+  setError('guide-err', '请在系统对话框里新建目录后回到这里选择')
 })
 
 void load()

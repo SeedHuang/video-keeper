@@ -1,0 +1,72 @@
+﻿# re-review task-2 round 1  FIX_BASE=725733e HEAD=f1cf919
+
+## git log
+f1cf919 test(p5.1): where 三算子各补判别样本
+
+## diff --stat
+ apps/crawler/test/normalize.test.ts | 23 ++++++++++++++++++++---
+ 1 file changed, 20 insertions(+), 3 deletions(-)
+
+## diff -U10
+diff --git a/apps/crawler/test/normalize.test.ts b/apps/crawler/test/normalize.test.ts
+index 85a5638..08373d3 100644
+--- a/apps/crawler/test/normalize.test.ts
++++ b/apps/crawler/test/normalize.test.ts
+@@ -1,15 +1,15 @@
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
+ import { RECIPE_TARGETS } from '../src/recipe/schema.ts'
+ import { checkRecipeObject } from '../src/recipe/validate.ts'
+-import { normalizeRecipe, targetOf } from '../src/recipe/normalize.ts'
++import { normalizeRecipe, readFieldValues, targetOf } from '../src/recipe/normalize.ts'
+ 
+ const movieRaw = { title: '肖申克的救赎', year: 1994, directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯'] }
+ const seriesRaw = { title: '九门', year: 2026, episodes: 30, directors: ['柏杉', '司元甲'], cast: ['甲', '乙', '丙', '丁', '戊'] }
+ 
+ test('P5.1 TC-B0-06 targetOf movie is Movie', () => {
+   assert.equal(targetOf(movieRaw), 'Movie', 'targetOf movie is Movie')
+   assert.equal(targetOf({ ...movieRaw, episodes: null }), 'Movie')
+   assert.equal((RECIPE_TARGETS as readonly string[]).includes(targetOf(movieRaw)), true)
+   const before = JSON.stringify(movieRaw)
+   targetOf(movieRaw)
+@@ -61,21 +61,38 @@ test('P5.1 TC-B0-03 sources merged and cast mapped', () => {
+       cast: { from: 'css' as const, scopeList: { selector: 'ul', item: 'li' }, where: { scope: 'role', contains: '演员' }, key: 'name', value: 'role' },
+       characters: { from: 'css' as const, scopeList: { selector: 'ul', item: 'li' }, key: 'name', value: 'character' },
+     },
+     normalize: { target: 'auto' as const },
+   }
+   const raw = {
+     title: ' 肖申克的救赎 ',
+     d1: ['弗兰克·德拉邦特', '更多'],
+     d2: ['弗兰克·德拉邦特'],
+     ul: [
+-      { name: '蒂姆·罗宾斯', role: '演员', character: '安迪·杜佛兰' },
+-      { name: '摩根·弗里曼', role: '演员', character: '瑞德' },
++      // 第三行是反例：role 为「导演」、credit 不以「饰」开头，三条 where 算子各有一个不该进它的判别样本
++      { name: '蒂姆·罗宾斯', role: '演员', credit: '饰 安迪·杜佛兰', character: '安迪·杜佛兰' },
++      { name: '摩根·弗里曼', role: '演员', credit: '配音 瑞德', character: '瑞德' },
++      { name: '弗兰克·德拉邦特', role: '导演', credit: '导演', character: '' },
+     ],
+   }
+   const out = normalizeRecipe(recipe, raw)
+   assert.equal(out.title, '肖申克的救赎')
+   assert.deepEqual(out.directors, [{ name: '弗兰克·德拉邦特', role: 'director' }])
+   assert.equal(out.cast.length, 2)
+   assert.equal(out.cast[0].actor, '蒂姆·罗宾斯')
+   assert.equal(out.characters['蒂姆·罗宾斯'], '安迪·杜佛兰')
++  // contains：导演行不该进 cast（删掉 where 过滤会多出「弗兰克·德拉邦特」）
++  assert.deepEqual(out.cast.map((c) => c.actor), ['蒂姆·罗宾斯', '摩根·弗里曼'], 'contains keeps actors only')
++  const base = { from: 'css' as const, scopeList: { selector: 'ul', item: 'li' }, key: 'name' }
++  // notContains：只排除导演行，两名演员留下（删掉过滤会多出「弗兰克·德拉邦特」）
++  assert.deepEqual(
++    readFieldValues({ ...base, where: { scope: 'role', notContains: '导演' } }, raw),
++    ['蒂姆·罗宾斯', '摩根·弗里曼'],
++    'notContains excludes the director row',
++  )
++  // startsWith：摩根·弗里曼是演员但 credit 以「配音」开头，同样不该进（删掉过滤会多出「摩根·弗里曼」）
++  assert.deepEqual(
++    readFieldValues({ ...base, where: { scope: 'credit', startsWith: '饰' } }, raw),
++    ['蒂姆·罗宾斯'],
++    'startsWith keeps the 饰 row only',
++  )
+ })

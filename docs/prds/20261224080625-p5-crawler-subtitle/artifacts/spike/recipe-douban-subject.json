@@ -1,0 +1,64 @@
+{
+  "id": "douban-subject",
+  "name": "豆瓣详情页",
+  "engine": { "type": "browser", "wait": { "selector": "#info", "timeoutMs": 20000 } },
+  "entry": { "detail": { "url": "{{url}}" } },
+  "fields": {
+    "title": {
+      "from": "css",
+      "selector": "#content h1",
+      "transforms": ["removePattern:\\((?:19|20)\\d{2}\\)", "takeBeforeLatin"]
+    },
+    "originalTitle": {
+      "from": "css",
+      "selector": "#content h1",
+      "transforms": ["removePattern:\\((?:19|20)\\d{2}\\)", "takeLatin"]
+    },
+    "year": { "from": "css", "selector": "#content h1", "pattern": "(?:19|20)\\d{2}", "type": "number" },
+    "poster": { "from": "attr", "selector": "#mainpic img", "attr": "src" },
+    "rating": { "from": "css", "selector": "strong.rating_num" },
+    "genres": { "from": "css", "selector": "#info span[property=\"v:genre\"]", "list": true },
+    "releaseDates": { "from": "css", "selector": "#info span[property=\"v:initialReleaseDate\"]", "list": true },
+    "durationMinutes": { "from": "label", "label": "片长", "type": "minutes" },
+    "episodes": { "from": "label", "label": "集数", "type": "number" },
+    "firstAirDate": { "from": "label", "label": "首播" },
+    "episodeMinutes": { "from": "label", "label": "单集片长", "type": "minutes" },
+    "imdb": { "from": "label", "label": "IMDb" },
+    "screenwriters": { "from": "label", "label": "编剧", "split": "/", "list": true },
+    "countries": { "from": "label", "label": "制片国家/地区", "split": "/", "list": true },
+    "languages": { "from": "label", "label": "语言", "split": "/", "list": true },
+    "directors": {
+      "unique": true,
+      "sources": [
+        { "from": "label", "label": "导演", "split": "/", "list": true },
+        {
+          "scopeList": true,
+          "selector": ".celebrities .celebrity",
+          "where": { "role": "contains:导演" },
+          "value": "name"
+        }
+      ]
+    },
+    "cast": {
+      "unique": true,
+      "drop": "更多",
+      "sources": [
+        { "from": "label", "label": "主演", "split": "/", "list": true },
+        {
+          "scopeList": true,
+          "selector": ".celebrities .celebrity",
+          "where": { "role": "notContains:导演" },
+          "value": "name"
+        }
+      ]
+    },
+    "characters": {
+      "scopeList": true,
+      "selector": ".celebrities .celebrity",
+      "where": { "role": "startsWith:饰" },
+      "key": "name",
+      "value": { "field": "role", "transforms": ["stripPrefix:饰 ", "takeBeforeLatin"] }
+    }
+  },
+  "normalize": { "target": "auto" }
+}

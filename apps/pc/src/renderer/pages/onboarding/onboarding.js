@@ -1,6 +1,43 @@
 import { toast } from '../../ui/ui.js'
+import { mountFields } from '../../ui/field.js'
 
 const BASE = 'http://127.0.0.1:7311'
+
+mountFields('fields-root', [
+  {
+    id: 'root',
+    label: '资源目录（绝对路径、存在、可写）',
+    control:
+      '<div class="input"><input id="root" readonly placeholder="尚未选择目录" /><button class="btn sm ghost" id="pick-root">浏览…</button></div>',
+    hint: '不能是磁盘根或用户主目录；<b>此步只记录路径，不做扫描</b>。',
+  },
+])
+
+mountFields('fields-account', [
+  {
+    id: 'username',
+    label: '用户名',
+    control: '<div class="input"><input id="username" placeholder="请输入用户名" autocomplete="off" /></div>',
+  },
+  {
+    id: 'password',
+    label: '密码',
+    control: '<div class="input"><input id="password" type="password" autocomplete="new-password" /></div>',
+    hint: '≥ 8 位，含字母与数字，不能与用户名相同。',
+  },
+  {
+    id: 'password2',
+    label: '确认密码',
+    control: '<div class="input"><input id="password2" type="password" autocomplete="new-password" /></div>',
+  },
+])
+
+mountFields('fields-pair', [
+  {
+    label: '手机配对',
+    hint: '用手机扫描设置页的二维码，或在手机上输入 6 位配对码；也可以先跳过，稍后在设置里配对。',
+  },
+])
 
 const STEP_META = {
   1: { title: '选择资源目录', lead: 'resource 只存你自己的媒体与字幕，不上传、不经过服务器。', label: '01 / 04 · 目录' },

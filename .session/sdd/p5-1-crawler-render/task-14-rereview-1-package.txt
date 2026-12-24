@@ -1,0 +1,179 @@
+﻿## commits
+440f23c fix(p5.1): 字段面板跨配方重置与失败态断言
+## stat
+ apps/pc/src/renderer/pages/recipes/recipes.js |  9 +++++++
+ apps/pc/test/recipes-page.test.ts             | 38 +++++++++++++++++++++++++++
+ 2 files changed, 47 insertions(+)
+## diff
+diff --git a/apps/pc/src/renderer/pages/recipes/recipes.js b/apps/pc/src/renderer/pages/recipes/recipes.js
+index 9282c09..7fc478f 100644
+--- a/apps/pc/src/renderer/pages/recipes/recipes.js
++++ b/apps/pc/src/renderer/pages/recipes/recipes.js
+@@ -76,20 +76,22 @@ function openDrawer(item) {
+   el('drawer').classList.add('on')
+   el('drawer-error').hidden = true
+   el('drawer-title').textContent = item ? '编辑配方' : '新建配方'
+   el('recipe-id').value = item?.id ?? ''
+   // 编辑已有配方时 id 只读
+   el('recipe-id').readOnly = item !== null
+   el('recipe-name').value = item?.name ?? ''
+   el('yaml').value = item?.yaml ?? ''
+   renderGutter()
+   setSaveState(item === null ? ['先填写配方并试跑'] : [])
++  // 换配方先清掉上一条的字段面板与样本，避免把上一条的导演/演员展示到这条上
++  resetTrial()
+ }
+ 
+ function closeDrawer() {
+   el('drawer').classList.remove('on')
+   state.editing = null
+   state.draftId = null
+ }
+ 
+ async function parseRecipe() {
+   const yaml = el('yaml').value
+@@ -153,20 +155,26 @@ function renderFields(body) {
+   const others = Object.keys(fields)
+     .filter((key) => key !== 'directors' && key !== 'cast')
+     .map((key) => fieldLine(key, fields[key]))
+     .join('')
+   el('fields-body').innerHTML = rows + others
+   const errors = body.fieldErrors ?? []
+   el('fields-error').hidden = errors.length === 0
+   el('fields-error').textContent = errors.map((e) => (typeof e === 'string' ? e : (e.message ?? '校验失败'))).join('；')
+ }
+ 
++/** 换配方 / 试跑失败时清场：面板收起、样本列表复原并清空，别留上一条的试跑残留 */
++function resetTrial() {
++  renderFields({})
++  el('trial-samples').innerHTML = ''
++}
++
+ async function runTrial() {
+   el('trial-error').hidden = true
+   const controller = new AbortController()
+   const timer = setTimeout(() => controller.abort(), TRIAL_TIMEOUT_MS)
+   try {
+     const res = await api('/api/crawler/validate', {
+       method: 'POST',
+       body: JSON.stringify({ yaml: el('yaml').value, url: el('trial-url').value }),
+       signal: controller.signal,
+     })
+@@ -175,20 +183,21 @@ async function runTrial() {
+     // 干跑失败仍不许保存：字段错逐条回显，保存按钮保持禁用
+     if (body.ok === false && Array.isArray(body.fieldErrors) && body.fieldErrors.length > 0) {
+       setSaveState(body.fieldErrors.map((e) => (typeof e === 'string' ? e : (e.message ?? '校验失败'))))
+     }
+     renderFields(body)
+     const samples = (body.samples ?? []).slice(0, 5)
+     el('trial-samples').innerHTML = samples
+       .map((s) => `<li>${escapeHtml(s.title)} ${escapeHtml(s.year ?? '')}</li>`)
+       .join('')
+   } catch {
++    resetTrial()
+     el('trial-error').hidden = false
+     el('trial-error').textContent = TRIAL_TIMEOUT_MESSAGE
+   } finally {
+     clearTimeout(timer)
+   }
+ }
+ 
+ async function saveRecipe() {
+   if (state.errors.length > 0) return
+   const payload = {
+diff --git a/apps/pc/test/recipes-page.test.ts b/apps/pc/test/recipes-page.test.ts
+index f1815d1..05460f6 100644
+--- a/apps/pc/test/recipes-page.test.ts
++++ b/apps/pc/test/recipes-page.test.ts
+@@ -19,20 +19,27 @@ const read = (rel: string) => readFileSync(join(root, 'apps', 'pc', 'src', 'rend
+ const html = read('recipes/index.html')
+ const js = read('recipes/recipes.js')
+ 
+ function tempRecipe(name: string, bytes: Buffer | string): string {
+   const dir = mkdtempSync(join(tmpdir(), 'keeper-recipe-'))
+   const path = join(dir, name)
+   writeFileSync(path, bytes)
+   return path
+ }
+ 
++/** 取 `recipes.js` 里从 from 到 to 的源码片段；找不到就返回空串，让片段内断言转红 */
++function jsSlice(from: string, to: string): string {
++  const start = js.indexOf(from)
++  const end = js.indexOf(to, start + from.length)
++  return start === -1 || end === -1 ? '' : js.slice(start, end)
++}
++
+ test('P5 TC-B4-05 list has seven columns, drawer is 900px', () => {
+   for (const column of ['名称 / ID', '引擎', '匹配', '状态', '版本', '更新时间', '操作']) {
+     assert.ok(html.includes(`<th>${column}</th>`), `list has seven columns：缺 ${column}`)
+   }
+   assert.match(html, /width: 900px/, 'drawer is 900px')
+   assert.match(html, /grid-template-columns: 640px 260px/, 'YAML 区与解析面板两栏并存')
+   assert.match(html, /ui-monospace/, 'YAML 区等宽')
+   assert.ok(html.includes('id="gutter"'), 'YAML 区带行号')
+ 
+   assert.match(js, /const PAGE_SIZE = 20/, '一页 20 条')
+@@ -107,20 +114,32 @@ test('P5.1 TC-B4-01 v2 field panel container', () => {
+   assert.ok(html.includes('data-fields') || /id="[^"]*fields/.test(html), 'v2 field panel container')
+   assert.match(js, /fields\.directors/, 'trial renders directors and cast')
+   assert.match(js, /fields\.cast/)
+   assert.match(js, /fieldErrors/)
+ })
+ 
+ test('P5.1 TC-B4-02 trial shows field errors', () => {
+   assert.match(js, /fieldErrors/, 'trial shows field errors')
+   assert.match(js, /body\.fields \?\? null/) // 有 fields 才显示面板，失败分支不渲染值行
+   assert.equal(js.includes('undefined'), false)
++
++  // 失败态：字段错逐条回显并保持保存禁用，且失败分支不出现「通过」类成功文案
++  const runTrial = jsSlice('async function runTrial(', 'async function saveRecipe(')
++  assert.ok(runTrial !== '', 'runTrial 存在')
++  assert.match(runTrial, /body\.ok === false[\s\S]*?setSaveState/, '失败分支调用 setSaveState')
++  const failureAt = runTrial.indexOf('if (body.ok === false')
++  assert.ok(failureAt !== -1, '跑失败分支存在')
++  const failureBranch = runTrial.slice(failureAt, runTrial.indexOf('renderFields(body)', failureAt))
++  assert.equal(failureBranch.includes('通过'), false, '失败态不出现成功文案')
++  const fieldsRender = jsSlice('function renderFields(', 'function resetTrial(')
++  assert.ok(fieldsRender !== '', 'renderFields 存在')
++  assert.equal(fieldsRender.includes('通过'), false, '字段面板渲染路径不出现成功文案')
+ })
+ 
+ test('P5.1 TC-B4-03 json import keeps v2 fields', () => {
+   const v2Json = JSON.stringify({
+     id: 'douban-subject',
+     name: '豆瓣详情',
+     engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
+     entry: { detail: { url: '{{url}}' } },
+     fields: { title: { from: 'css', selector: 'h1', transforms: ['trim', 'takeBeforeLatin'] }, directors: { from: 'css', sources: [{ selector: 'd1' }, { selector: 'd2' }] } },
+     normalize: { target: 'auto' },
+@@ -136,11 +155,30 @@ test('P5.1 TC-B4-03 json import keeps v2 fields', () => {
+   assert.equal(parsed.entry.detail.url, '{{url}}')
+   assert.equal(parsed.fields.title.transforms.length, 2)
+   assert.equal(parsed.fields.directors.sources.length, 2)
+ })
+ 
+ test('P5.1 TC-B4-04 v1 recipe falls back to samples', () => {
+   assert.match(js, /body\.fields/, 'v1 recipe falls back to samples')
+   assert.match(js, /parse-samples/)
+   assert.match(js, /trial-samples/)
+   assert.match(js, /fields-panel/)
++  // 回落分支必须真的存在：无 fields 时收面板、把样本列表复原可见
++  assert.match(js, /if \(fields === null\)/, '早退分支存在')
++  assert.match(js, /panel\.hidden = true/, '回落时隐藏面板')
++  assert.match(js, /el\('trial-samples'\)\.hidden = false/, '回落时恢复样本列表')
++})
++
++test('P5.1 TC-B4-04b field panel resets on drawer open and trial failure', () => {
++  const openDrawer = jsSlice('function openDrawer(', 'function closeDrawer(')
++  assert.ok(openDrawer !== '', 'openDrawer 存在')
++  assert.match(openDrawer, /resetTrial\(\)/, '换配方时清掉上一条的字段面板与样本')
++
++  const runTrial = jsSlice('async function runTrial(', 'async function saveRecipe(')
++  assert.ok(runTrial !== '', 'runTrial 存在')
++  assert.match(runTrial, /catch \{[\s\S]*?resetTrial\(\)/, '试跑失败也收起面板')
++
++  const resetTrial = jsSlice('function resetTrial(', 'async function runTrial(')
++  assert.ok(resetTrial !== '', 'resetTrial 存在')
++  assert.match(resetTrial, /renderFields\(\{\}\)/, '重置走「无 fields」分支')
++  assert.match(resetTrial, /el\('trial-samples'\)\.innerHTML = ''/, '重置时清空上一条的样本')
+ })

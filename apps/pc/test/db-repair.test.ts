@@ -39,3 +39,29 @@ test('TC-B3-18 老库版本号已到 2 但缺 lang / probe_error 时启动补齐
     db.close()
   }
 })
+
+test('TC-B3-19 crawler.db 版本号已到 2 却没有抓取表时启动补齐', () => {
+  const root = mkdtempSync(join(tmpdir(), 'keeper-db-repair-crawler-'))
+  const old = new DatabaseSync(join(root, 'crawler.db'))
+  // 模拟被写成了别的库的形状：只有账号表，没有 crawl_*
+  old.exec('CREATE TABLE IF NOT EXISTS accounts (account_id TEXT PRIMARY KEY);')
+  old.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+  old.exec('PRAGMA user_version = 2')
+  old.close()
+
+  ensureDatabases(root)
+
+  const db = new DatabaseSync(join(root, 'crawler.db'))
+  try {
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map(
+      (row) => row.name,
+    )
+    for (const table of ['crawl_source', 'crawl_job', 'crawl_result', 'subtitle_job', 'subtitle_result', 'crawl_meta']) {
+      assert.ok(tables.includes(table), `补齐抓取表 ${table}`)
+    }
+    const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+    assert.equal(version, 2, '补表不跳版本，仍由迁移链管版本号')
+  } finally {
+    db.close()
+  }
+})

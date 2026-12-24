@@ -1,0 +1,95 @@
+﻿# re-review task-3 round 1  FIX_BASE=8d75c4a HEAD=902f147
+
+## diff -U10
+diff --git a/apps/crawler/test/recipe-v2.test.ts b/apps/crawler/test/recipe-v2.test.ts
+index 4c4a14a..55e19d2 100644
+--- a/apps/crawler/test/recipe-v2.test.ts
++++ b/apps/crawler/test/recipe-v2.test.ts
+@@ -8,20 +8,29 @@ import { validRecipeYaml } from './support.ts'
+ 
+ const v2Sample: RecipeV2 = {
+   id: 'douban-subject',
+   name: '豆瓣详情',
+   engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
+   entry: { detail: { url: '{{url}}' } },
+   fields: {
+     title: { from: 'css', selector: 'h1 span[property="v:itemreviewed"]', transforms: ['removePattern:\\((?:19|20)\\d{2}\\)', 'takeBeforeLatin'] },
+     genres: { from: 'css', selector: '#info span[property="v:genre"]', list: true },
+     poster: { from: 'attr', selector: '#mainpic img', attr: 'src' },
++    cast: {
++      from: 'css',
++      selector: 'ul.celebrities-list li',
++      sources: [{ selector: 'a.name', attr: 'href' }, { selector: 'b' }],
++      scopeList: { selector: 'ul.celebrities-list', item: 'li' },
++      where: { scope: 'li', contains: '演员' },
++      key: 'name',
++      value: 'role',
++    },
+   },
+   normalize: { target: 'auto' },
+ }
+ 
+ test('P5.1 TC-B0-01 v1 sample still parses', () => {
+   const checked = checkRecipeText(validRecipeYaml())
+   assert.equal(checked.ok, true, 'v1 sample still parses')
+   if (!checked.ok || !('list' in checked.recipe)) return
+   assert.match(checked.recipe.list.url, /\{page\}/)
+   assert.ok((RECIPE_TARGETS as readonly string[]).includes(checked.recipe.normalize.target))
+@@ -165,32 +174,55 @@ test('P5.1 TC-B0-03 yaml roundtrip keeps transforms', () => {
+   assert.equal(round2.ok, true, 'yaml roundtrip keeps transforms')
+   if (!round2.ok) return
+   assert.deepEqual(JSON.parse(round2.json), JSON.parse(round1.json))
+   assert.ok('entry' in round2.recipe)
+   if ('entry' in round2.recipe) assert.equal(round2.recipe.entry.detail.url, '{{url}}', 'roundtrip keeps entry')
+   assert.ok(yaml.includes('entry:') && yaml.includes('wait:'))
+ })
+ 
+ test('P5.1 TC-B0-03 escaping roundtrip byte equal', () => {
+   const round1 = checkRecipeObject(v2Sample)
++  assert.equal(round1.ok, true, 'v2 sample must validate')
+   if (!round1.ok) return
+   const yaml = renderRecipeYaml(round1.recipe)
+   const round2 = checkRecipeText(yaml)
+-  if (!round2.ok || !('entry' in round2.recipe)) return
++  assert.equal(round2.ok, true, 'roundtrip must parse')
++  if (!round2.ok) return
++  assert.ok('entry' in round2.recipe, 'roundtrip keeps entry')
++  if (!('entry' in round2.recipe)) return
+   assert.equal(round2.recipe.fields.title.transforms?.[0], 'removePattern:\\((?:19|20)\\d{2}\\)', 'escaping roundtrip byte equal')
+   assert.ok(yaml.includes(JSON.stringify('removePattern:\\((?:19|20)\\d{2}\\)')))
+   assert.equal(round2.recipe.fields.genres.selector, '#info span[property="v:genre"]')
+ })
+ 
++test('P5.1 TC-B0-03 roundtrip keeps sources where key value', () => {
++  const round1 = checkRecipeObject(v2Sample)
++  assert.equal(round1.ok, true, 'v2 sample must validate')
++  if (!round1.ok) return
++  const round2 = checkRecipeText(renderRecipeYaml(round1.recipe))
++  assert.equal(round2.ok, true, 'roundtrip must parse')
++  if (!round2.ok) return
++  assert.ok('entry' in round2.recipe, 'roundtrip keeps entry')
++  if (!('entry' in round2.recipe)) return
++  const cast = round2.recipe.fields.cast
++  assert.deepEqual(cast.sources, [{ selector: 'a.name', attr: 'href' }, { selector: 'b' }], 'roundtrip keeps sources')
++  assert.deepEqual(cast.where, { scope: 'li', contains: '演员' }, 'roundtrip keeps where')
++  assert.equal(cast.key, 'name', 'roundtrip keeps key')
++  assert.equal(cast.value, 'role', 'roundtrip keeps value')
++})
++
+ test('P5.1 TC-B0-03 one field per flow line', () => {
+   const round1 = checkRecipeObject(v2Sample)
+-  if (!round1.ok || !('entry' in round1.recipe)) return
++  assert.equal(round1.ok, true, 'v2 sample must validate')
++  if (!round1.ok) return
++  assert.ok('entry' in round1.recipe, 'v2 sample has entry')
++  if (!('entry' in round1.recipe)) return
+   const yaml = renderRecipeYaml(round1.recipe)
+   const keys = Object.keys(round1.recipe.fields)
+   // `entry` 下的 `  detail: { url: … }` 与字段同形（2 空格缩进的 flow 行），按字段名挑出字段行
+   const lines = yaml
+     .split('\n')
+     .filter((line) => /^  [A-Za-z][A-Za-z0-9]*: \{ .* \}$/.test(line))
+     .filter((line) => keys.some((key) => line.startsWith(`  ${key}: `)))
+   assert.equal(lines.length, keys.length, 'one field per flow line')
+   for (const line of lines) assert.ok(line.includes('from:') && line.includes('selector:'))
+ })

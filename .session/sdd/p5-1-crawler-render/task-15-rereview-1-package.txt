@@ -1,0 +1,578 @@
+﻿## commits
+6728c7e docs(p5.1): 签名基线改指提交 E
+e16049a fix(p5.1): 回退旧 P5 用例标题并收窄标题守卫
+207a213 docs(p5.1): 交付签名基线更新与执行说明
+72070a1 fix(p5.1): 越界词夹具中性化与守卫扩到全部新测试文件
+## stat
+ apps/crawler/test/job-detail.test.ts               | 20 ++++++-------
+ apps/crawler/test/validate-browser.test.ts         | 24 +++++++--------
+ apps/pc/test/recipes-page.test.ts                  | 34 +++++++++++++++++-----
+ apps/pc/test/render-bridge.test.ts                 |  6 ++--
+ .../20261224123941-p5-1-crawler-render/plan.md     |  3 +-
+ .../20261224123941-p5-1-crawler-render/spec.md     |  4 +--
+ .../20261224123941-p5-1-crawler-render/testcase.md |  6 ++--
+ 7 files changed, 59 insertions(+), 38 deletions(-)
+## diff
+diff --git a/apps/crawler/test/job-detail.test.ts b/apps/crawler/test/job-detail.test.ts
+index 99096d3..ef47592 100644
+--- a/apps/crawler/test/job-detail.test.ts
++++ b/apps/crawler/test/job-detail.test.ts
+@@ -21,34 +21,34 @@ rate: { concurrency: 2, delayMs: 800 }
+ const movieRaw = {
+   title: ['肖申克的救赎'],
+   year: ['1994'],
+   directors: ['弗兰克·德拉邦特'],
+   cast: ['蒂姆·罗宾斯', '摩根·弗里曼', '鲍勃·冈顿', '威廉·赛德勒', '克兰西·布朗'],
+   characters: ['安迪·杜佛兰', '瑞德', '老布', '典狱长', '海伍德'],
+ }
+ 
+ /**
+  * 连续失败计数的键是 `sourceId:entryUrl`、活在模块作用域里跨用例共享，
+  * 所以每条失败用例各自用一个入口 URL，避免上一条用例的计数污染下一条。
+  */
+-const URL_MOVIE = 'https://movie.douban.com/subject/1292052/'
+-const URL_TIMEOUT = 'https://movie.douban.com/subject/1292720/'
+-const URL_SERIES = 'https://movie.douban.com/subject/26811535/'
+-const URL_EMPTY_TITLE = 'https://movie.douban.com/subject/1291546/'
+-const URL_FIVE = 'https://movie.douban.com/subject/1292063/'
+-const URL_MIXED = 'https://movie.douban.com/subject/1295644/'
+-const URL_BLOCKED = 'https://movie.douban.com/subject/1292001/'
+-const URL_CANCEL = 'https://movie.douban.com/subject/1291843/'
+-const URL_RESULTS_VM = 'https://movie.douban.com/subject/1291931/'
+-const URL_FAILED_ROW = 'https://movie.douban.com/subject/1291932/'
++const URL_MOVIE = 'https://movie.example.test/subject/1292052/'
++const URL_TIMEOUT = 'https://movie.example.test/subject/1292720/'
++const URL_SERIES = 'https://movie.example.test/subject/26811535/'
++const URL_EMPTY_TITLE = 'https://movie.example.test/subject/1291546/'
++const URL_FIVE = 'https://movie.example.test/subject/1292063/'
++const URL_MIXED = 'https://movie.example.test/subject/1295644/'
++const URL_BLOCKED = 'https://movie.example.test/subject/1292001/'
++const URL_CANCEL = 'https://movie.example.test/subject/1291843/'
++const URL_RESULTS_VM = 'https://movie.example.test/subject/1291931/'
++const URL_FAILED_ROW = 'https://movie.example.test/subject/1291932/'
+ 
+ type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
+ 
+ const TERMINAL = ['done', 'paused', 'failed', 'canceled']
+ 
+ async function settled(h: Harness, jobId: string): Promise<void> {
+   assert.equal(
+     await waitFor(() => TERMINAL.includes(String(jobById(h.db, jobId)?.state))),
+     true,
+     '任务到终态后才断言（避免关库竞态）',
+   )
+ }
+diff --git a/apps/crawler/test/validate-browser.test.ts b/apps/crawler/test/validate-browser.test.ts
+index 6da76b2..cc86aaa 100644
+--- a/apps/crawler/test/validate-browser.test.ts
++++ b/apps/crawler/test/validate-browser.test.ts
+@@ -1,21 +1,21 @@
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
+ import { startHarness, client, jobById, validRecipeYaml, waitFor } from './support.ts'
+ import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
+ import { dryRunTimeoutFor } from '../src/engine/runner.ts'
+ import { normalizeRecipe } from '../src/recipe/normalize.ts'
+ import type { RecipeV2 } from '../src/recipe/schema.ts'
+ 
+-const DETAIL_URL = 'https://movie.douban.com/subject/1292052/'
++const DETAIL_URL = 'https://movie.example.test/subject/1292052/'
+ 
+ const v2Yaml = `id: douban-subject
+ name: 豆瓣详情
+ engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
+ entry:
+   detail: { url: "{{url}}" }
+ fields:
+   title: { from: "css", selector: "h1 span" }
+   directors: { from: "css", selector: "#info span[rel=\\"v:director\\"]", list: true, unique: true }
+   cast: { from: "css", selector: "#info span.actor", list: true }
+ normalize:
+   target: auto
+@@ -146,29 +146,29 @@ test('P5.1 TC-B2-02 v1 browser stays 415 with switch on and off', async () => {
+       const jobOff = await post('POST', '/jobs', { sourceId: 'probe-site', url: 'https://example.com/list?page=1', draftId: 'draft-x' })
+       assert.equal(jobOff.status, 415, 'v1 browser 建任务恒 415（开关关）')
+     } finally {
+       delete process.env.KEEPER_BROWSER_ENGINE
+     }
+   } finally {
+     await h.close()
+   }
+ })
+ 
+ test('P5.1 TC-B2-01 browser dry run returns 200', async () => {
+   const h = await startHarness({
+-    render: async () => ({ ok: true, raw: { h1: ['肖申克的救赎'] }, finalUrl: 'https://movie.douban.com/subject/1292052/', durationMs: 900 }),
++    render: async () => ({ ok: true, raw: { h1: ['肖申克的救赎'] }, finalUrl: 'https://movie.example.test/subject/1292052/', durationMs: 900 }),
+   })
+   try {
+     const post = client(h)
+-    const res = await post('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
++    const res = await post('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/1292052/' })
+     assert.equal(res.status, 200)
+     assert.equal(res.body.error, undefined, 'no E_UNSUPPORTED')
+     assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, 0)
+   } finally {
+     await h.close()
+   }
+ })
+ 
+ test('P5.1 TC-B2-01 browser dry run writes nothing', async () => {
+   const h = await startHarness({
+     render: async () => ({
+       ok: true,
+@@ -212,25 +212,25 @@ test('P5.1 TC-B2-01 runBrowser surfaces bridge codes', async () => {
+     endpoint: 'http://127.0.0.1:1',
+     token: 't',
+     fetchJson: async () => ({ status: 200, text: async () => JSON.stringify({ ok: false, code: 'E_RENDER_TIMEOUT', message: '等待 #info 超时' }) }),
+   }
+   const recipe = {
+     id: 'x',
+     name: 'x',
+     engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } },
+     entry: { detail: { url: '{{url}}' } },
+     fields: { title: { from: 'css' as const, selector: 'h1' } },
+     normalize: { target: 'auto' as const },
+   }
+-  const out = await runBrowser(deps, 'https://movie.douban.com/subject/1292052/', recipe, 20000)
++  const out = await runBrowser(deps, 'https://movie.example.test/subject/1292052/', recipe, 20000)
+   assert.equal(out.ok, false)
+   if (!out.ok) assert.equal(out.code, 'E_RENDER_TIMEOUT')
+ })
+ 
+ test('P5.1 TC-B2-01 runBrowser passes E_RENDER_BLOCKED through', async () => {
+   const out = await runBrowser(bridgeDeps({ ok: false, code: 'E_RENDER_BLOCKED', message: '站点要求人工验证' }), DETAIL_URL, browserRecipe, 20000)
+   assert.equal(out.ok, false)
+   if (!out.ok) {
+     assert.equal(out.code, 'E_RENDER_BLOCKED')
+     assert.equal(out.message, '站点要求人工验证')
+   }
+ })
+@@ -381,30 +381,30 @@ test('P5.1 TC-B2-01 scopeList row does not fall back to whole row text', () => {
+   const run = new Function('document', `return ${compileRecipeScript(recipe)}`) as (doc: unknown) => Record<string, unknown>
+   const raw = run(document)
+   const row = (raw['.celebrity'] as Record<string, unknown>[])[0]
+   assert.equal(row.name, undefined, '行内找不到 key 不兜整行文本')
+   assert.equal(row.role, '蒂姆·罗宾斯 饰 安迪·杜佛兰', '行内 class 照常登记')
+ })
+ 
+ test('P5.1 TC-B2-01 fields directors count 1', async () => {
+   const h = await startHarness({
+     render: async () => ({
+       ok: true,
+       raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'], characters: ['安迪·杜佛兰', '瑞德'] },
+-      finalUrl: 'https://movie.douban.com/subject/1292052/',
++      finalUrl: 'https://movie.example.test/subject/1292052/',
+       durationMs: 800,
+     }),
+   })
+   try {
+-    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/1292052/' })
+     assert.equal(res.body.error, undefined, 'browser dry run returns 200')
+     const fields = res.body.fields as Record<string, { value?: unknown; count?: number; sample?: unknown[] }>
+     assert.equal(fields.directors.count, 1, 'fields directors count 1')
+     assert.equal(Array.isArray(fields.cast?.sample) && (fields.cast.sample as unknown[]).length <= 3, true)
+     const normalized = res.body.normalized as { cast: { actor: string; character: string }[] }
+     assert.equal(normalized.cast[0].actor, '蒂姆·罗宾斯', 'cast actor 蒂姆·罗宾斯')
+     for (const key of ['ok', 'itemCount', 'samples', 'selectorErrors', 'fieldErrors', 'recipeErrors', 'draftId']) {
+       assert.ok(key in res.body, `v1 键 ${key} 仍在`)
+     }
+   } finally {
+     await h.close()
+   }
+@@ -414,30 +414,30 @@ test('P5.1 TC-B2-03 timeout budget formula', () => {
+   const recipe = { engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } } }
+   assert.equal(dryRunTimeoutFor(recipe as never, 0), 25000, 'timeout budget formula')
+   assert.equal(dryRunTimeoutFor(recipe as never, 8000), 33000)
+   assert.equal(dryRunTimeoutFor(recipe as never, undefined), 25000)
+ })
+ 
+ test('P5.1 TC-B2-03 slow sample not timed out', async () => {
+   // 桥自己说花了 16s（durationMs），接口必须立刻回；预算按 wait.timeoutMs 放大，不能退回固定 15s
+   const h = await startHarness({
+     render: async () => ({
+       ok: true,
+       raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'] },
+-      finalUrl: 'https://movie.douban.com/subject/1292052/',
++      finalUrl: 'https://movie.example.test/subject/1292052/',
+       durationMs: 16000,
+     }),
+   })
+   try {
+-    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/1292052/' })
+     assert.equal(res.body.durationMs, 16000, '16s 样本原样回报')
+     assert.equal(res.body.ok, true, 'slow sample not timed out')
+     assert.notEqual(res.body.timedOut, true)
+     assert.equal((res.body.budget as number) >= 16000 + 5000, true, 'budget >= 16000 + 5000')
+   } finally {
+     await h.close()
+   }
+ })
+ 
+ test('P5.1 TC-B2-03 over budget is timed out', async () => {
+   // 渲染永不回：预算必须真参与竞速，不能只是印在响应里的数字
+   const h = await startHarness({ render: () => new Promise<never>(() => {}) })
+@@ -482,40 +482,40 @@ test('P5.1 TC-B2-01 scopeList row missing key class makes dry run fail', async (
+     const fieldErrors = res.body.fieldErrors as { keyPath?: string; message?: string }[]
+     assert.equal(fieldErrors.some((e) => e.keyPath === 'fields.cast' && String(e.message ?? '').includes('行内找不到 name')), true, '原因写明行内找不到 name')
+   } finally {
+     await h.close()
+   }
+ })
+ 
+ test('P5.1 TC-B2-03 queued sample counted in budget', async () => {
+   const h = await startHarness({
+     render: async () => ({
+       ok: true,
+       raw: { title: ['九门'], directors: ['白一骢'], cast: ['陈伟霆', '张艺兴'] },
+-      finalUrl: 'https://movie.douban.com/subject/26811535/',
++      finalUrl: 'https://movie.example.test/subject/26811535/',
+       durationMs: 300,
+       queuedMs: 8000,
+     }),
+   })
+   try {
+-    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/26811535/' })
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/26811535/' })
+     assert.equal(res.body.ok, true, 'queued sample still ok')
+     assert.equal(res.body.budget, 33000, 'queuedMs counted in budget')
+   } finally {
+     await h.close()
+   }
+ })
+ 
+ test('P5.1 TC-B2-04 fields all keys present', async () => {
+-  const h = await startHarness({ render: async () => ({ ok: true, raw: { title: ['九门'], episodes: [] }, finalUrl: 'https://movie.douban.com/subject/26811535/', durationMs: 700 }) })
++  const h = await startHarness({ render: async () => ({ ok: true, raw: { title: ['九门'], episodes: [] }, finalUrl: 'https://movie.example.test/subject/26811535/', durationMs: 700 }) })
+   try {
+-    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/26811535/' })
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/26811535/' })
+     const fields = res.body.fields as Record<string, { value?: unknown }>
+     assert.deepEqual(Object.keys(fields).sort(), ['cast', 'directors', 'title'], 'fields all keys present')
+     assert.equal(fields.directors.value, null)
+     const fieldErrors = res.body.fieldErrors as { keyPath?: string; message?: string }[]
+     assert.equal(fieldErrors.some((e) => e.keyPath === 'fields.directors' || String(e.message ?? '').includes('fields.directors')), true, 'missing field has keyPath')
+     assert.equal(res.body.ok, false)
+   } finally {
+     await h.close()
+   }
+ })
+diff --git a/apps/pc/test/recipes-page.test.ts b/apps/pc/test/recipes-page.test.ts
+index 2897d32..a5e56b3 100644
+--- a/apps/pc/test/recipes-page.test.ts
++++ b/apps/pc/test/recipes-page.test.ts
+@@ -175,21 +175,41 @@ test('P5.1 TC-B4-04b field panel resets on drawer open and trial failure', () =>
+ 
+   const runTrial = jsSlice('async function runTrial(', 'async function saveRecipe(')
+   assert.ok(runTrial !== '', 'runTrial 存在')
+   assert.match(runTrial, /catch \{[\s\S]*?resetTrial\(\)/, '试跑失败也收起面板')
+ 
+   const resetTrial = jsSlice('function resetTrial(', 'async function runTrial(')
+   assert.ok(resetTrial !== '', 'resetTrial 存在')
+   assert.match(resetTrial, /renderFields\(\{\}\)/, '重置走「无 fields」分支')
+   assert.match(resetTrial, /el\('trial-samples'\)\.innerHTML = ''/, '重置时清空上一条的样本')
+ })
+ 
+ test('P5.1 TC-B4-07 new test titles are greppable and in scope', () => {
+-  const crawlerTests = readFileSync(join(root, 'apps', 'crawler', 'test', 'recipe-v2.test.ts'), 'utf8')
+-  assert.match(crawlerTests, /^test\(.P5\.1 TC-B/m, 'new test titles are greppable')
+-  assert.match(crawlerTests, /TC-B0-01/)
+-  for (const word of ['playwright', 'puppeteer', 'library_person', 'library_credit', 'douban.com']) {
+-    assert.equal(crawlerTests.includes(word), false, `越界词 ${word} 命中 0`)
++  const newTestFiles = [
++    'apps/crawler/test/recipe-v2.test.ts',
++    'apps/crawler/test/normalize.test.ts',
++    'apps/crawler/test/validate-browser.test.ts',
++    'apps/crawler/test/job-detail.test.ts',
++    'apps/pc/test/render-bridge.test.ts',
++    'apps/pc/test/crawler-confirm.test.ts',
++    'apps/pc/test/recipes-page.test.ts',
++  ]
++  // 越界词拆开拼，否则本文件扫到自己就成了「命中 1」
++  const outOfScope = ['play' + 'wright', 'puppe' + 'teer', 'library_' + 'person', 'library_' + 'credit', 'douban' + '.com']
++  for (const file of newTestFiles) {
++    const source = readFileSync(join(root, ...file.split('/')), 'utf8')
++    for (const word of outOfScope) {
++      assert.equal(source.includes(word), false, `越界词 ${word} 命中 0（${file}）`)
++    }
++    const titles = source.split('\n').filter((line) => line.startsWith('test('))
++    // 只约束本交付新增的 P5.1 前缀用例；历史 P5 用例（如 `test('P5 TC-B4-05 …`）不计入
++    const tagged = titles.filter((line) => /^test\('P5\.1 TC-B/.test(line))
++    const prefixed = titles.filter((line) => /^test\('P5\.1 /.test(line))
++    assert.ok(tagged.length >= 1, `至少一条 P5.1 TC-B 用例（${file}）`)
++    assert.equal(prefixed.length, tagged.length, `凡 P5.1 开头的标题都必须带 TC 编号（${file}：${tagged.length}/${prefixed.length}）`)
+   }
+-  const pkg = JSON.parse(readFileSync(join(root, 'apps', 'pc', 'package.json'), 'utf8')) as { devDependencies?: Record<string, string> }
+-  assert.equal(Object.keys(pkg.devDependencies ?? {}).includes('jsdom'), false, '页面用例不引入 DOM 依赖')
++  const pkg = JSON.parse(readFileSync(join(root, 'apps', 'pc', 'package.json'), 'utf8')) as {
++    dependencies?: Record<string, string>
++    devDependencies?: Record<string, string>
++  }
++  assert.equal(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).includes('jsdom'), false, '页面用例不引入 DOM 依赖')
+ })
+diff --git a/apps/pc/test/render-bridge.test.ts b/apps/pc/test/render-bridge.test.ts
+index 5ee809c..307dc6e 100644
+--- a/apps/pc/test/render-bridge.test.ts
++++ b/apps/pc/test/render-bridge.test.ts
+@@ -49,25 +49,25 @@ function collector(): { lines: LogLine[]; logger: (line: LogLine) => void } {
+   return { lines, logger: (line) => lines.push(line) }
+ }
+ 
+ async function post(endpoint: string, body: unknown, token?: string) {
+   const headers: Record<string, string> = { 'content-type': 'application/json' }
+   if (token !== undefined) headers.authorization = `Bearer ${token}`
+   const res = await fetch(`${endpoint}/render`, { method: 'POST', headers, body: JSON.stringify(body) })
+   const text = await res.text()
+   return { status: res.status, body: text === '' ? {} : (JSON.parse(text) as Record<string, unknown>) }
+ }
+ 
+ const sample = {
+-  url: 'https://movie.douban.com/subject/1292052/',
++  url: 'https://movie.example.test/subject/1292052/',
+   wait: { selector: '#info', timeoutMs: 20000 },
+   script: '() => ({ ok: 1 })',
+ }
+ 
+ test('P5.1 TC-B1-01 render ok shape', async () => {
+   const renderer = fakeRenderer()
+   const bridge = await createRenderBridge({ renderer })
+   try {
+     const res = await post(bridge.endpoint, sample, bridge.token)
+     assert.equal(res.status, 200)
+     assert.equal(res.body.ok, true)
+     assert.deepEqual(Object.keys(res.body).sort(), ['durationMs', 'finalUrl', 'ok', 'queuedMs', 'result'])
+@@ -238,25 +238,25 @@ function scriptedRenderer(steps: Step[], opts: { delayMs?: number } = {}) {
+     const step = steps[Math.min(index, steps.length - 1)]
+     index += 1
+     fake.created += 1
+     fake.loaded += 1
+     started.push(Date.now())
+     active += 1
+     maxActive = Math.max(maxActive, active)
+     try {
+       if (step === 'timeout') {
+         await new Promise((resolve) => setTimeout(resolve, 40))
+         return { finalUrl: url, title: '豆瓣电影' }
+       }
+-      if (step === 'blocked') return { finalUrl: 'https://sec.douban.com/c?r=1', title: '豆瓣' }
++      if (step === 'blocked') return { finalUrl: 'https://sec.example.test/c?r=1', title: '豆瓣' }
+       if (step === 'load-error') throw new Error('net::ERR_NAME_NOT_RESOLVED')
+       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs))
+       return { finalUrl: url, title: '豆瓣电影' }
+     } finally {
+       active -= 1
+       ended.push(Date.now())
+     }
+   }
+   fake.eval = async () => {
+     if (steps[Math.min(index - 1, steps.length - 1)] === 'eval-error') throw new Error('script error')
+     return { title: '肖申克的救赎' }
+   }
+@@ -379,25 +379,25 @@ test('P5.1 TC-B1-07 dispose throw does not override render code', async () => {
+     assert.match(String(lines[0].error), /窗口已崩溃/, 'dispose 抛错只进日志')
+   } finally {
+     await bridge.close()
+   }
+ })
+ 
+ test('P5.1 TC-B1-07 invalid request returns failure body', async () => {
+   const renderer = fakeRenderer()
+   const { lines, logger } = collector()
+   const bridge = await createRenderBridge({ renderer, pageTimeoutMs: 1000, logger })
+   try {
+     const cases: Array<{ name: string; body: unknown }> = [
+-      { name: 'url 非 http', body: { ...sample, url: 'movie.douban.com/subject/1292052/' } },
++      { name: 'url 非 http', body: { ...sample, url: 'movie.example.test/subject/1292052/' } },
+       { name: 'wait.selector 为空', body: { ...sample, wait: { selector: '  ', timeoutMs: 20 } } },
+       { name: 'wait.timeoutMs 超 pageTimeoutMs', body: { ...sample, wait: { selector: '#info', timeoutMs: 1001 } } },
+       { name: 'wait.timeoutMs 非正', body: { ...sample, wait: { selector: '#info', timeoutMs: 0 } } },
+       { name: 'script 为空', body: { ...sample, script: '' } },
+     ]
+     for (const item of cases) {
+       const res = await post(bridge.endpoint, item.body, bridge.token)
+       assert.equal(res.status, 400, item.name)
+       assert.equal(res.body.ok, false, item.name)
+       assert.equal(res.body.code, 'E_RENDER_BAD_REQUEST', item.name)
+       assert.equal(res.body.queuedMs, 0, `${item.name}：未入队 queuedMs 为 0`)
+       assert.equal(typeof res.body.message, 'string', item.name)
+diff --git a/docs/prds/20261224123941-p5-1-crawler-render/plan.md b/docs/prds/20261224123941-p5-1-crawler-render/plan.md
+index cd1b4bb..5838cd2 100644
+--- a/docs/prds/20261224123941-p5-1-crawler-render/plan.md
++++ b/docs/prds/20261224123941-p5-1-crawler-render/plan.md
+@@ -1,21 +1,21 @@
+ # P5.1 配方 v2 与浏览器渲染抓取 — 实施计划（plan）
+ 
+ > **For agentic workers:** REQUIRED SUB-SKILL：用 `subagent-driven-development`（推荐）或 `executing-plans` 逐 Task 实施；步骤用 `- [ ]` 勾选跟踪。
+ > **设计档**：全量｜**N**：3
+ > **来源 spec**：`docs/prds/20261224123941-p5-1-crawler-render/spec.md`
+ > **来源 PRD**：`docs/prds/20261224123941-p5-1-crawler-render/index.md`
+ > **Testcase**：`docs/prds/20261224123941-p5-1-crawler-render/testcase.md`（39 TC / 33 R）
+ > **状态**：草案（待实施）｜**创建**：2026-12-24
+-> **交付签名**：plan｜实现席｜正文基线 `7a394c1`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
++> **交付签名**：plan｜实现席｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+ 
+ **Goal**：把已定稿的配方 v2 语言与「渲染后取数」搬进应用：配方库能建/导 v2 配方并试跑出 `title`/`year`/`directors`/`cast`/`characters`；新建抓取对 `browser` 配方不再 415，详情任务 1 个 URL 产出 1 条结果；待确认能看到导演/演员/角色；确认合并后 `library_ip.title`/`year` 更新、`dataVersion` 只增，资源库页可见。
+ 
+ **Architecture**：浏览器只有主进程一处 —— `render-bridge.ts` 起一个只绑 `127.0.0.1` 的 `node:http` 服务，用隐藏 `BrowserWindow` 渲染页面并执行抽取脚本；sidecar 只持有 endpoint 与一次性 token（由 supervisor 经 env 注入），把配方编译成脚本打过去，拿回 JSON 后走与 http 引擎同一套 normalize。配方层用「双形态解析 + 双回显 + 双开关」保证 v1 零改动；任务与合并只扩展 payload 与响应字段，不动表结构、不动 `library_ip` 列。
+ 
+ **Tech Stack**：Node 24 + `node:http` + Electron 44（自带 Chromium，不新增下载）+ `node:sqlite` + 原生 HTML/JS + `node --test`；本轮不引任何第三方依赖。
+ 
+ **Spec**：`docs/prds/20261224123941-p5-1-crawler-render/spec.md`
+ 
+ ## Global Constraints
+ 
+ - `engine` 同时收字符串（v1）与 `{type,wait}`（v2）；`list` 与 `entry.detail` 恰好出现一个，都写或缺 v2 的 `entry` 都报 `keyPath: 'entry'`（S-01）。
+@@ -2275,24 +2275,25 @@ test('P5.1 TC-B0-01 v1 sample still parses', () => { /* … */ })
+ 
+ - [ ] **Step 4: 跑一遍确认通过**
+ 
+ ```powershell
+ cd apps\crawler; node --test; $LASTEXITCODE
+ cd apps\pc; node --test; $LASTEXITCODE
+ cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE
+ ```
+ 
+ 期望：前两条末行 `# fail 0` 且 exit `0`（`# skipped` 不增长）；第三条末行 `check 全部通过` 且 exit `0`，五条 `[check] <step> -> …` 全出现、无 `跳过` 字样。随后回填三份签名的「正文基线」（取本次提交哈希）与证据行：`docs/prds/20261224123941-p5-1-crawler-render/spec.md` 第 12 行、`testcase.md` 头部签名行、本文件头部 `> **交付签名**` 行，证据统一写 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`。
+ 
+ - [ ] **Step 5: 提交**：`cd d:\Seed\video-keeper; git add apps/pc/test/recipes-page.test.ts docs/prds/20261224123941-p5-1-crawler-render/spec.md docs/prds/20261224123941-p5-1-crawler-render/testcase.md docs/prds/20261224123941-p5-1-crawler-render/plan.md; git commit -m "test(p5.1): 回归全绿与交付门签名回填"`。
++- 执行说明（实交口径）：本步原写「一个提交同时含测试与三份文档签名」，但「正文基线取本次提交哈希」在单提交内自指不可能，故实交拆两笔——**测试提交**（`fix(p5.1): 回退旧 P5 用例标题并收窄标题守卫`）只含测试，**文档提交**（`docs(p5.1): 签名基线改指提交 E`）只含三份文档，三份签名的「正文基线」取**测试提交的短哈希**（即提交 E `e16049a`）。
+ 
+ ## 实施进度表
+ 
+ | 批次 | Task | 状态 | 出口证据 |
+ |---|---|---|---|
+ | B0 | Task 1–3 | 完成 | `recipe-v2.test.ts` 18/18、`normalize.test.ts` 6/6 末行 `# fail 0`（`cd apps\crawler; node --test test/recipe-v2.test.ts; $LASTEXITCODE` → 0） |
+ | B1 | Task 4–6 | 完成 | `render-bridge.test.ts` 23/23 末行 `# fail 0`（`cd apps\pc; node --test test/render-bridge.test.ts; $LASTEXITCODE` → 0） |
+ | B2 | Task 7–9 | 完成 | `validate-browser.test.ts` 23/23 末行 `# fail 0`（`cd apps\crawler; node --test test/validate-browser.test.ts; $LASTEXITCODE` → 0） |
+ | B3 | Task 10–13 | 完成 | `job-detail.test.ts` 11/11、`crawler-confirm.test.ts` 3/3 末行 `# fail 0`（`$LASTEXITCODE` → 0）；上线前抽检 5 张图：人工待办（未执行） |
+ | B4 | Task 14–15 | 完成 | `recipes-page.test.ts` 10/10 全绿（末行 `# fail 0`）+ `pnpm check` 末行 `check 全部通过`（exit 0） |
+ 
+ ## 附录 A TC 认领表
+diff --git a/docs/prds/20261224123941-p5-1-crawler-render/spec.md b/docs/prds/20261224123941-p5-1-crawler-render/spec.md
+index abbf9a9..a2d7515 100644
+--- a/docs/prds/20261224123941-p5-1-crawler-render/spec.md
++++ b/docs/prds/20261224123941-p5-1-crawler-render/spec.md
+@@ -1,24 +1,24 @@
+ # P5.1 配方 v2 与浏览器渲染抓取 — 技术设计（spec）
+ 
+ > **设计档**：全量｜**N**：3
+ > **来源 PRD**：`docs/prds/20261224123941-p5-1-crawler-render/index.md`（已定稿，2026-12-24；Q-1..Q-7 全裁 A）
+ > **来源研究稿**：无
+ > **Testcase**：`docs/prds/20261224123941-p5-1-crawler-render/testcase.md`（39 TC / 33 R / V-1..V-9 含 V-3a–V-3d、V-5b、V-5c 全覆盖）
+ > **状态**：草案（待评审）｜**创建**：2026-12-24
+ > **适用范围**：仓库 `d:\Seed\video-keeper`（分支 `master`）；`apps/crawler/src/{recipe,engine,job,http}`、`apps/pc/src/main/crawler`、`apps/pc/src/renderer/pages/{crawler,recipes}` 与两个包的 `test/`；不含 `apps/android`、`docs/prds/**` 设计稿改动
+ > **回答目标**：配方 v2 与浏览器渲染桥如何落到本仓现有代码上、按什么批次做、用什么命令机判
+ > **不适用**：AI 生成配方、批量「列表→逐个详情」、海报下载、人物关系入库、登录/验证码处理、真实站点配方入仓、字幕链路、Android、设置页
+ > **退回重做记录**：无
+-> **交付签名**：spec｜技术设计席｜正文基线 `7a394c1`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
++> **交付签名**：spec｜技术设计席｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+ 
+ ---
+ 
+ ## 1 现状与约束
+ 
+ 只记支撑本设计的仓内事实（每条带锚），背景与根因见 PRD §1.4，不复述。
+ 
+ | # | 事实 | 锚（path:line + 原文子串） | 对设计的约束 |
+ |---|---|---|---|
+ | 1 | `browser` 配方干跑被硬拒 415 | `apps/crawler/src/http/routes/validate.ts:57`「return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')」 | B2 必须删这条分支，改成走渲染桥 |
+ | 2 | 建任务同样硬拒 415 | `apps/crawler/src/http/routes/jobs.ts:89`「if (recipe.engine === 'browser') return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装')」 | 同上，且保留 `KEEPER_BROWSER_ENGINE=0` 回滚 |
+ | 3 | 配方 schema 只有列表形态 | `apps/crawler/src/recipe/schema.ts:41`「  list: { url: string; item: string; pagination?: RecipePagination }」 | B0 加 `entry.detail` 并与 `list` 互斥 |
+@@ -289,13 +289,13 @@ cd d:\Seed\video-keeper\docs\prds\20261224123941-p5-1-crawler-render
+ ## 8 修订记录
+ 
+ | 日期 | 版本 | 改了什么 | 原因 / 来源 |
+ |---|---|---|---|
+ | 2026-12-24 | 初稿 | 建立 §1 现状约束（23 条带锚）、§2 R 承接表（33 行）、§2.1 S 条款表（31 行）、技术方案（桥契约 / Renderer / 引擎 / 配方层 / 数据面 / 失败面）、批次 B0–B4、V-1..V-9 验收命令与 check 使用点表 | PRD 已定稿（Q-1..Q-7 全裁 A）+ testcase 39 TC / 33 R |
+ | 2026-12-24 | 对撞补强 | 四处分叉定稿：①超时并入 5 次连续失败计数、`E_RENDER_BLOCKED` 立即停且不计数；②窗口改为每次 `/render` 新建并在 `finally` 销毁（`Renderer.stop` → `dispose`）；③v2 回显单行 flow + 全字符串 `JSON.stringify`；④排队时长单列 `queuedMs`，干跑上限改 `wait + queuedMs + 5000`。同步 S-04/S-10/S-14/S-15/S-16、新增 S-32、§3.1 接口与 §3.3 失败面 | 用户逐条裁定（brainstorming 对撞），见本表上一行与 testcase 对应 TC 加强 |
+ | 2026-12-24 | 类型对齐 | `targetOf` 的 `explicit` 放宽为 `RecipeTarget \| 'auto'`；新增 `dryRunTimeoutFor(recipe, queuedMs)` 签名（落 `runner.ts`，避免 browser ↔ runner 循环 import） | `writing-plans` 自检的类型一致性：plan 的 Interfaces 与 spec §3.1 需逐字一致 |
+ | 2026-12-24 | 口径修正 | §3.3「v2 关闭」一格改为「按 v1 规则缺 `list` 报 `list`」，与 testcase TC-B0-05 对齐 | Task 1 实现时发现 spec 与 testcase 口径冲突（SDD Ruling 9） |
+ | 2026-12-24 | 签名回填 | §3.1 `dryRunTimeoutFor` 第二参数改为可选（`queuedMs?: number`）；§1 头部与 §9 交付签名按提交 A 回填 | §3.1 原措辞与 Task 8 实现（按可选参数落）冲突，裁定保持可选（SDD Ruling 21 回填）；签名单提交内自指不可能，拆两笔提交（SDD Ruling 27） |
+ 
+ ## 9 交付签名
+ 
+-> **交付签名**：spec｜技术设计席｜正文基线 `7a394c1`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
++> **交付签名**：spec｜技术设计席｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+diff --git a/docs/prds/20261224123941-p5-1-crawler-render/testcase.md b/docs/prds/20261224123941-p5-1-crawler-render/testcase.md
+index 572399e..34e8e66 100644
+--- a/docs/prds/20261224123941-p5-1-crawler-render/testcase.md
++++ b/docs/prds/20261224123941-p5-1-crawler-render/testcase.md
+@@ -1,21 +1,21 @@
+ # P5.1 配方 v2 与浏览器渲染抓取 — 测试用例（testcase）
+ 
+ > **设计档**：全量（PRD §5.1 的 8 个功能点 F-1..F-8 逐个展开，不做抽样、不留空档；每个功能点按「正例 / 负例（失败面）/ 边界」三向派生，F 级 3–8 条，逐条列在 §5.1 覆盖账）
+ > **N=3**：每个功能点至少 3 条；硬约束「负例 + 边界 ≥ 正例」逐 F 成立（最紧的三档是 F-2 与 F-8 的 2 正 = 1 负 + 1 边、F-5 的 3 正 = 1 负 + 2 边），全局 `14 + 13 = 27 ≥ 12`。
+ > **编写者**：senior-sdet
+ > **独立性声明**：本席未参与 P5.1 PRD 起草，也未参与 Q-1..Q-7 的七项裁定；本文件只依 `docs/prds/20261224123941-p5-1-crawler-render/index.md`（已定稿，唯一需求源）逐条折用例，只记录测试设计与判据，不改 PRD、不改 `demo-code.md`、不改 `apps/crawler`、`apps/pc` 任何代码与测试文件，不裁决 PRD 与 `demo-code.md` 之间的口径分歧（分歧一律进 §6 问题项）。
+ > **被测件**：仓库 `d:\Seed\video-keeper` 的 P5.1 交付面 —— `apps/crawler`（配方 v2 解析与校验、`normalize.target:auto`、`browser` 引擎、干跑 `fields`/`normalized`、详情任务、`/results` 字段）、`apps/pc/src/main/crawler/render-bridge.ts`（待建）、`apps/pc/src/main/crawler/supervisor.ts`（env 注入）、`apps/pc/src/main/library/merge.ts`（合并写回）、`apps/pc/src/renderer/pages/{crawler,recipes}` 两个页面；不含 Android 侧。
+ > **依据件**：`docs/prds/20261224123941-p5-1-crawler-render/index.md`（唯一需求源，已定稿）；字段形状只读参考同目录 `demo-code.md`（配方 v2 全文、干跑响应、渲染桥契约、期望 `normalized` 关键值）；上游已交付 P5 的 `docs/prds/20261224080625-p5-crawler-subtitle/index.md` 与 `testcase.md`（写法与表头沿用）；原始验证件 `docs/prds/20261224080625-p5-crawler-subtitle/artifacts/spike/recipe-run-movie.json`、`recipe-run-series.json`。
+-> **交付签名**：testcase｜senior-sdet｜正文基线 `7a394c1`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`
++> **交付签名**：testcase｜senior-sdet｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+ > **执行环境**：Windows 10/11 + PowerShell 5 + Node 24 + pnpm；测试入口是各包 `scripts.test` 的 `node --test`（`apps/crawler/package.json:11`「"test": "node --test"」、`apps/pc/package.json:20`「"test": "node --test"」），Node 24 直跑 `.ts`（现成例：`apps/crawler/test/smoke.test.ts:1`「import test from 'node:test'」）；`apps/pc` 测试在 `node --test` 下**没有 Electron 运行时**（`apps/pc/package.json:20`），故一切渲染用例注入 fake `Renderer`。
+ 
+ ---
+ 
+ ## 0 阅读约定（先读本节，否则判据会被误用）
+ 
+ | 项 | 约定 | 说明 |
+ |---|---|---|
+ | PC 侧测试命令（三段式） | 每条自动化用例固定三条：① `cd d:\Seed\video-keeper\apps\crawler`（PC 侧用 `cd d:\Seed\video-keeper\apps\pc`）② `node --test test/<file>.test.ts; $LASTEXITCODE` ③ `Select-String -Path .\test\<file>.test.ts -Pattern '<TC ID>'`，期望末值 `0` 且命中 ≥ 1 | 三段分开跑，不拼 `&&`（PowerShell 5 不支持）；`$LASTEXITCODE` 必须在 `node` 之后立刻读 |
+ | 全量门 | 仓库根 `pnpm check`，末行必须是 `check 全部通过` | `tools/dev/src/check.mjs:36`「  console.log('check 全部通过')」；check 依次跑 typecheck → gen-dirty → gen → gen-diff → test（`check.mjs:10-16`） |
+ | 测试名必须含 TC ID，且以 `P5.1 ` 开头 | 每个 `node --test` 用例标题（`test('…')` 第一参数）写成 `P5.1 TC-Bx-yy …`；跑完用 `Select-String` 命中 ≥ 1 | 否则退出码 0 只证明「没报错」，不证明「这条跑了」。P3/P4/P5 已占用同名 ID（`apps/crawler/test/smoke.test.ts:5`「test('TC-B0-03 crawler 包可被类型检查与测试加载'」、`apps/pc/test/crawler-pages.test.ts:20`「test('P5 TC-B4-01 four tabs…'」），故检索一律「文件名 + TC ID」双条件；本文件特有的 `P5.1 ` 前缀是第二重隔离（见 §6 第 7 条） |
+ | 断言关键字 | 每条 TC 的判据里点名测试文件与断言关键字（如 `v1 sample still parses`、`queue continues after timeout`）；关键字是给人复跑定位用的字符串，测试里用 `assert.match` / `assert.equal` 落地 | 与 PRD V-1..V-9 给的机判措辞对齐（PRD `index.md:184-197`） |
+@@ -87,25 +87,25 @@
+ | R-16 | 干跑上限 = `wait.timeoutMs + queuedMs + 5000`（`queuedMs` 取桥响应，未拿到按 0）：16s 慢样本与排队样本都不被判超时；桥自身仍按 `wait.timeoutMs` 判渲染超时（现状固定 15s，比配方 20s 还短） | F-4；V-4；§3.1 做法；§6 风险「干跑上限短于渲染等待」；`index.md:122`「干跑超时不再用固定 15s：取 `max(渲染桥单页上限, 配方 wait.timeoutMs) + 5s` 余量」；`index.md:190`「另注入 fake 桥延迟 16s 的样本，断言 `res.body.ok === true`」；`index.md:210`「干跑上限改为 `max(桥单页上限, wait.timeoutMs) + 5s`，并在 V-4 断言慢样本不被误判超时」；`apps/crawler/src/engine/runner.ts:25`「export const DRY_RUN_TIMEOUT_MS = 15000」；`spec.md:109`「干跑上限 = `wait.timeoutMs + queuedMs + 5000`（`queuedMs` 取桥响应；未拿到时按 0）」 |
+ | R-17 | 去掉两处 415：`POST /sources/validate` 与 `POST /jobs` 对 `browser` 配方不再 415；`KEEPER_BROWSER_ENGINE=0` 时回 415 | F-4；V-4；§2 目标 3；§4 B2 回滚；`index.md:97`「sidecar 的 `browser` 引擎可用：`POST /sources/validate` 与 `POST /jobs` 对 `browser` 配方不再回 415」；`index.md:189`「断言 `res.status === 200`、`res.body.error === undefined`（不含 `E_UNSUPPORTED`）」；`index.md:159`「环境变量 `KEEPER_BROWSER_ENGINE=0` 时回到 415」；`apps/crawler/src/http/routes/validate.ts:57`「return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')」；`apps/crawler/src/http/routes/jobs.ts:89`「if (recipe.engine === 'browser') return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装')」 |
+ | R-18 | sidecar `browser` 引擎：新增 `apps/crawler/src/engine/browser.ts`，把配方编译成抽取脚本（选择器与标签一律 `JSON.stringify` 成字面量、脚本骨架为常量），POST 桥取回 JSON 后与 http 引擎共用同一套 normalize | F-4；V-4；§3.1 做法；§6 风险「抽取脚本注入」；`index.md:124`「sidecar 新增 `apps/crawler/src/engine/browser.ts`：把配方编译成抽取脚本（字符串），POST 渲染桥，拿回 JSON 后与 http 引擎共用同一套 normalize」；`index.md:204`「只用白名单构造脚本：选择器与标签一律 `JSON.stringify` 成字面量，脚本骨架为常量」；`demo-code.md:206`「`apps/crawler/src/engine/browser.ts`、`engine/runner.ts`、`http/routes/validate.ts`、`http/routes/jobs.ts`｜加 browser 分支、去掉两处 415」 |
+ | R-19 | 干跑 `fields` 逐字段诊断：每个字段键必然出现；取到值给 `value`，列表给 `count` + `sample`（`sample ≤ 3`），没取到给 `value: null` 并在 `fieldErrors` 补一条带 `keyPath` 的原因 | F-4；V-4；§2 目标 4；`index.md:190`「`res.body.fields.directors.count === 1`」；`index.md:98`「干跑能看到结构化字段：响应给逐字段诊断（`value` 或 `count+sample`，失败给原因）」；`demo-code.md:110-118`（`fields` 全文示例）；`demo-code.md:132`「`fields` 每个键必然出现；取到值给 `value`，列表给 `count` + `sample`（`sample` ≤ 3），没取到给 `value: null` 并在 `fieldErrors` 里补一条带 `keyPath` 的原因」 |
+ | R-20 | 干跑 `normalized` 预览：含 `title` / `year` / `characters`（演员→角色映射）/ `directors[{name,role}]` / `cast[{actor,character}]`；v1 既有键（`ok`/`itemCount`/`samples`/`selectorErrors`/`fieldErrors`/`recipeErrors`/`draftId`）全保留 | F-4；V-4；§2 目标 4；§1.4 上游一致性核对 4；`index.md:190`「`res.body.normalized.cast[0].actor === '蒂姆·罗宾斯'`、`res.body.normalized.cast[0].character === '安迪·杜佛兰'`」；`index.md:86`「本 PRD 在其上**追加** `fields` 与 `normalized`，属扩展；`samples≤5` 等既有键不变」；`demo-code.md:119-127`（`normalized` 示例）；`apps/crawler/test/support.ts:57`「export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> {」（用例复用现成 harness） |
+ | R-21 | 详情任务模型：`entry.detail` 建任务 → 1 个入口 URL = 1 条结果，复用 `crawl_result`，不新增表、不加列 | F-5；V-5；§0 Q-6；§4 B3 回滚；`index.md:22`「A：1 个入口 URL = 1 条结果，复用 `crawl_result`」；`index.md:191`「断言 `crawl_job.total_items === 1`」；`index.md:160`「payload 只增字段，不删旧键；任务表不加列，可回 B2」；`apps/crawler/src/job/scheduler.ts:76`「const url = pageUrl(deps.entryUrl, deps.recipe.list.url, cp)」（现状无详情分支） |
+ | R-22 | `payload_json` 存**整份** `normalized`（含 `directors` / `cast` / `characters`），不裁剪 | F-5；V-5；§0 Q-6；`index.md:191`「`payload.directors.length === 1`、`payload.cast.length === 5`、`payload.characters['蒂姆·罗宾斯'] === '安迪·杜佛兰'`（payload = 整份 normalized）」；`index.md:99`「`payload_json` 存完整 normalized」；`demo-code.md:133`「`crawl_result.payload_json` 存**整份** `normalized`（含 `directors` / `cast` / `characters`），V-5 的 payload 断言以此为准」；`apps/crawler/src/job/scheduler.ts:48`「.run(randomUUID(), jobId, url, JSON.stringify({ title, year }), now)」 |
+ | R-23 | `/results` 返回 `directors` 与 `cast` 两个数组（`toResultVM` 补字段），默认筛选仍 `pending + matched`，`willOverwrite` 仍只两项 | F-5；V-5b；§5.2；`index.md:192`「断言 `GET /results` 返回项含 `directors` 与 `cast` 两个数组」；`index.md:175`「待确认返回并渲染导演/演员/角色」；`apps/crawler/src/http/routes/results.ts:37`「title: payload.title,」；`apps/crawler/src/http/routes/results.ts:20`「export const OVERWRITE_FIELDS = ['title', 'year'] as const」 |
+ | R-24 | 待确认页把演员名与「导演」标签渲染出来（结果行由「标题 / 年份 / 置信度」扩到含导演与演员） | F-5；V-5c；§2 目标 5；`index.md:193`「断言待确认表格行内出现至少 1 位演员名与「导演」标签」；`index.md:99`「待确认列表能看到导演/演员/角色」；`apps/pc/src/renderer/pages/crawler/crawler.js:157`「`<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title ?? '—')}</td>…」（现状无导演/演员） |
+ | R-25 | 确认 → 合并：只写 `library_ip.title` / `year`，`dataVersion:library` 只增（本例 +1）；单事务内「写库 → 写 override → 建分片」 | F-5；V-6；§0 Q-4；§2 目标 5；`index.md:194`「确认合并后资源库页标题为 `肖申克的救赎` / `九门` 且 `dataVersion` 增加」；`index.md:20`「A：沿用 P5 的 Q-3，只写 `title`/`year`」；`apps/pc/src/main/library/merge.ts:85`「const update = db.prepare('UPDATE library_ip SET title = ?, year = ?, updated_at = ? WHERE id = ?')」；`apps/pc/src/main/library/shards.ts:86`「const previousVersion = Number(readMetaValue(db, 'dataVersion:library') ?? '0')」；`apps/pc/src/main/library/shards.ts:146`「setMetaValue(db, `dataVersion:library`, String(version))」 |
+ | R-26 | 详情任务失败面：渲染超时 / 挑战页 → 该条结果标 `pending` 并留原因，不写 `failed`、不重试；任一必填字段为空时结果标 `pending` 并在待确认列表给原因 | F-5；V-5；§6 风险「选择器随站点改版失效」；`index.md:207`「任务里字段缺失率超阈值（任一必填字段为空）时结果标 `pending` 并在待确认列表给出原因」；`demo-code.md:174`「该条结果标 `pending` 并留原因；不重试」；`apps/crawler/src/job/scheduler.ts:44`「function insertResult(」（现状一律写 `pending`） |
+ | R-27 | 配方库页 v2 体验：可粘贴 / 导入 v2 配方、试跑出字段面板（`directors` 与 `cast` 两行），保存后能直接用于「新建抓取」；试跑不落库 | F-7；V-7；§2 目标 6；§4 B4；`index.md:195`「断言页面存在 v2 字段面板容器、试跑成功时渲染 `directors` 与 `cast` 两行」；`index.md:161`「`cd apps\pc; node --test` 页面用例全绿 + 截图与 `artifacts/spike/*.png` 对照」；`apps/pc/src/renderer/pages/recipes/recipes.js:143`「el('trial-samples').innerHTML = samples.map((s) => `<li>${s.title} ${s.year ?? ''}</li>`).join('')」 |
+-| R-28 | v2 导入校验沿用旧行为不回归：只收 `.yaml/.yml/.json`、> 256 KB 拒、非 UTF-8 拒、多文档拒、`id` 冲突给覆盖 / 副本 | F-7；V-7；§4 B4；`index.md:161`「配方库页 v2 体验：粘贴/导入 v2 配方、试跑字段面板、`.json` 导入校验」；`apps/pc/test/recipes-page.test.ts:45`「test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {」（旧断言不得破）；`apps/pc/test/recipes-page.test.ts:80`「test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {」 |
++| R-28 | v2 导入校验沿用旧行为不回归：只收 `.yaml/.yml/.json`、> 256 KB 拒、非 UTF-8 拒、多文档拒、`id` 冲突给覆盖 / 副本 | F-7；V-7；§4 B4；`index.md:161`「配方库页 v2 体验：粘贴/导入 v2 配方、试跑字段面板、`.json` 导入校验」；`apps/pc/test/recipes-page.test.ts:52`「test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {」（旧断言不得破）；`apps/pc/test/recipes-page.test.ts:87`「test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {」 |
+ | R-29 | 既有链路不回归：http 引擎、v1 配方、字幕链路、合并全绿；两个包各自的 `node --test` 末行 `# fail 0` | F-8；V-8；§4 B0–B4 回滚列；`index.md:178`「F-8｜既有链路不回归（http 引擎、v1 配方、字幕、合并）」；`index.md:196`「`cd apps\crawler; node --test` → 末行 `# fail 0`；`cd apps\pc; node --test` → 末行 `# fail 0`」；`apps/crawler/package.json:11`「"test": "node --test"」；`apps/pc/package.json:20`「"test": "node --test"」 |
+ | R-30 | 交付门：仓库根 `pnpm check` 末行 `check 全部通过`；改了生成源未 `pnpm gen` 时 `gen-diff` 必须红 | F-8；V-9；§5.2；`index.md:197`「`pnpm check` → 末行 `check 全部通过`」；`tools/dev/src/check.mjs:36`「  console.log('check 全部通过')」；`tools/dev/src/check.mjs:14`「{ name: 'gen-diff', cmd: 'git', args: ['diff', '--exit-code', '--', ...GENERATED_DIRS], needsTrackedGenerated: true }」 |
+ | R-31 | 上线前人工抽检（V-6，不作 B3 出口）：电影 URL 出 4 张截图（干跑字段 / 建任务 / 待确认 / 资源库），剧集 URL 只出 1 张干跑字段；对照 spike JSON 关键值（电影 `year=1994`、`directors.length=1`、`cast.length=5`；剧集 `episodes=30`、`directors.length=2`） | F-6；V-6；§5.1 F-6 行「上线前抽检，不作 B3 出口」；`index.md:194`「手工：电影 URL 走「干跑字段 → 建任务 → 待确认 → 确认合并 → 资源库页」共 4 张截图，再对剧集 URL 只截 1 张干跑字段」；`index.md:176`「F-6｜应用内真实站点闭环…V-6（上线前抽检，不作 B3 出口）」；`demo-code.md:187`「\| `year` \| 1994 \| 2026 \|」；`demo-code.md:191`「\| `directors.length` \| 1 \| 2 \|」；`docs/prds/20261224080625-p5-crawler-subtitle/artifacts/spike/recipe-run-series.json:49`「    "episodes": 30,」 |
+ | R-32 | 桥 token 不外泄：token 启动生成、只经 `env` 传子进程、日志只记 `method/path/status` 不记 `Authorization`、渲染层拿不到 endpoint 与 token | F-3；V-3a；§6 风险「token 泄漏」；`index.md:206`「启动时生成、只经 `env` 传子进程；桥只绑 `127.0.0.1`；日志只记 `method/path/status`，不记 `Authorization`」；`index.md:123`「`apps/pc/src/main/crawler/supervisor.ts` 启动 sidecar 时注入 `KEEPER_RENDER_ENDPOINT` 与 `KEEPER_RENDER_TOKEN`」；`apps/pc/src/main/crawler/supervisor.ts:116`「const env = {」；`apps/crawler/src/http/server.ts:172`「if (route.auth !== false && !isAuthorized(req.headers.authorization, token)) {」 |
+ | R-33 | 桥契约的硬限制：单页上限 20s、`script` ≤ 64 KB、不允许 `wait.selector` 为空；`wait.selector` 是「渲染完成」的判据 | F-3；V-3b；§3.1 做法；`demo-code.md:178`「桥内队列长度 1；单页上限 20s；`script` 上限 64 KB；不允许 `wait.selector` 为空」；`demo-code.md:81`「v2 的 `wait.selector` 是「渲染完成」的判据」；`index.md:121`「并发队列长度 1，单页上限 20s」；`index.md:125`「`recipe/schema.ts` 加 v2 分支」 |
+ 
+ **R 计数**：33 条（R-01..R-33），覆盖 F-1..F-8 全部 8 个功能点；每条 R 至少出现在 §2 的一行 V 里，无游离 R。
+ 
+ ---
+ 
+ ## 2 V 覆盖表（验收项 → 折成的 R → 对应 TC）
+ 
+@@ -821,25 +821,25 @@
+ - 预期：`fieldErrors` 逐条渲染成「字段名 + 原因」，面板不出现「通过」字样，也不显示空的导演 / 演员行。
+ - 判据：
+   - 断言名含 `trial shows field errors`：`recipes.js` 里 `fieldErrors` 被读取并渲染（`assert.match(js, /fieldErrors/)`）
+   - 失败态不出现成功文案：对失败分支的模板字符串断言不含「试跑通过」（用固定假 body 跑渲染或断言分支互斥：`ok === false` 时走的是错误分支）
+   - 失败时字段面板不显示 `directors` / `cast` 的值行（空值给占位，不渲染成「导演：undefined」）；断言渲染结果不含 `undefined`
+   - 失败时保存按钮禁用（沿用 P5 既有 `setSaveState`，断言失败分支调用它）
+   - 步骤 4 命中 ≥ 1
+ 
+ #### TC-B4-03 `.json` 导入 v2 配方仍走同一校验，旧拒绝行为不回归（边界）
+ 
+ - 覆盖：R-28（F-7 / V-7）
+ - 批次：B4｜类型：边界｜判据来源：直引（§4 B4「粘贴/导入 v2 配方、试跑字段面板、`.json` 导入校验」`index.md:161`）
+-- 前置：TC-B4-01 通过；P5 已有断言不得破：`apps/pc/test/recipes-page.test.ts:45`「test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {」、`:80`「test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {」
++- 前置：TC-B4-01 通过；P5 已有断言不得破：`apps/pc/test/recipes-page.test.ts:52`「test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {」、`:87`「test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {」
+ - 步骤：
+   1. `cd d:\Seed\video-keeper\apps\pc`
+   2. `node --test test/recipes-page.test.ts; $LASTEXITCODE`
+   3. `Select-String -Path .\test\recipes-page.test.ts -Pattern 'TC-B4-03'`
+   4. `Select-String -Path .\test\recipes-page.test.ts -Pattern 'json import keeps v2 fields'`
+ - 预期：v2 配方的 `.json` 导入不丢 `entry` / `transforms` / `sources`；> 256 KB 与非 UTF-8 仍被拒。
+ - 判据：
+   - 断言名含 `json import keeps v2 fields`：把 `demo-code.md:10-74` 的 v2 全文写成 `.json` 临时文件导入 → 通过校验，且回读的配方对象里 `entry.detail.url`、`fields.title.transforms.length === 2`、`fields.directors.sources.length === 2` 都在
+   - 旧拒绝行为逐条仍绿：超 256 KB 拒、非 UTF-8 拒、多文档拒（`apps/pc/test/recipes-page.test.ts:45` 的 P5 用例不改动且通过）
+   - `id` 冲突时 `-copy` 只试一次仍有效（P5 既有断言不得破）
+   - 边界：只有 `entry`、没有 `list` 的 v2 配方在导入侧不被判「缺 list」（与 TC-B0-01 的口径一致）
+   - 步骤 2 末值 = `0`

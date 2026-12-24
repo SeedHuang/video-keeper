@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DB_FILES, ensureWritableDir, resolveDataRoot } from './paths.ts'
 import { CHAINS } from './migrations/index.ts'
+import { CRAWLER_V2 } from './migrations/crawler.ts'
 
 export interface EnsureResult {
   created: string[]
@@ -24,6 +25,24 @@ function repairOptionalColumns(db: DatabaseSync, file: string): void {
   for (const item of OPTIONAL_COLUMNS[file] ?? []) {
     const columns = db.prepare(`PRAGMA table_info(${item.table})`).all() as { name: string }[]
     if (!columns.some((column) => column.name === item.column)) db.exec(item.ddl)
+  }
+}
+
+/**
+ * 版本号已到目标但表缺失时补齐（幂等）。
+ * 典型场景：`crawler.db` 被写成了别的库的形状，版本号停在 2，
+ * sidecar 启动后 `recoverRunning` 直接报 `no such table: crawl_job` 并退出。
+ */
+const OPTIONAL_TABLES: Record<string, { table: string; ddl: string }[]> = {
+  'crawler.db': [{ table: 'crawl_job', ddl: CRAWLER_V2 }],
+}
+
+function repairOptionalTables(db: DatabaseSync, file: string): void {
+  for (const item of OPTIONAL_TABLES[file] ?? []) {
+    const exists = db
+      .prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(item.table)
+    if (exists === undefined) db.exec(item.ddl)
   }
 }
 
@@ -94,6 +113,7 @@ export function ensureDatabases(root: string): EnsureResult {
           }
         }
         repairOptionalColumns(db, file)
+        repairOptionalTables(db, file)
       } catch (err) {
         throw new Error(`迁移失败：${path}（${(err as Error).message}）`)
       }

@@ -1,0 +1,563 @@
+﻿# review package task-5  BASE=9599368 HEAD=3dc5072
+
+## git log
+3dc5072 feat(p5.1): 桥队列长度 1 与超时/挑战/失败码
+
+## diff --stat
+ apps/pc/src/main/crawler/render-bridge.ts | 155 +++++++++++++++++++----
+ apps/pc/test/render-bridge.test.ts        | 197 +++++++++++++++++++++++++++++-
+ 2 files changed, 327 insertions(+), 25 deletions(-)
+
+## diff -U10
+diff --git a/apps/pc/src/main/crawler/render-bridge.ts b/apps/pc/src/main/crawler/render-bridge.ts
+index fac2202..029f4d1 100644
+--- a/apps/pc/src/main/crawler/render-bridge.ts
++++ b/apps/pc/src/main/crawler/render-bridge.ts
+@@ -6,35 +6,47 @@ export interface Renderer {
+   load(url: string, wait: { selector: string; timeoutMs: number }): Promise<{ finalUrl: string; title: string }>
+   eval(script: string): Promise<unknown>
+   dispose(): Promise<void>
+ }
+ 
+ export interface RenderBridgeOptions {
+   renderer: Renderer
+   /** 缺省随机生成；只经 env 交给 sidecar，不落盘、不进日志 */
+   token?: string
+   host?: string
++  /** 单页上限：`wait.timeoutMs` 超过它一律 400（S-32），缺省 20s */
+   pageTimeoutMs?: number
+   scriptMaxBytes?: number
+-  /** 注入点：日志只记 method/path/status，不记 Authorization */
+-  logger?: (line: { method: string; path: string; status: number }) => void
++  /**
++   * 注入点：日志只记 method/path/status；`error` 仅在 `dispose()` 自身抛错时出现，
++   * 用来留痕又不覆盖本次渲染的结果码
++   */
++  logger?: (line: { method: string; path: string; status: number; error?: string }) => void
+ }
+ 
+ export interface RenderBridge {
+   endpoint: string
+   token: string
+   /** 实际监听地址（`server.address().address`）：与 endpoint 不同源，endpoint 由 host 拼出 */
+   address: string
+   close(): Promise<void>
+ }
+ 
+ const LOOPBACK = '127.0.0.1'
++/** 单页上限 20s（S-32） */
++const DEFAULT_PAGE_TIMEOUT_MS = 20000
++
++type RenderFailureCode = 'E_RENDER_TIMEOUT' | 'E_RENDER_BLOCKED' | 'E_RENDER_FAILED'
++
++type RenderOutcome =
++  | { ok: true; result: unknown; finalUrl: string; title: string }
++  | { ok: false; code: RenderFailureCode; message: string; finalUrl: string; title: string }
+ 
+ function jsonText(body: unknown): string | null {
+   try {
+     return JSON.stringify(body)
+   } catch {
+     return null
+   }
+ }
+ 
+ /** 返回是否写出；`JSON.stringify` 失败（BigInt / 循环引用）回 false，由调用方降级成 500 */
+@@ -89,44 +101,90 @@ function readJson(req: IncomingMessage, limit: number): Promise<Record<string, u
+         const parsed = JSON.parse(text) as unknown
+         resolve(isRecord(parsed) ? parsed : {})
+       } catch (err) {
+         reject(err)
+       }
+     })
+     req.on('error', (err) => reject(err))
+   })
+ }
+ 
++/** 超时只等 `timeoutMs`，到点回 null（不抛），让状态码走 `E_RENDER_TIMEOUT` */
++function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | null> {
++  return new Promise((resolve, reject) => {
++    const timer = setTimeout(() => resolve(null), timeoutMs)
++    timer.unref?.()
++    task.then(
++      (value) => {
++        clearTimeout(timer)
++        resolve(value)
++      },
++      (err) => {
++        clearTimeout(timer)
++        reject(err)
++      },
++    )
++  })
++}
++
++/** 挑战页判定看主机名前缀 `sec.`（S-12），与路径、协议无关 */
++function isChallengeUrl(finalUrl: string): boolean {
++  try {
++    return new URL(finalUrl).hostname.startsWith('sec.')
++  } catch {
++    return false
++  }
++}
++
++/**
++ * 串行队列长度 1（S-13）：`tail` 链保证前一次 `finally`（含 dispose）之后才轮到下一次。
++ * `tail` 吞掉失败，某次请求抛错不会把队列永久卡死。
++ */
++function createRenderQueue() {
++  let tail: Promise<unknown> = Promise.resolve()
++  return function enqueue<T>(task: () => Promise<T>): Promise<{ queuedMs: number; value: T }> {
++    const queuedAt = Date.now()
++    const run = tail.then(async () => {
++      const queuedMs = Date.now() - queuedAt
++      return { queuedMs, value: await task() }
++    })
++    tail = run.catch(() => undefined)
++    return run
++  }
++}
++
+ /**
+  * 主进程渲染桥：只绑回环，只注册 `POST /render`（S-08）。
+  * 每次请求由 `renderer` 新建一个隐藏窗口，`finally` 里销毁（S-14）。
+  */
+ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<RenderBridge> {
+   const host = opts.host ?? LOOPBACK
+   if (host !== LOOPBACK) {
+     // 只允许回环：降低成 '0.0.0.0' 等于把渲染能力暴露到局域网
+     throw new Error(`渲染桥只允许绑回环（loopback）地址 ${LOOPBACK}，收到 host=${host}`)
+   }
+   const token = opts.token ?? randomBytes(24).toString('hex')
+   const scriptMaxBytes = opts.scriptMaxBytes ?? 65536
++  const pageTimeoutMs = opts.pageTimeoutMs ?? DEFAULT_PAGE_TIMEOUT_MS
+   const bodyMaxBytes = scriptMaxBytes + 4096
+   const log = opts.logger ?? (() => {})
+   const renderer = opts.renderer
++  const enqueue = createRenderQueue()
+ 
+   const server = createServer((req, res) => {
+     const method = req.method ?? ''
+     const path = (req.url ?? '/').split('?')[0]
+     // 日志一律在响应写出之后记：避免「日志说成功、客户端没收到」
+-    const reply = (status: number, body: unknown): void => {
++    const reply = (status: number, body: unknown, error?: string): void => {
+       try {
+         if (send(res, status, body)) {
+-          log({ method, path, status })
++          log(error === undefined ? { method, path, status } : { method, path, status, error })
+           return
+         }
+         // 序列化失败（BigInt / 循环引用）降级成固定错误体，不静默当成功
+         send(res, 500, { error: 'E_RENDER_FAILED', message: '响应体无法序列化' })
+         log({ method, path, status: 500 })
+       } catch {
+         /* 连接已断：写不出去就不再抛，浏览器取消请求不该打崩主进程 */
+       }
+     }
+     void (async () => {
+@@ -136,54 +194,107 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
+       }
+       // 401 在 renderer.load 之前返回：鉴权失败一次渲染都不发起（S-09）
+       if (!isAuthorized(req.headers.authorization, token)) {
+         reply(401, { error: 'E_RENDER_UNAUTHORIZED' })
+         return
+       }
+       let raw: Record<string, unknown>
+       try {
+         raw = await readJson(req, bodyMaxBytes)
+       } catch (err) {
+-        reply(400, { error: 'E_RENDER_BAD_REQUEST', message: messageOf(err) })
++        reply(400, { ok: false, code: 'E_RENDER_BAD_REQUEST', message: messageOf(err), queuedMs: 0 })
+         return
+       }
+       const url = typeof raw.url === 'string' ? raw.url : ''
+       const waitRaw = raw.wait
+       const wait = isRecord(waitRaw)
+         ? { selector: String(waitRaw.selector ?? ''), timeoutMs: Number(waitRaw.timeoutMs ?? 0) }
+         : { selector: '', timeoutMs: 0 }
+       const script = typeof raw.script === 'string' ? raw.script : ''
+-      if (Buffer.byteLength(script) > scriptMaxBytes) {
+-        reply(400, { error: 'E_RENDER_BAD_REQUEST', message: `script 不得超过 ${scriptMaxBytes} 字节` })
++      const invalid =
++        !/^https?:\/\//.test(url)
++          ? 'url 必须是 http / https'
++          : wait.selector.trim() === ''
++            ? 'wait.selector 不得为空'
++            : !(wait.timeoutMs > 0) || wait.timeoutMs > pageTimeoutMs
++              ? `wait.timeoutMs 必须在 1–${pageTimeoutMs} 之间`
++              : script.trim() === ''
++                ? 'script 不得为空'
++                : Buffer.byteLength(script) > scriptMaxBytes
++                  ? `script 不得超过 ${scriptMaxBytes} 字节`
++                  : ''
++      if (invalid !== '') {
++        reply(400, { ok: false, code: 'E_RENDER_BAD_REQUEST', message: invalid, queuedMs: 0 })
+         return
+       }
+ 
++      // startedAt 取入队前，durationMs 里扣掉 queuedMs：排队时间不算渲染耗时
+       const startedAt = Date.now()
+-      let page: { finalUrl: string; title: string } | null = null
+-      let result: unknown = null
+-      try {
++      const { queuedMs, value } = await enqueue(async () => {
++        let page: { finalUrl: string; title: string } | null = null
++        let outcome: RenderOutcome
++        let disposeError: string | undefined
+         try {
+-          page = await renderer.load(url, wait)
+-          result = await renderer.eval(script)
++          page = await withTimeout(renderer.load(url, wait), wait.timeoutMs)
++          if (page === null) {
++            outcome = {
++              ok: false,
++              code: 'E_RENDER_TIMEOUT',
++              message: `等待 ${wait.selector} 超时（timeoutMs=${wait.timeoutMs}）`,
++              finalUrl: '',
++              title: '',
++            }
++          } else if (isChallengeUrl(page.finalUrl)) {
++            outcome = {
++              ok: false,
++              code: 'E_RENDER_BLOCKED',
++              message: '站点要求人工验证，已停止该任务',
++              finalUrl: page.finalUrl,
++              title: page.title,
++            }
++          } else {
++            outcome = { ok: true, result: await renderer.eval(script), finalUrl: page.finalUrl, title: page.title }
++          }
++        } catch (err) {
++          outcome = {
++            ok: false,
++            code: 'E_RENDER_FAILED',
++            message: messageOf(err),
++            finalUrl: page === null ? '' : page.finalUrl,
++            title: page === null ? '' : page.title,
++          }
+         } finally {
+-          await renderer.dispose() // 每次 /render 新建，请求结束即销毁（S-14）
++          try {
++            await renderer.dispose() // 每次 /render 新建，请求结束即销毁（S-14）
++          } catch (err) {
++            // 销毁自身抛错只留日志：不能覆盖本次的渲染结果与错误码
++            disposeError = messageOf(err)
++          }
+         }
+-      } catch (err) {
+-        reply(500, { error: 'E_RENDER_FAILED', message: messageOf(err) })
+-        return
+-      }
+-      reply(200, {
+-        ok: true,
+-        result,
+-        finalUrl: page === null ? '' : page.finalUrl,
+-        durationMs: Date.now() - startedAt,
++        return { outcome, disposeError }
+       })
++
++      const durationMs = Date.now() - startedAt - queuedMs
++      reply(
++        200,
++        value.outcome.ok
++          ? { ok: true, result: value.outcome.result, finalUrl: value.outcome.finalUrl, durationMs, queuedMs }
++          : {
++              ok: false,
++              code: value.outcome.code,
++              message: value.outcome.message,
++              finalUrl: value.outcome.finalUrl,
++              title: value.outcome.title,
++              queuedMs,
++            },
++        value.disposeError,
++      )
+     })().catch((err: unknown) => {
+       // 兜底：逃逸异常一律回 500，不能变成 unhandledRejection（Node 24 默认直接结束主进程）
+       if (res.headersSent) return
+       reply(500, { error: 'E_RENDER_FAILED', message: messageOf(err) })
+     })
+   })
+ 
+   await new Promise<void>((resolve) => server.listen(0, host, resolve))
+   const address = server.address() as AddressInfo
+   return {
+diff --git a/apps/pc/test/render-bridge.test.ts b/apps/pc/test/render-bridge.test.ts
+index 2f4c54d..00acf35 100644
+--- a/apps/pc/test/render-bridge.test.ts
++++ b/apps/pc/test/render-bridge.test.ts
+@@ -27,21 +27,21 @@ function fakeRenderer(result: unknown = preset): Fake {
+     async eval() {
+       return result
+     },
+     async dispose() {
+       fake.disposed += 1
+     },
+   }
+   return fake
+ }
+ 
+-type LogLine = { method: string; path: string; status: number }
++type LogLine = { method: string; path: string; status: number; error?: string }
+ 
+ function collector(): { lines: LogLine[]; logger: (line: LogLine) => void } {
+   const lines: LogLine[] = []
+   return { lines, logger: (line) => lines.push(line) }
+ }
+ 
+ async function post(endpoint: string, body: unknown, token?: string) {
+   const headers: Record<string, string> = { 'content-type': 'application/json' }
+   if (token !== undefined) headers.authorization = `Bearer ${token}`
+   const res = await fetch(`${endpoint}/render`, { method: 'POST', headers, body: JSON.stringify(body) })
+@@ -55,25 +55,26 @@ const sample = {
+   script: '() => ({ ok: 1 })',
+ }
+ 
+ test('P5.1 TC-B1-01 render ok shape', async () => {
+   const renderer = fakeRenderer()
+   const bridge = await createRenderBridge({ renderer })
+   try {
+     const res = await post(bridge.endpoint, sample, bridge.token)
+     assert.equal(res.status, 200)
+     assert.equal(res.body.ok, true)
+-    assert.deepEqual(Object.keys(res.body).sort(), ['durationMs', 'finalUrl', 'ok', 'result'])
++    assert.deepEqual(Object.keys(res.body).sort(), ['durationMs', 'finalUrl', 'ok', 'queuedMs', 'result'])
+     assert.deepEqual(res.body.result, preset, 'result 原样返回（中文与嵌套对象不被转义损坏）')
+     assert.equal(res.body.finalUrl, sample.url)
+     assert.equal(typeof res.body.durationMs, 'number')
+     assert.ok((res.body.durationMs as number) >= 0)
++    assert.equal(res.body.queuedMs, 0, '单请求无争用，queuedMs 为 0')
+   } finally {
+     await bridge.close()
+   }
+ })
+ 
+ test('P5.1 TC-B1-01 window per request', async () => {
+   const renderer = fakeRenderer()
+   const bridge = await createRenderBridge({ renderer })
+   try {
+     await post(bridge.endpoint, sample, bridge.token)
+@@ -118,21 +119,23 @@ test('P5.1 TC-B1-01 unserializable result degrades to 500', async () => {
+ test('P5.1 TC-B1-01 script over limit is 400', async () => {
+   const renderer = fakeRenderer()
+   const bridge = await createRenderBridge({ renderer })
+   try {
+     const res = await post(
+       bridge.endpoint,
+       { ...sample, script: `() => '${'x'.repeat(65536)}'` },
+       bridge.token,
+     )
+     assert.equal(res.status, 400, 'script 超过 65536 字节回 400')
+-    assert.equal(res.body.error, 'E_RENDER_BAD_REQUEST')
++    assert.equal(res.body.ok, false)
++    assert.equal(res.body.code, 'E_RENDER_BAD_REQUEST')
++    assert.equal(res.body.queuedMs, 0, '未入队的失败体也带 queuedMs')
+     assert.equal(renderer.loaded, 0, '越界不新建窗口')
+   } finally {
+     await bridge.close()
+   }
+ })
+ 
+ test('P5.1 TC-B1-08 binds loopback only', async () => {
+   const bridge = await createRenderBridge({ renderer: fakeRenderer() })
+   try {
+     assert.match(bridge.endpoint, /^http:\/\/127\.0\.0\.1:\d+$/)
+@@ -205,10 +208,198 @@ test('P5.1 TC-B1-02 rejects empty token head', async () => {
+   const bridge = await createRenderBridge({ renderer })
+   try {
+     const res = await post(bridge.endpoint, sample, '')
+     assert.equal(res.status, 401)
+     assert.equal(res.body.error, 'E_RENDER_UNAUTHORIZED')
+     assert.equal(renderer.loaded, 0, 'no render on empty bearer')
+   } finally {
+     await bridge.close()
+   }
+ })
++
++type Step = 'ok' | 'timeout' | 'blocked' | 'load-error' | 'eval-error'
++
++function scriptedRenderer(steps: Step[], opts: { delayMs?: number } = {}) {
++  const delayMs = opts.delayMs ?? 0
++  const fake = fakeRenderer()
++  let index = 0
++  const started: number[] = []
++  const ended: number[] = []
++  let active = 0
++  let maxActive = 0
++  fake.load = async (url) => {
++    const step = steps[Math.min(index, steps.length - 1)]
++    index += 1
++    fake.created += 1
++    fake.loaded += 1
++    started.push(Date.now())
++    active += 1
++    maxActive = Math.max(maxActive, active)
++    try {
++      if (step === 'timeout') {
++        await new Promise((resolve) => setTimeout(resolve, 40))
++        return { finalUrl: url, title: '豆瓣电影' }
++      }
++      if (step === 'blocked') return { finalUrl: 'https://sec.douban.com/c?r=1', title: '豆瓣' }
++      if (step === 'load-error') throw new Error('net::ERR_NAME_NOT_RESOLVED')
++      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs))
++      return { finalUrl: url, title: '豆瓣电影' }
++    } finally {
++      active -= 1
++      ended.push(Date.now())
++    }
++  }
++  fake.eval = async () => {
++    if (steps[Math.min(index - 1, steps.length - 1)] === 'eval-error') throw new Error('script error')
++    return { title: '肖申克的救赎' }
++  }
++  return { fake, started, ended, maxActive: () => maxActive }
++}
++
++test('P5.1 TC-B1-03 timeout code', async () => {
++  const { fake } = scriptedRenderer(['timeout'])
++  const bridge = await createRenderBridge({ renderer: fake, pageTimeoutMs: 20 })
++  try {
++    const res = await post(bridge.endpoint, { ...sample, wait: { selector: '#info', timeoutMs: 20 } }, bridge.token)
++    assert.equal(res.status, 200)
++    assert.equal(res.body.ok, false, 'timeout code')
++    assert.equal(res.body.code, 'E_RENDER_TIMEOUT')
++    assert.match(String(res.body.message), /#info/)
++    assert.equal(typeof res.body.queuedMs, 'number', 'timeout response has queuedMs')
++    assert.equal(fake.created, 1, 'dispose called once')
++    assert.equal(fake.disposed, 1)
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-04 queue continues after timeout', async () => {
++  const { fake } = scriptedRenderer(['timeout', 'ok'])
++  const bridge = await createRenderBridge({ renderer: fake })
++  try {
++    const first = await post(bridge.endpoint, { ...sample, wait: { selector: '#info', timeoutMs: 20 } }, bridge.token)
++    const second = await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(first.body.code, 'E_RENDER_TIMEOUT')
++    assert.equal(second.body.ok, true, 'queue continues after timeout')
++    assert.equal(typeof second.body.queuedMs, 'number', 'second request queuedMs valid')
++    assert.equal(second.body.queuedMs, 0, '串行无争用不计排队时间')
++    assert.equal(fake.created, 2, 'dispose balanced after timeout')
++    assert.equal(fake.disposed, 2)
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-05 blocked on sec domain', async () => {
++  const { fake } = scriptedRenderer(['blocked'])
++  const bridge = await createRenderBridge({ renderer: fake })
++  try {
++    const res = await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(res.body.code, 'E_RENDER_BLOCKED', 'blocked on sec domain')
++    assert.match(String(res.body.finalUrl), /^https:\/\/sec\./)
++    assert.match(String(res.body.message), /人工验证/)
++    assert.equal(fake.loaded, 1, 'no retry on blocked')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-05 normal domain is not blocked', async () => {
++  const { fake } = scriptedRenderer(['ok'])
++  const bridge = await createRenderBridge({ renderer: fake })
++  try {
++    const res = await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(res.body.ok, true, '正常域不判 blocked')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-06 concurrency is one', async () => {
++  const { fake, started, ended, maxActive } = scriptedRenderer(['ok', 'ok'], { delayMs: 30 })
++  const bridge = await createRenderBridge({ renderer: fake })
++  try {
++    const [a, b] = await Promise.all([post(bridge.endpoint, sample, bridge.token), post(bridge.endpoint, sample, bridge.token)])
++    assert.equal(a.body.ok, true)
++    assert.equal(b.body.ok, true)
++    assert.ok(started[1] >= ended[0], 'concurrency is one')
++    assert.equal(maxActive(), 1, 'maxActive is one')
++    assert.ok((b.body.queuedMs as number) > 0, '第二个请求确实排过队')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-07 failed on navigation error', async () => {
++  const { fake } = scriptedRenderer(['load-error', 'eval-error'])
++  const bridge = await createRenderBridge({ renderer: fake })
++  try {
++    const first = await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(first.body.code, 'E_RENDER_FAILED', 'failed on navigation error')
++    const second = await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(second.body.code, 'E_RENDER_FAILED', 'failed on script throw')
++    assert.match(String(second.body.message), /script error/)
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-07 dispose throw does not override render code', async () => {
++  const renderer = fakeRenderer()
++  const { lines, logger } = collector()
++  renderer.eval = async () => {
++    throw new Error('脚本解析失败')
++  }
++  renderer.dispose = async () => {
++    throw new Error('窗口已崩溃')
++  }
++  const bridge = await createRenderBridge({ renderer, logger })
++  try {
++    const res = await post(bridge.endpoint, sample, bridge.token)
++    assert.equal(res.status, 200)
++    assert.equal(res.body.code, 'E_RENDER_FAILED', 'dispose 抛错不覆盖渲染错误码')
++    assert.match(String(res.body.message), /脚本解析失败/)
++    assert.equal(lines.length, 1, '每个请求只记一行日志')
++    assert.equal(lines[0].status, 200)
++    assert.match(String(lines[0].error), /窗口已崩溃/, 'dispose 抛错只进日志')
++  } finally {
++    await bridge.close()
++  }
++})
++
++test('P5.1 TC-B1-07 invalid request returns failure body', async () => {
++  const renderer = fakeRenderer()
++  const { lines, logger } = collector()
++  const bridge = await createRenderBridge({ renderer, pageTimeoutMs: 1000, logger })
++  try {
++    const cases: Array<{ name: string; body: unknown }> = [
++      { name: 'url 非 http', body: { ...sample, url: 'movie.douban.com/subject/1292052/' } },
++      { name: 'wait.selector 为空', body: { ...sample, wait: { selector: '  ', timeoutMs: 20 } } },
++      { name: 'wait.timeoutMs 超 pageTimeoutMs', body: { ...sample, wait: { selector: '#info', timeoutMs: 1001 } } },
++      { name: 'wait.timeoutMs 非正', body: { ...sample, wait: { selector: '#info', timeoutMs: 0 } } },
++      { name: 'script 为空', body: { ...sample, script: '' } },
++    ]
++    for (const item of cases) {
++      const res = await post(bridge.endpoint, item.body, bridge.token)
++      assert.equal(res.status, 400, item.name)
++      assert.equal(res.body.ok, false, item.name)
++      assert.equal(res.body.code, 'E_RENDER_BAD_REQUEST', item.name)
++      assert.equal(res.body.queuedMs, 0, `${item.name}：未入队 queuedMs 为 0`)
++      assert.equal(typeof res.body.message, 'string', item.name)
++    }
++    const badJson = await fetch(`${bridge.endpoint}/render`, {
++      method: 'POST',
++      headers: { 'content-type': 'application/json', authorization: `Bearer ${bridge.token}` },
++      body: '{',
++    })
++    assert.equal(badJson.status, 400, '坏 JSON 同样回失败体')
++    const badBody = (await badJson.json()) as Record<string, unknown>
++    assert.equal(badBody.ok, false)
++    assert.equal(badBody.code, 'E_RENDER_BAD_REQUEST')
++    assert.equal(badBody.queuedMs, 0)
++    assert.equal(renderer.created, 0, '越界一律不新建窗口')
++    assert.deepEqual(lines.at(-1), { method: 'POST', path: '/render', status: 400 })
++  } finally {
++    await bridge.close()
++  }
++})
++

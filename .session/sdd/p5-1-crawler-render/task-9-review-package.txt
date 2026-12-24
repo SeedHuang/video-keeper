@@ -1,0 +1,237 @@
+﻿# review package task-9  BASE=26082d5 HEAD=7bd53ae
+
+## git log
+7bd53ae feat(p5.1): 两处 415 改为受 KEEPER_BROWSER_ENGINE 控制
+
+## diff --stat
+ apps/crawler/src/http/routes/jobs.ts       |  9 ++-
+ apps/crawler/src/http/routes/validate.ts   |  5 ++
+ apps/crawler/test/validate-browser.test.ts | 93 +++++++++++++++++++++++++++++-
+ 3 files changed, 104 insertions(+), 3 deletions(-)
+
+## diff -U10
+diff --git a/apps/crawler/src/http/routes/jobs.ts b/apps/crawler/src/http/routes/jobs.ts
+index 3100a71..bacdace 100644
+--- a/apps/crawler/src/http/routes/jobs.ts
++++ b/apps/crawler/src/http/routes/jobs.ts
+@@ -1,16 +1,17 @@
+ import { randomUUID } from 'node:crypto'
+ import type { DatabaseSync } from 'node:sqlite'
+ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
++import { isBrowserEngineEnabled } from '../../flags.ts'
+ import { runJob } from '../../job/scheduler.ts'
+ import { getJobRow, jobCounts, pauseAll, transition, type JobAction } from '../../job/state.ts'
+-import type { Recipe } from '../../recipe/schema.ts'
++import { isRecipeV2, type Recipe } from '../../recipe/schema.ts'
+ import { errorReply, type EngineDeps, type HttpReply, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ /** 任务创建时的配方快照：源配方被删也能把运行中任务跑完（进程内即够） */
+ const recipeSnapshots = new Map<string, Recipe>()
+ 
+ function startJob(
+@@ -79,21 +80,25 @@ export function jobRoutes(engine: EngineDeps): Route[] {
+       handler: (ctx) => {
+         const body = asRecord(ctx.body)
+         const sourceId = typeof body.sourceId === 'string' ? body.sourceId : ''
+         const url = typeof body.url === 'string' ? body.url : ''
+         if (!/^https?:\/\//.test(url)) {
+           return errorReply(400, 'bad_request', '入口必须是 http / https')
+         }
+         const source = getSourceRow(ctx.db, sourceId)
+         if (!source) return errorReply(404, 'not_found', `配方不存在：${sourceId}`)
+         const recipe = parseRecipeRow(source)
+-        if (recipe.engine === 'browser') return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装')
++        // S-17：v2 的 browser 默认放行；开关关掉才恢复到 415。v1 的 browser 照旧不支持
++        if (isRecipeV2(recipe) && recipe.engine.type === 'browser' && !isBrowserEngineEnabled()) {
++          return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎已按开关关闭，请开 KEEPER_BROWSER_ENGINE')
++        }
++        if (!isRecipeV2(recipe) && recipe.engine === 'browser') return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装')
+ 
+         const draftId = typeof body.draftId === 'string' ? body.draftId : ''
+         const draft = draftId === '' ? null : engine.drafts.get(draftId)
+         if (!draft) {
+           return errorReply(422, 'E_DRAFT_REQUIRED', '必须先干跑，并用 10 分钟内的 draftId 提交')
+         }
+         if (draft.sourceId !== null && draft.sourceId !== sourceId) {
+           return errorReply(422, 'E_DRAFT_MISMATCH', 'draftId 不属于这个配方')
+         }
+         if (draft.url !== url) {
+diff --git a/apps/crawler/src/http/routes/validate.ts b/apps/crawler/src/http/routes/validate.ts
+index 96be405..3c9bc7b 100644
+--- a/apps/crawler/src/http/routes/validate.ts
++++ b/apps/crawler/src/http/routes/validate.ts
+@@ -1,13 +1,14 @@
+ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
+ import { buildFields, normalizeFromRender } from '../../engine/browser.ts'
+ import { dryRun, dryRunTimeoutFor, withTimeout } from '../../engine/runner.ts'
++import { isBrowserEngineEnabled } from '../../flags.ts'
+ import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
+ import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
+ import { errorReply, type EngineDeps, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ /** 干跑：带 / 不带 `yaml` 是同一接口、同一 `draftId` 池（Q-1 强制） */
+ export function validateRoute(engine: EngineDeps): Route {
+@@ -49,20 +50,24 @@ export function validateRoute(engine: EngineDeps): Route {
+             samples: [],
+             selectorErrors: [],
+             fieldErrors: [],
+             recipeErrors,
+           },
+         }
+       }
+ 
+       // v2 的 browser 配方走渲染通道（S-18）：桥的失败码原样透传，不吞成 E_INTERNAL
+       if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
++        // S-17 回滚开关：关掉时恢复到「不支持」，不放行干跑
++        if (!isBrowserEngineEnabled()) {
++          return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎已按开关关闭，请开 KEEPER_BROWSER_ENGINE')
++        }
+         const render = engine.render
+         if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
+         // S-16：渲染还没回来时拿不到 queuedMs，入队前的预算按 0 算（= wait.timeoutMs + 5000）；
+         // 预算必须真参与竞速，否则只是个印在响应里的数字
+         const limitMs = dryRunTimeoutFor(recipe)
+         const outcome = await withTimeout(render(recipe, url), limitMs)
+         if (outcome === 'timeout') {
+           const built = buildFields(recipe, {})
+           return {
+             status: 200,
+diff --git a/apps/crawler/test/validate-browser.test.ts b/apps/crawler/test/validate-browser.test.ts
+index d61bead..e97b533 100644
+--- a/apps/crawler/test/validate-browser.test.ts
++++ b/apps/crawler/test/validate-browser.test.ts
+@@ -1,13 +1,13 @@
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
+-import { startHarness, client } from './support.ts'
++import { startHarness, client, validRecipeYaml } from './support.ts'
+ import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
+ import { dryRunTimeoutFor } from '../src/engine/runner.ts'
+ import { normalizeRecipe } from '../src/recipe/normalize.ts'
+ import type { RecipeV2 } from '../src/recipe/schema.ts'
+ 
+ const DETAIL_URL = 'https://movie.douban.com/subject/1292052/'
+ 
+ const v2Yaml = `id: douban-subject
+ name: 豆瓣详情
+ engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
+@@ -47,20 +47,111 @@ const browserRecipe = {
+ }
+ 
+ function bridgeDeps(body: Record<string, unknown>, status = 200) {
+   return {
+     endpoint: 'http://127.0.0.1:1',
+     token: 't',
+     fetchJson: async () => ({ status, text: async () => JSON.stringify(body) }),
+   }
+ }
+ 
++const fakeRender = async () => ({ ok: true as const, raw: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 10 })
++
++test('P5.1 TC-B2-02 browser off returns 415', async () => {
++  const h = await startHarness({ render: fakeRender })
++  process.env.KEEPER_BROWSER_ENGINE = '0'
++  try {
++    const post = client(h)
++    const dry = await post('POST', '/sources/validate', { yaml: v2Yaml, url: DETAIL_URL })
++    assert.equal(dry.status, 415, 'browser off returns 415')
++    assert.equal(dry.body.error, 'E_UNSUPPORTED')
++    assert.match(String(dry.body.message ?? ''), /开关/, 'message 说明已按开关关闭')
++    const http = await post('POST', '/sources/validate', { yaml: validRecipeYaml(), url: 'https://example.com/list?page=1' })
++    assert.equal(http.status, 200, 'v1 http 不受 browser 开关影响')
++  } finally {
++    delete process.env.KEEPER_BROWSER_ENGINE
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-02 browser on by default returns 200', async () => {
++  const h = await startHarness({ render: fakeRender })
++  try {
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: DETAIL_URL })
++    assert.equal(res.status, 200)
++    assert.equal(res.body.error, undefined)
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-02 job creation for v2 browser passes by default', async () => {
++  const h = await startHarness({ render: fakeRender })
++  try {
++    const post = client(h)
++    const created = await post('POST', '/sources', { yaml: v2Yaml })
++    assert.equal(created.status, 200, 'v2 browser 配方可落库')
++    const dry = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
++    assert.equal(dry.status, 200, '开关默认开时干跑放行')
++    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: DETAIL_URL, draftId: dry.body.draftId })
++    assert.equal(job.status, 200, '建任务不再 415')
++    assert.equal(job.body.error, undefined, 'no E_UNSUPPORTED')
++    assert.equal(typeof job.body.id, 'string', '任务已建')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-02 job creation returns 415 when browser off', async () => {
++  const h = await startHarness({ render: fakeRender })
++  try {
++    const post = client(h)
++    const created = await post('POST', '/sources', { yaml: v2Yaml })
++    assert.equal(created.status, 200)
++    const dry = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
++    assert.equal(dry.status, 200, '开关开时干跑放行')
++    process.env.KEEPER_BROWSER_ENGINE = '0'
++    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: DETAIL_URL, draftId: dry.body.draftId })
++    assert.equal(job.status, 415, 'browser off: 建任务 415')
++    assert.equal(job.body.error, 'E_UNSUPPORTED')
++    assert.match(String(job.body.message ?? ''), /开关/, 'message 说明已按开关关闭')
++  } finally {
++    delete process.env.KEEPER_BROWSER_ENGINE
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-02 v1 browser stays 415 with switch on and off', async () => {
++  const h = await startHarness()
++  try {
++    const post = client(h)
++    const created = await post('POST', '/sources', { yaml: validRecipeYaml({ engine: 'browser' }) })
++    assert.equal(created.status, 200, 'v1 browser 配方可落库')
++    const dryOn = await post('POST', '/sources/validate', { sourceId: 'probe-site', url: 'https://example.com/list?page=1' })
++    assert.equal(dryOn.status, 415, 'v1 browser 干跑恒 415（开关默认开）')
++    assert.equal(dryOn.body.error, 'E_UNSUPPORTED')
++    const jobOn = await post('POST', '/jobs', { sourceId: 'probe-site', url: 'https://example.com/list?page=1', draftId: 'draft-x' })
++    assert.equal(jobOn.status, 415, 'v1 browser 建任务恒 415（开关默认开）')
++    process.env.KEEPER_BROWSER_ENGINE = '0'
++    try {
++      const dryOff = await post('POST', '/sources/validate', { sourceId: 'probe-site', url: 'https://example.com/list?page=1' })
++      assert.equal(dryOff.status, 415, 'v1 browser 干跑恒 415（开关关）')
++      const jobOff = await post('POST', '/jobs', { sourceId: 'probe-site', url: 'https://example.com/list?page=1', draftId: 'draft-x' })
++      assert.equal(jobOff.status, 415, 'v1 browser 建任务恒 415（开关关）')
++    } finally {
++      delete process.env.KEEPER_BROWSER_ENGINE
++    }
++  } finally {
++    await h.close()
++  }
++})
++
+ test('P5.1 TC-B2-01 browser dry run returns 200', async () => {
+   const h = await startHarness({
+     render: async () => ({ ok: true, raw: { h1: ['肖申克的救赎'] }, finalUrl: 'https://movie.douban.com/subject/1292052/', durationMs: 900 }),
+   })
+   try {
+     const post = client(h)
+     const res = await post('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
+     assert.equal(res.status, 200)
+     assert.equal(res.body.error, undefined, 'no E_UNSUPPORTED')
+     assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, 0)

@@ -1,0 +1,193 @@
+﻿# re-review task-1 round 1  FIX_BASE=b92d227 HEAD=e95b27a
+
+## git log
+e95b27a fix(p5.1): v2 engine 形态收口与字段级错误不短路
+
+## diff --stat
+ apps/crawler/src/recipe/schema.ts   | 29 ++++++++++++--------
+ apps/crawler/test/recipe-v2.test.ts | 54 +++++++++++++++++++++++++++++++++++++
+ 2 files changed, 72 insertions(+), 11 deletions(-)
+
+## diff -U10
+diff --git a/apps/crawler/src/recipe/schema.ts b/apps/crawler/src/recipe/schema.ts
+index b12afb0..72c803e 100644
+--- a/apps/crawler/src/recipe/schema.ts
++++ b/apps/crawler/src/recipe/schema.ts
+@@ -127,44 +127,52 @@ export function validateRecipe(input: unknown): SchemaResult {
+ 
+   const name = input.name
+   if (typeof name !== 'string' || name.trim().length === 0 || name.trim().length > NAME_MAX_LENGTH) {
+     add('name', `name 必填且不超过 ${NAME_MAX_LENGTH} 字`)
+   }
+ 
+   const match = input.match
+   if (match !== undefined && typeof match !== 'string') add('match', 'match 必须是字符串')
+ 
+   const engine = input.engine
++  const entryRaw = input.entry
++  // v2 形态的判据：写了 `entry` 或把 `engine` 写成对象（v1 的 engine 恒为字符串）
++  const v2Form = v2 && (entryRaw !== undefined || isRecord(engine))
++  const entryOk = v2Form && isRecord(entryRaw) && isRecord(entryRaw.detail) && nonEmptyString(entryRaw.detail.url)
++  if (v2Form && !entryOk) add('entry', 'entry.detail.url 必填')
++  const useList = !v2Form || !entryOk
++  if (v2Form && entryOk && isRecord(input.list)) add('entry', 'list 与 entry.detail 必须恰好出现一个')
++
+   if (typeof engine === 'string') {
+-    if (!(RECIPE_ENGINES as readonly string[]).includes(engine)) add('engine', `engine 只能是 ${RECIPE_ENGINES.join(' / ')}`)
++    if (!(RECIPE_ENGINES as readonly string[]).includes(engine)) {
++      add('engine', `engine 只能是 ${RECIPE_ENGINES.join(' / ')}`)
++    } else if (v2Form && engine === 'browser') {
++      // v2 的 browser 必须带 wait，字符串写法给不出 wait，故不合成 `{ type: 'browser' }`
++      add('engine.wait', 'browser 引擎必须给 wait.selector 与 wait.timeoutMs')
++    }
+   } else if (isRecord(engine) && (engine.type === 'http' || engine.type === 'browser')) {
+-    if (engine.type === 'browser') {
++    if (!v2) {
++      // 回滚：开关关闭时对象形态不认，免得对象 engine 被当成 v1 `Recipe` 的字符串引擎
++      add('engine', `engine 只能是 ${RECIPE_ENGINES.join(' / ')}`)
++    } else if (engine.type === 'browser') {
+       const wait = engine.wait
+       if (!isRecord(wait)) {
+         add('engine.wait', 'browser 引擎必须给 wait.selector 与 wait.timeoutMs')
+       } else {
+         if (!nonEmptyString(wait.selector)) add('engine.wait.selector', 'wait.selector 必填')
+         if (typeof wait.timeoutMs !== 'number' || !(wait.timeoutMs > 0)) add('engine.wait.timeoutMs', 'wait.timeoutMs 必须是正数')
+       }
+     }
+   } else {
+     add('engine', `engine 只能是 ${RECIPE_ENGINES.join(' / ')} 或 { type, wait }`)
+   }
+ 
+-  const entryRaw = input.entry
+-  // v2 形态的判据：写了 `entry` 或把 `engine` 写成对象（v1 的 engine 恒为字符串）
+-  const v2Form = v2 && (entryRaw !== undefined || isRecord(engine))
+-  const entryOk = v2Form && isRecord(entryRaw) && isRecord(entryRaw.detail) && nonEmptyString(entryRaw.detail.url)
+-  if (v2Form && !entryOk) add('entry', 'entry.detail.url 必填')
+-  const useList = !v2Form || !entryOk
+-  if (v2Form && entryOk && isRecord(input.list)) add('entry', 'list 与 entry.detail 必须恰好出现一个')
+-
+   const list = input.list
+   let listUrl = ''
+   let listItem = ''
+   let pagination: RecipePagination | undefined
+   if (useList) {
+     if (!isRecord(list)) {
+       add('list', 'list 必填')
+     } else {
+       if (!nonEmptyString(list.url) || (!list.url.includes('{page}') && !list.url.includes('{cursor}'))) {
+         add('list.url', 'list.url 必须含 {page} 或 {cursor} 占位符')
+@@ -203,21 +211,20 @@ export function validateRecipe(input: unknown): SchemaResult {
+   } else {
+     for (const [key, rawField] of Object.entries(rawFields)) {
+       const at = `fields.${key}`
+       if (!isRecord(rawField)) {
+         add(at, '字段定义必须是键值映射')
+         continue
+       }
+       if (v2Form) {
+         if (typeof rawField.from !== 'string' || !(FIELD_V2_FROM as readonly string[]).includes(rawField.from)) {
+           add(`${at}.from`, `取数方式只能是 ${FIELD_V2_FROM.join(' / ')}`)
+-          continue
+         }
+         for (const [i, rawTransform] of (Array.isArray(rawField.transforms) ? rawField.transforms : []).entries()) {
+           const transform = String(rawTransform)
+           const colon = transform.indexOf(':')
+           const transformName = colon < 0 ? transform : transform.slice(0, colon)
+           if (!(FIELD_V2_TRANSFORMS as readonly string[]).includes(transformName)) {
+             add(`${at}.transforms[${i}]`, `未知变换：${transformName}`)
+           } else if (transformName === 'removePattern' && !validPattern(transform.slice(colon + 1))) {
+             add(`${at}.transforms[${i}]`, `removePattern 的正则不合法：${transform.slice(colon + 1)}`)
+           }
+diff --git a/apps/crawler/test/recipe-v2.test.ts b/apps/crawler/test/recipe-v2.test.ts
+index 555cd31..852ec80 100644
+--- a/apps/crawler/test/recipe-v2.test.ts
++++ b/apps/crawler/test/recipe-v2.test.ts
+@@ -57,20 +57,56 @@ test('P5.1 TC-B0-02 unknown transform keyPath', () => {
+   assert.equal(bad.ok, false)
+   if (!bad.ok) assert.ok(bad.errors.some((e) => e.keyPath === 'fields.title.transforms[0]'), 'unknown transform keyPath')
+   const scopeMissing = checkRecipeObject({ ...v2Sample, fields: { cast: { from: 'css', scopeList: { item: 'span' }, key: 'name' } } })
+   if (!scopeMissing.ok) assert.ok(scopeMissing.errors.some((e) => e.keyPath === 'fields.cast.selector'))
+   const badOp = checkRecipeObject({ ...v2Sample, fields: { cast: { from: 'css', scopeList: { selector: 'ul', item: 'li' }, where: { role: 'eq' }, key: 'name' } } })
+   if (!badOp.ok) assert.ok(badOp.errors.some((e) => e.keyPath === 'fields.cast.where.role'))
+   const noKey = checkRecipeObject({ ...v2Sample, fields: { characters: { from: 'css', scopeList: { selector: 'ul', item: 'li' } } } })
+   if (!noKey.ok) assert.ok(noKey.errors.some((e) => e.keyPath === 'fields.characters.key'))
+ })
+ 
++test('P5.1 TC-B0-02 unknown transform name keyPath', () => {
++  // 白名单外的变换名（`takeLatin` 属 demo 清单，实现清单里没有）落在第 0 项
++  const bad = checkRecipeObject({
++    ...v2Sample,
++    fields: { ...v2Sample.fields, title: { from: 'css', selector: 'h1', transforms: ['takeLatin'] } },
++  })
++  assert.equal(bad.ok, false)
++  if (!bad.ok) assert.ok(bad.errors.some((e) => e.keyPath === 'fields.title.transforms[0]'), 'unknown transform name keyPath')
++})
++
++test('P5.1 TC-B0-02 multi errors collected', () => {
++  const many = checkRecipeObject({
++    ...v2Sample,
++    fields: {
++      title: { from: 'regex', selector: 'h1', transforms: ['takeLatin'], pattern: '(', type: 'percent' },
++      poster: { from: 'attr', selector: '#mainpic img' },
++    },
++  })
++  assert.equal(many.ok, false)
++  if (!many.ok) {
++    assert.ok(many.errors.length >= 3, `errors 一次收齐多条：${many.errors.length}`)
++    for (const keyPath of ['fields.title.from', 'fields.title.transforms[0]', 'fields.title.pattern', 'fields.title.type']) {
++      assert.ok(many.errors.some((e) => e.keyPath === keyPath), `同一字段内不短路：${keyPath}`)
++    }
++  }
++})
++
++test('P5.1 TC-B0-02 string browser engine rejected in v2', () => {
++  // v2 的 browser 必须给 wait；字符串写法合成不出 wait，直接拒，不许降级成 { type: 'browser' }
++  const bad = checkRecipeObject({ ...v2Sample, engine: 'browser' })
++  assert.equal(bad.ok, false)
++  if (!bad.ok) {
++    assert.ok(bad.errors.some((e) => e.keyPath === 'engine' || e.keyPath === 'engine.wait'), 'string browser engine rejected')
++  }
++})
++
+ test('P5.1 TC-B0-04 attr both spellings same value', () => {
+   // `findElements` 是极简选择器：只认有闭合标签的元素，故快照写成成对形态（`<img …></img>`）
+   const snapshot = '<img id="mainpic" src="https://img.example.com/p.jpg"></img>'
+   const v1 = checkRecipeObject({ ...v2Sample, fields: { poster: { from: 'css', type: 'attr', selector: 'img', attr: 'src' } } })
+   const v2 = checkRecipeObject({ ...v2Sample, fields: { poster: { from: 'attr', selector: 'img', attr: 'src' } } })
+   assert.equal(v1.ok, true, 'attr both spellings same value')
+   assert.equal(v2.ok, true, 'attr both spellings same value')
+   const readAttr = (selector: string): string | null => {
+     const found = findElements(snapshot, selector)
+     const m = found.length === 0 ? null : /\bsrc\s*=\s*"([^"]*)"/.exec(found[0].attrs)
+@@ -91,13 +127,31 @@ test('P5.1 TC-B0-05 v2 off falls back to v1', () => {
+   process.env.KEEPER_RECIPE_V2 = '0'
+   try {
+     const checked = checkRecipeObject(v2Sample)
+     assert.equal(checked.ok, false)
+     if (!checked.ok) assert.ok(checked.errors.some((e) => e.keyPath === 'list'), 'v2 off falls back to v1')
+   } finally {
+     delete process.env.KEEPER_RECIPE_V2
+   }
+ })
+ 
++test('P5.1 TC-B0-05 v2 off rejects object engine', () => {
++  // 开关关闭时对象形态不认：否则对象 engine 会被塞进 v1 Recipe，下游 `engine === 'browser'` 恒 false
++  process.env.KEEPER_RECIPE_V2 = '0'
++  try {
++    const v1Shape = {
++      ...v2Sample,
++      entry: undefined,
++      list: { url: 'https://example.com/l?page={page}', item: '.item' },
++      fields: { title: { from: 'css', selector: 'h1' } },
++    }
++    const checked = checkRecipeObject(v1Shape)
++    assert.equal(checked.ok, false, 'v2 off rejects object engine')
++    if (!checked.ok) assert.ok(checked.errors.some((e) => e.keyPath === 'engine'), 'v2 off rejects object engine')
++  } finally {
++    delete process.env.KEEPER_RECIPE_V2
++  }
++})
++
+ test('P5.1 TC-B0-05 v2 on by default', () => {
+   assert.equal(checkRecipeObject(v2Sample).ok, true, 'v2 on by default')
+ })

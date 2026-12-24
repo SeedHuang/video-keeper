@@ -18,14 +18,16 @@ function blockOf(id: string): string {
 }
 
 test('P5 TC-B4-01 four tabs with data counts, quota bar only on subtitles', () => {
+  // 页签与计数占位由 ui/tabs.js 产出，页面只给挂载点与页签模型
+  assert.ok(html.includes('id="tabs"'), 'four tabs：缺页签挂载点')
+  assert.ok(js.includes("mountTabs('tabs'"), 'four tabs：页签未交给 tab 组件')
   for (const tab of ['jobs', 'pending', 'subtitles', 'sources']) {
-    assert.ok(html.includes(`data-tab="${tab}"`), `four tabs：缺 ${tab} Tab`)
+    assert.ok(js.includes(`value: '${tab}'`), `four tabs：缺 ${tab} Tab`)
   }
-  for (const id of ['count-jobs', 'count-pending', 'count-subtitles', 'count-sources']) {
-    assert.ok(html.includes(`id="${id}"`), `four tabs：缺计数占位 ${id}`)
-    assert.ok(html.includes(`data-count="0"`), 'four tabs：计数由数据填充（data-count 占位）')
-  }
-  assert.ok(!/id="count-jobs">0</.test(html), '计数不是硬编码数字')
+  const tabsSource = readFileSync(join(root, 'apps', 'pc', 'src', 'renderer', 'ui', 'tabs.js'), 'utf8')
+  assert.ok(tabsSource.includes('data-count="'), 'four tabs：计数由数据填充（data-count 占位）')
+  assert.ok(tabsSource.includes('—'), 'four tabs：未加载时计数显示 —')
+  assert.ok(!/class="tab active"[^>]*>0</.test(html), '计数不是硬编码数字')
 
   assert.ok(html.includes('id="quota-bar"'), '缺配额条')
   assert.match(js, /state\.activeTab === 'subtitles'/, 'quota bar only on subtitles')
@@ -57,7 +59,7 @@ test('P5 TC-B4-02 subtitle tab disabled without token, zero requests', () => {
 test('P5 TC-B4-03 badge excludes running, counts share same query', () => {
   assert.equal((js.match(/\/api\/crawler\/overview/g) ?? []).length, 1, 'counts share same query：只查一次 overview')
   assert.match(js, /state\.overview/, 'Tab 计数读同一份 overview')
-  assert.match(js, /badge\.hidden = total === 0/, '计数为 0 时不显示角标')
+  assert.match(js, /\.hidden = total === 0/, '计数为 0 时不显示角标')
 
   const badge = /function badgeCount\(counts\) \{[\s\S]*?\n\}/.exec(js)
   assert.ok(badge !== null)
@@ -66,6 +68,29 @@ test('P5 TC-B4-03 badge excludes running, counts share same query', () => {
   assert.match(badge[0], /counts\.failed/)
 
   assert.match(js, /state\.loaded\.has\('jobs'\)/, '切 Tab 各自缓存，不重复拉取')
+})
+
+test('P5 TC-B4-04b 新建抓取：选配方 → 干跑 → 提交，不内联编辑配方', () => {
+  assert.ok(html.includes('id="new-job"'), '标题条缺「新建抓取」按钮')
+  assert.match(html, /新建抓取/)
+  for (const id of ['job-dry', 'job-submit', 'job-drawer']) {
+    assert.ok(html.includes(`id="${id}"`), `新建抓取抽屉缺 ${id}`)
+  }
+  // 两个字段由 ui/field.js 渲染，id 在页面脚本的字段模型里
+  for (const id of ['job-source', 'job-url']) {
+    assert.ok(js.includes(`id: '${id}'`), `新建抓取抽屉缺 ${id}`)
+  }
+  assert.ok(js.includes("mountFields('fields-job'"), '新建抓取字段走共享字段组件')
+  assert.match(html, /id="job-submit" disabled/, '干跑通过前不能提交')
+  assert.ok(!html.includes('<textarea'), '新建抓取不内联编辑配方，YAML 只在配方库')
+  assert.ok(js.includes("mountDrawer('job-drawer'"), '新建抓取抽屉走共享抽屉组件')
+  assert.equal(html.includes('drawer-head'), false, '抽屉标题栏不再由页面手写')
+
+  assert.match(js, /'\/api\/crawler\/validate'/, '干跑走 validate')
+  assert.match(js, /'\/api\/crawler\/jobs'/, '提交走 jobs')
+  assert.match(js, /draftId/, '提交带干跑得到的 draftId')
+  assert.match(js, /干跑通过/, '干跑通过才放开提交')
+  assert.match(js, /state\.loaded\.delete\('jobs'\)/, '提交后重新拉任务列表')
 })
 
 test('P5 TC-B4-04 zero quota greys buttons, sidecar down hides zero count', () => {
@@ -78,11 +103,17 @@ test('P5 TC-B4-04 zero quota greys buttons, sidecar down hides zero count', () =
   assert.match(js, /state\.sidecarDown/, 'sidecar 未启动时禁用列表')
   assert.equal(/0 个任务/.test(html + js), false, 'sidecar down hides zero count：不渲染「0 个任务」')
 
-  // 三态齐：骨架 / 空态三文案 / 错误态
+  // 三态齐：骨架 / 空态三文案 / 错误态。空态文案随列定义交给表格组件，放在页面脚本里
   assert.ok(html.includes('jobs-skeleton'), '缺加载骨架')
-  assert.match(html, /还没有抓取任务/)
-  assert.match(html, /没有待确认的结果/)
-  assert.match(html, /先添加抓取配方/)
+  assert.match(html + js, /还没有抓取任务/)
+  assert.match(html + js, /没有待确认的结果/)
+  assert.match(html + js, /先添加抓取配方/)
+  for (const host of ['table-jobs', 'table-pending', 'table-subtitles', 'table-sources']) {
+    assert.ok(html.includes(`id="${host}"`), `列表未交给表格组件：缺 ${host}`)
+    assert.ok(js.includes(`mountTable('${host}'`), `列表未交给表格组件：缺 ${host} 挂载`)
+  }
+  assert.equal(js.includes('function renderPager'), false, '分页条不再由页面自写')
+  assert.ok(js.includes("mountPager('pager-jobs'"), '分页条走共享组件')
   assert.ok(html.includes('id="jobs-error"'), '缺错误态')
   assert.match(html, /重试/)
 

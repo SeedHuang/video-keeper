@@ -8,8 +8,11 @@ const read = (rel: string) => readFileSync(join(root, 'apps', 'pc', 'src', 'rend
 
 test('TC-B4-01 PC 同步页：五项状态卡 + 无「开始同步」+ 不显示手机任务进度', () => {
   const html = read('sync/index.html')
+  const js = read('sync/sync.js')
+  assert.ok(html.includes('id="stats-sync"'), '缺状态卡容器')
+  assert.ok(js.includes("mountStats('stats-sync'"), '状态卡走共享组件')
   for (const id of ['st-conn', 'st-port', 'st-devices', 'st-rejected', 'st-last']) {
-    assert.ok(html.includes(`id="${id}"`), `缺状态卡 ${id}`)
+    assert.ok(js.includes(`id: '${id}'`), `缺状态卡 ${id}`)
   }
   assert.ok(!html.includes('>开始同步<'), 'PC 不提供「开始同步」按钮')
   assert.match(html, /不显示手机侧任务进度/)
@@ -18,11 +21,17 @@ test('TC-B4-01 PC 同步页：五项状态卡 + 无「开始同步」+ 不显示
 
 test('TC-B4-02 设备表五列与拒收区五列', () => {
   const html = read('sync/index.html')
-  const devHead = html.slice(html.indexOf('已绑定设备'), html.indexOf('</thead>'))
-  for (const col of ['设备', '平台', '绑定时间', '最近活跃', '操作']) assert.ok(devHead.includes(col), `设备表缺列 ${col}`)
+  const js = read('sync/sync.js')
+  // 列定义交给 ui/table.js 渲染：列名在页面脚本的列模型里
+  assert.ok(js.includes("mountTable('table-devices'"), '设备表未交给表格组件')
+  assert.ok(js.includes("mountTable('table-rejected'"), '拒收表未交给表格组件')
+  assert.ok(html.includes('id="table-devices"'), '设备表缺挂载点')
+  assert.ok(html.includes('id="table-rejected"'), '拒收表缺挂载点')
+  const devHead = js.slice(js.indexOf("mountTable('table-devices'"), js.indexOf("mountTable('table-rejected'"))
+  for (const col of ['设备', '平台', '绑定时间', '最近活跃', '操作']) assert.ok(devHead.includes(`title: '${col}'`), `设备表缺列 ${col}`)
 
-  const rejHead = html.slice(html.indexOf('拒收的文件'), html.indexOf('</thead>', html.indexOf('拒收的文件')))
-  for (const col of ['路径', '大小', '来源手机', '时间', '操作']) assert.ok(rejHead.includes(col), `拒收表缺列 ${col}`)
+  const rejHead = js.slice(js.indexOf("mountTable('table-rejected'"))
+  for (const col of ['路径', '大小', '来源手机', '时间', '操作']) assert.ok(rejHead.includes(`title: '${col}'`), `拒收表缺列 ${col}`)
   assert.ok(!/批量/.test(html), '拒收不提供批量解除')
 })
 

@@ -8,8 +8,11 @@ const read = (rel: string) => readFileSync(join(root, 'apps', 'pc', 'src', 'rend
 
 test('TC-B3-01/03 概览页：四张统计卡、降级卡、引导态', () => {
   const html = read('overview/index.html')
+  const js = read('overview/overview.js')
+  assert.ok(html.includes('id="cards"'), '缺统计卡容器')
+  assert.ok(js.includes("mountStats('cards'"), '统计卡走共享组件')
   for (const id of ['stat-ip', 'stat-file', 'stat-used', 'stat-pending']) {
-    assert.ok(html.includes(`id="${id}"`), `缺统计卡 ${id}`)
+    assert.ok(js.includes(`id: '${id}'`), `缺统计卡 ${id}`)
   }
   assert.match(html, /未启用（P4 \/ P5）/)
   assert.match(html, /选择目录/)
@@ -38,6 +41,10 @@ test('TC-B3-06/07 资源页：420px 抽屉、无播放键、删除确认四要�
   assert.match(js, /不可撤销/)
   assert.match(js, /合计 \$\{fmtBytes\(bytes\)\}/)
   assert.match(js, /删除 \$\{rows\.length\} 项/)
+  // 抽屉与「补人物」弹窗都走共享组件，页面不再各写一份外壳
+  assert.ok(js.includes("mountDrawer('drawer'"), '抽屉走共享抽屉组件')
+  assert.ok(js.includes('formDialog('), '补人物走共享表单对话框')
+  assert.equal(html.includes('credit-modal'), false, '页面不再自写弹窗')
 })
 
 test('TC-B3-08 空库与目录丢失文案不同', () => {
@@ -54,7 +61,7 @@ test('TC-B3-08 空库与目录丢失文案不同', () => {
 test('TC-B3-09 勾选条与键盘：已选 N 项 · 合计 X、Esc 先清选择', () => {
   const js = read('library/library.js')
   assert.match(js, /已选 \$\{count\} 项 · 合计/)
-  assert.match(js, /dblclick/)
+  assert.match(js, /onRowDblClick/, '双击行打开详情（双击由表格组件转成回调）')
   assert.match(js, /Escape/)
   assert.match(js, /clearSelection\(\)/)
 })

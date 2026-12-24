@@ -3,6 +3,8 @@
  * 页面脚本只 import 这里，不各写一份 api / fmtBytes。
  */
 
+import { field } from './field.js'
+
 export const BASE = 'http://127.0.0.1:7311'
 
 export const sessionToken = () => localStorage.getItem('keeper.token') ?? ''
@@ -23,6 +25,26 @@ export async function api(path, init) {
     throw new Error('unauthorized')
   }
   return res
+}
+
+/** 取 JSON：非 2xx 或响应不是 JSON 时给 fallback，不再每处写 res.ok ? res.json() : 默认值 */
+export async function getJson(path, fallback = null) {
+  const res = await api(path)
+  if (!res.ok) return fallback
+  try {
+    return await res.json()
+  } catch {
+    return fallback
+  }
+}
+
+/** 错误行显隐：文案为空即收起；同时兼容 .show 与 hidden 两种旧写法 */
+export function setError(id, text) {
+  const node = el(id)
+  if (node === null) return
+  node.textContent = text
+  node.classList.toggle('show', text !== '')
+  node.hidden = text === ''
 }
 
 export function fmtBytes(n) {
@@ -83,8 +105,7 @@ function ensureDialog() {
   shell.innerHTML = `
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ui-dialog-title">
       <h3 id="ui-dialog-title"></h3>
-      <p id="ui-dialog-message"></p>
-      <div class="inp" id="ui-dialog-input-wrap"><input id="ui-dialog-input" autocomplete="off" /></div>
+      <div id="ui-dialog-body"></div>
       <div class="btns">
         <button class="btn ghost" id="ui-dialog-cancel">取消</button>
         <button class="btn primary" id="ui-dialog-ok">确定</button>
@@ -94,26 +115,25 @@ function ensureDialog() {
   return shell
 }
 
+/** 每次打开前清空正文：同一个外壳轮流给 confirm / alert / prompt / 表单用 */
+function dialogBody() {
+  const shell = ensureDialog()
+  const body = shell.querySelector('#ui-dialog-body')
+  body.innerHTML = ''
+  return { shell, body }
+}
+
 /**
- * 页内对话框：confirm / alert / prompt 共用一套 DOM，替代原生 window.confirm 这类系统弹窗。
- * 返回 true/false（confirm）、undefined（alert）或输入串/null（prompt）。
+ * 对话框外壳：焦点、Esc / 回车、点遮罩关闭只在这里处理。
+ * read() 交出「确定」的结果；validate 返回错误文案时留在对话框里并显示原因。
  */
-function openDialog({ title, message, okText = '确定', cancelText = '取消', danger = false, input = false, value = '', placeholder = '', cancel = true }) {
+function present({ title, okText = '确定', cancelText = '取消', danger = false, cancel = true, cancelValue = null, read, validate, focus } = {}) {
   return new Promise((resolve) => {
     const shell = ensureDialog()
-    const titleEl = el('ui-dialog-title')
-    const messageEl = el('ui-dialog-message')
-    const inputWrap = el('ui-dialog-input-wrap')
-    const inputEl = el('ui-dialog-input')
     const okBtn = el('ui-dialog-ok')
     const cancelBtn = el('ui-dialog-cancel')
 
-    titleEl.textContent = title ?? ''
-    messageEl.textContent = message ?? ''
-    messageEl.hidden = (message ?? '') === ''
-    inputWrap.hidden = !input
-    inputEl.value = value
-    inputEl.placeholder = placeholder
+    el('ui-dialog-title').textContent = title ?? ''
     okBtn.textContent = okText
     okBtn.className = danger ? 'btn danger' : 'btn primary'
     cancelBtn.textContent = cancelText
@@ -125,8 +145,20 @@ function openDialog({ title, message, okText = '确定', cancelText = '取消', 
       shell.onclick = null
       resolve(result)
     }
-    const onCancel = () => finish(input ? null : false)
-    const onOk = () => finish(input ? inputEl.value.trim() : true)
+    const onCancel = () => finish(cancelValue)
+    const onOk = () => {
+      const value = typeof read === 'function' ? read() : true
+      const error = typeof validate === 'function' ? validate(value) : ''
+      if (error !== '') {
+        const errorNode = shell.querySelector('#ui-dialog-error')
+        if (errorNode !== null) {
+          errorNode.textContent = error
+          errorNode.classList.add('show')
+        }
+        return
+      }
+      finish(value)
+    }
     const onKey = (event) => {
       if (event.key === 'Escape') {
         event.stopPropagation()
@@ -146,25 +178,77 @@ function openDialog({ title, message, okText = '确定', cancelText = '取消', 
     }
     document.addEventListener('keydown', onKey, true)
     shell.classList.add('show')
-    if (input) {
-      inputEl.focus()
-      inputEl.select()
+    const target = focus === undefined ? shell.querySelector('.dialog input, .dialog select') : shell.querySelector(focus)
+    if (target instanceof HTMLElement) {
+      target.focus()
+      if (target instanceof HTMLInputElement) target.select()
     } else {
       okBtn.focus()
     }
   })
 }
 
-export function confirmDialog(options) {
-  return openDialog({ ...options, cancel: true }).then((result) => result === true)
+export function confirmDialog({ message = '', ...options } = {}) {
+  const { body } = dialogBody()
+  body.innerHTML = `<p>${escapeHtml(message)}</p>`
+  return present({ ...options, cancelValue: false }).then((result) => result === true)
 }
 
-export function alertDialog({ okText = '知道了', ...options }) {
-  return openDialog({ ...options, okText, cancel: false }).then(() => undefined)
+export function alertDialog({ message = '', okText = '知道了', ...options } = {}) {
+  const { body } = dialogBody()
+  body.innerHTML = `<p>${escapeHtml(message)}</p>`
+  return present({ ...options, okText, cancel: false, cancelValue: undefined }).then(() => undefined)
 }
 
-export function promptDialog(options) {
-  return openDialog({ ...options, input: true })
+export function promptDialog({ message = '', value = '', placeholder = '', ...options } = {}) {
+  const { body } = dialogBody()
+  const hint = message === '' ? '' : `<p>${escapeHtml(message)}</p>`
+  body.innerHTML = `${hint}<div class="inp"><input id="ui-dialog-input" autocomplete="off" /></div>`
+  const input = body.querySelector('#ui-dialog-input')
+  input.value = value
+  input.placeholder = placeholder
+  return present({ ...options, read: () => input.value.trim(), cancelValue: null })
+}
+
+/**
+ * 表单对话框：文本 / 下拉字段都走同一个对话框外壳，页面不再各写一份 `.modal`。
+ * fields: [{ name, label, type: 'text' | 'select', value, placeholder, options: [{ value, label }] }]
+ * 返回 { [name]: value }；取消返回 null；validate(values) 返回错误文案时留在对话框里。
+ */
+export function formDialog({ fields = [], validate, focus, okText = '保存', ...options } = {}) {
+  const { body } = dialogBody()
+  body.innerHTML =
+    fields
+      .map((item) => {
+        const id = `ui-field-${item.name}`
+        const label = escapeHtml(item.label ?? '')
+        if (item.type === 'select') {
+          const options = (item.options ?? [])
+            .map(
+              (option) =>
+                `<option value="${escapeHtml(option.value)}"${option.value === item.value ? ' selected' : ''}>${escapeHtml(option.label)}</option>`,
+            )
+            .join('')
+          return field({ id, label, control: `<div class="inp sel"><select id="${id}">${options}</select></div>` })
+        }
+        return field({
+          id,
+          label,
+          control: `<div class="inp"><input id="${id}" value="${escapeHtml(item.value ?? '')}" placeholder="${escapeHtml(item.placeholder ?? '')}" autocomplete="off" /></div>`,
+        })
+      })
+      .join('') + '<p class="error" id="ui-dialog-error"></p>'
+
+  const read = () => {
+    const values = {}
+    for (const item of fields) {
+      const node = body.querySelector(`#ui-field-${item.name}`)
+      values[item.name] = node instanceof HTMLInputElement || node instanceof HTMLSelectElement ? node.value.trim() : ''
+    }
+    return values
+  }
+  const focusSelector = focus === undefined ? undefined : `#ui-field-${focus}`
+  return present({ ...options, okText, read, validate, focus: focusSelector, cancelValue: null })
 }
 
 /** 顶部提示条：空文本即收起 */

@@ -1,62 +1,115 @@
-import { api, confirmDialog, el, escapeHtml, fmtBytes, setNotice } from '../../ui/ui.js'
+import { api, confirmDialog, el, escapeHtml, fmtBytes, getJson, setNotice } from '../../ui/ui.js'
+import { btn } from '../../ui/button.js'
+import { mountPanelHead } from '../../ui/panel.js'
+import { mountSidebar } from '../../ui/shell.js'
+import { mountStats } from '../../ui/stat.js'
+import { mountTable, nameCell } from '../../ui/table.js'
+
+mountSidebar('sidebar', { active: 'sync', foot: '<b>端口</b><br />7311' })
+
+mountStats('stats-sync', [
+  { id: 'st-conn', label: '连接状态', value: '未连接', hint: '本机会话', tone: 'cyan' },
+  { id: 'st-port', label: '服务端口', value: '7311', hint: '仅本机监听' },
+  { id: 'st-devices', label: '已绑定手机', value: '0', hint: '可随时解绑' },
+  { id: 'st-rejected', label: '拒收文件', value: '0', hint: '本机已删除', tone: 'yellow' },
+  { id: 'st-last', label: '上次同步', value: '—', hint: '来自手机' },
+])
+
+mountPanelHead('head-devices', { title: '已绑定设备', countId: 'devices-count' })
+mountPanelHead('head-rejected', { title: '拒收的文件', countId: 'rejected-count' })
+mountPanelHead('head-pair', { title: '添加手机' })
+
+const devicesTable = mountTable('table-devices', {
+  empty: el('devices-empty'),
+  rowKey: (device) => device.deviceId ?? device.id ?? '',
+  columns: [
+    {
+      title: '设备',
+      cell: (device) => nameCell({ title: device.name ?? device.deviceId ?? '—', meta: device.deviceId ?? '' }),
+    },
+    { title: '平台', cell: (device) => escapeHtml(device.platform ?? 'Android') },
+    { title: '绑定时间', cell: (device) => escapeHtml(device.boundAt ? new Date(device.boundAt).toLocaleString() : '—') },
+    { title: '最近活跃', cell: (device) => escapeHtml(device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : '—') },
+    { title: '操作', cell: (device) => btn({ label: '解绑', attrs: 'data-unbind="1"' }) },
+  ],
+  onRowClick: (device, event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement) || target.dataset.unbind === undefined) return
+    void unbind(device)
+  },
+})
+
+const rejectedTable = mountTable('table-rejected', {
+  empty: el('rejected-empty'),
+  rowKey: (row) => row.path,
+  columns: [
+    {
+      title: '路径',
+      cell: (row) => nameCell({ title: row.path.split('/').pop(), meta: row.path }),
+    },
+    { title: '大小', num: true, cell: (row) => fmtBytes(row.sizeBytes) },
+    { title: '来源手机', cell: (row) => escapeHtml(row.originDeviceId ?? '本机') },
+    { title: '时间', cell: (row) => escapeHtml(new Date(row.rejectedAt).toLocaleString()) },
+    { title: '操作', cell: () => btn({ label: '解除', kind: 'danger', attrs: 'data-unreject="1"' }) },
+  ],
+  onRowClick: (row, event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement) || target.dataset.unreject === undefined) return
+    void unreject(row)
+  },
+})
+
+async function unbind(device) {
+  const ok = await confirmDialog({
+    title: '解绑设备',
+    message: `解绑后，${device.name ?? device.deviceId ?? '这台手机'}要重新输配对码才能同步。`,
+    okText: '解绑',
+    danger: true,
+  })
+  if (!ok) return
+  await api('/api/devices/unbind', { method: 'POST', body: JSON.stringify({ deviceId: device.deviceId ?? '' }) })
+  await loadStatus()
+}
+
+async function unreject(row) {
+  const ok = await confirmDialog({
+    title: '解除拒收',
+    message: `解除后，手机可以重新上传这个文件。\n确定解除 ${row.path}？`,
+    okText: '解除',
+    danger: true,
+  })
+  if (!ok) return
+  await api(`/sync/rejected?path=${encodeURIComponent(row.path)}`, { method: 'DELETE' })
+  await loadRejected()
+}
 
 async function loadRejected() {
-  const body = (await api('/sync/rejected').then((res) => res.json())) ?? { items: [] }
+  const body = (await getJson('/sync/rejected', { items: [] })) ?? { items: [] }
   const items = body.items ?? []
   el('st-rejected').textContent = String(items.length)
   el('rejected-count').textContent = String(items.length)
-  const tbody = el('rejected')
-  tbody.innerHTML = ''
-  for (const row of items) {
-    const tr = document.createElement('tr')
-    tr.innerHTML = `<td><div class="name">${escapeHtml(row.path.split('/').pop())}</div><div class="meta">${escapeHtml(row.path)}</div></td><td class="num">${fmtBytes(row.sizeBytes)}</td><td>${escapeHtml(row.originDeviceId ?? '本机')}</td><td>${new Date(row.rejectedAt).toLocaleString()}</td>`
-    const td = document.createElement('td')
-    const btn = document.createElement('button')
-    btn.className = 'btn sm danger'
-    btn.textContent = '解除'
-    btn.addEventListener('click', async () => {
-      const ok = await confirmDialog({
-        title: '解除拒收',
-        message: `解除后，手机可以重新上传这个文件。\n确定解除 ${row.path}？`,
-        okText: '解除',
-        danger: true,
-      })
-      if (!ok) return
-      await api(`/sync/rejected?path=${encodeURIComponent(row.path)}`, { method: 'DELETE' })
-      await loadRejected()
-    })
-    td.append(btn)
-    tr.append(td)
-    tbody.append(tr)
-  }
-  el('rejected-empty').hidden = items.length > 0
+  rejectedTable.setRows(items)
 }
 
 async function loadStatus() {
-  const cfg = (await api('/api/config').then((res) => res.json())) ?? {}
+  const cfg = (await getJson('/api/config', {})) ?? {}
   el('st-port').textContent = '7311'
   try {
-    const session = (await api('/api/auth/session').then((res) => res.json())) ?? {}
+    const session = (await getJson('/api/auth/session', {})) ?? {}
     el('st-conn').textContent = session.authenticated ? '本机已登录' : '未登录'
   } catch {
     el('st-conn').textContent = '未登录'
   }
   try {
-    const devices = (await api('/api/devices').then((res) => res.json())) ?? { items: [] }
-    const items = devices.items ?? []
+    const body = (await getJson('/api/devices', {})) ?? {}
+    // 接口回的是 { devices }，兼容 items 命名
+    const items = body.devices ?? body.items ?? []
     el('st-devices').textContent = String(items.length)
     el('devices-count').textContent = String(items.length)
-    const tbody = el('devices')
-    tbody.innerHTML = ''
-    for (const d of items) {
-      const tr = document.createElement('tr')
-      tr.innerHTML = `<td><div class="name">${escapeHtml(d.name ?? d.deviceId ?? '—')}</div><div class="meta">${escapeHtml(d.deviceId ?? '')}</div></td><td>${escapeHtml(d.platform ?? 'Android')}</td><td>${d.boundAt ? new Date(d.boundAt).toLocaleString() : '—'}</td><td>${d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleString() : '—'}</td><td><button class="btn sm ghost" data-id="${escapeHtml(d.deviceId ?? '')}">解绑</button></td>`
-      tbody.append(tr)
-    }
-    el('devices-empty').hidden = items.length > 0
+    devicesTable.setRows(items)
   } catch {
     el('st-devices').textContent = '0'
-    el('devices-empty').hidden = false
+    devicesTable.setRows([])
   }
   if (cfg.resourceRoot) {
     setNotice('notice', '')

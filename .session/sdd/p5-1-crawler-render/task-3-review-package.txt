@@ -1,0 +1,371 @@
+﻿# review package task-3  BASE=f1cf919 HEAD=8d75c4a
+
+## git log
+8d75c4a feat(p5.1): renderRecipeYaml 支持 v2 回显
+
+## diff --stat
+ apps/crawler/src/db/sources.ts           |  6 ++--
+ apps/crawler/src/http/routes/sources.ts  |  8 ++++--
+ apps/crawler/src/http/routes/validate.ts | 10 ++++---
+ apps/crawler/src/recipe/validate.ts      | 49 +++++++++++++++++++++++++++++---
+ apps/crawler/test/recipe-v2.test.ts      | 49 +++++++++++++++++++++++++++++++-
+ 5 files changed, 107 insertions(+), 15 deletions(-)
+
+## diff -U10
+diff --git a/apps/crawler/src/db/sources.ts b/apps/crawler/src/db/sources.ts
+index 8f4ef7d..d0c86e4 100644
+--- a/apps/crawler/src/db/sources.ts
++++ b/apps/crawler/src/db/sources.ts
+@@ -1,12 +1,12 @@
+ import type { DatabaseSync } from 'node:sqlite'
+-import type { Recipe } from '../recipe/schema.ts'
++import type { Recipe, RecipeV2 } from '../recipe/schema.ts'
+ 
+ export interface CrawlSourceRow {
+   id: string
+   name: string
+   recipe_json: string
+   version: number
+   enabled: number
+   updated_at: number
+ }
+ 
+@@ -53,34 +53,34 @@ export function toSourceVM(row: CrawlSourceRow): CrawlSourceVM {
+ 
+ export function listSources(db: DatabaseSync, opts: { enabledOnly?: boolean } = {}): CrawlSourceVM[] {
+   const sql = opts.enabledOnly
+     ? 'SELECT id, name, recipe_json, version, enabled, updated_at FROM crawl_source WHERE enabled = 1 ORDER BY updated_at DESC, id'
+     : 'SELECT id, name, recipe_json, version, enabled, updated_at FROM crawl_source ORDER BY updated_at DESC, id'
+   return (db.prepare(sql).all() as unknown as CrawlSourceRow[]).map(toSourceVM)
+ }
+ 
+ export function insertSource(
+   db: DatabaseSync,
+-  recipe: Recipe,
++  recipe: Recipe | RecipeV2,
+   recipeJson: string,
+   enabled: boolean,
+   now: number,
+ ): void {
+   db.prepare(
+     'INSERT INTO crawl_source (id, name, recipe_json, version, enabled, updated_at) VALUES (?, ?, ?, 1, ?, ?)',
+   ).run(recipe.id, recipe.name, recipeJson, enabled ? 1 : 0, now)
+ }
+ 
+ export function updateSource(
+   db: DatabaseSync,
+   id: string,
+-  recipe: Recipe,
++  recipe: Recipe | RecipeV2,
+   recipeJson: string,
+   enabled: boolean | undefined,
+   now: number,
+ ): number {
+   const current = getSourceRow(db, id)
+   if (!current) return 0
+   const nextEnabled = enabled === undefined ? current.enabled : enabled ? 1 : 0
+   db.prepare('UPDATE crawl_source SET name = ?, recipe_json = ?, version = ?, enabled = ?, updated_at = ? WHERE id = ?').run(
+     recipe.name,
+     recipeJson,
+diff --git a/apps/crawler/src/http/routes/sources.ts b/apps/crawler/src/http/routes/sources.ts
+index 2db22e5..501c337 100644
+--- a/apps/crawler/src/http/routes/sources.ts
++++ b/apps/crawler/src/http/routes/sources.ts
+@@ -2,41 +2,43 @@ import {
+   deleteSource,
+   findSourceIdInsensitive,
+   getSourceRow,
+   insertSource,
+   listSources,
+   parseRecipeRow,
+   updateSource,
+ } from '../../db/sources.ts'
+ import { E_RECIPE_INVALID } from '../../recipe/errors.ts'
+ import { canonicalRecipeJson, checkRecipeObject, checkRecipeText, renderRecipeYaml } from '../../recipe/validate.ts'
+-import type { Recipe } from '../../recipe/schema.ts'
++import type { Recipe, RecipeV2 } from '../../recipe/schema.ts'
+ import { errorReply, type HttpReply, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ /** 请求体既可能是 yaml 文本，也可能是已解析的 json 对象 */
+-function readRecipe(body: Record<string, unknown>): { recipe: Recipe; json: string } | { errors: unknown } {
++function readRecipe(body: Record<string, unknown>): { recipe: Recipe | RecipeV2; json: string } | { errors: unknown } {
+   if (typeof body.yaml === 'string') {
+     const checked = checkRecipeText(body.yaml)
+     return checked.ok ? { recipe: checked.recipe, json: checked.json } : { errors: checked.errors }
+   }
+   if (body.json !== undefined) {
+     const checked = checkRecipeObject(body.json)
+     return checked.ok ? { recipe: checked.recipe, json: checked.json } : { errors: checked.errors }
+   }
+   return { errors: [{ code: E_RECIPE_INVALID, keyPath: 'yaml', message: '请求体必须带 yaml 或 json' }] }
+ }
+ 
+-function isRecipeOk(v: { recipe: Recipe; json: string } | { errors: unknown }): v is { recipe: Recipe; json: string } {
++function isRecipeOk(
++  v: { recipe: Recipe | RecipeV2; json: string } | { errors: unknown },
++): v is { recipe: Recipe | RecipeV2; json: string } {
+   return 'recipe' in v
+ }
+ 
+ function invalid(errors: unknown): HttpReply {
+   return { status: 422, body: { error: E_RECIPE_INVALID, message: '配方格式不正确', errors } }
+ }
+ 
+ /** 从原始 YAML 里先抠出 id：用于「大小写不同的重复 id 也要 409」 */
+ function peekRecipeId(body: Record<string, unknown>): string | null {
+   if (typeof body.yaml === 'string') {
+diff --git a/apps/crawler/src/http/routes/validate.ts b/apps/crawler/src/http/routes/validate.ts
+index 40ad04a..733f87b 100644
+--- a/apps/crawler/src/http/routes/validate.ts
++++ b/apps/crawler/src/http/routes/validate.ts
+@@ -1,31 +1,31 @@
+ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
+ import { dryRun } from '../../engine/runner.ts'
+-import type { Recipe } from '../../recipe/schema.ts'
++import type { Recipe, RecipeV2 } from '../../recipe/schema.ts'
+ import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
+ import { errorReply, type EngineDeps, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ /** 干跑：带 / 不带 `yaml` 是同一接口、同一 `draftId` 池（Q-1 强制） */
+ export function validateRoute(engine: EngineDeps): Route {
+   return {
+     method: 'POST',
+     path: '/sources/validate',
+     handler: async (ctx) => {
+       const body = asRecord(ctx.body)
+       const url = typeof body.url === 'string' ? body.url : ''
+       const sourceId = typeof body.sourceId === 'string' ? body.sourceId : null
+ 
+-      let recipe: Recipe | null = null
++      let recipe: Recipe | RecipeV2 | null = null
+       let recipeErrors: unknown[] = []
+       let recipeVersion = 0
+ 
+       if (typeof body.yaml === 'string') {
+         const checked = checkRecipeText(body.yaml)
+         if (checked.ok) recipe = checked.recipe
+         else recipeErrors = checked.errors
+       } else if (body.json !== undefined) {
+         const checked = checkRecipeObject(body.json)
+         if (checked.ok) recipe = checked.recipe
+@@ -46,28 +46,30 @@ export function validateRoute(engine: EngineDeps): Route {
+             ok: false,
+             itemCount: 0,
+             samples: [],
+             selectorErrors: [],
+             fieldErrors: [],
+             recipeErrors,
+           },
+         }
+       }
+ 
+-      if (recipe.engine === 'browser') {
++      // 干跑这条路径仍只吃 v1 形态（list）：v2 的 entry / 对象 engine 由 B2 接入
++      const dryRunRecipe = recipe as Recipe
++      if (dryRunRecipe.engine === 'browser') {
+         return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')
+       }
+       if (!/^https?:\/\//.test(url)) {
+         return errorReply(400, 'bad_request', '入口必须是 http / https')
+       }
+ 
+-      const result = await dryRun({ recipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
++      const result = await dryRun({ recipe: dryRunRecipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
+       const draftId = engine.drafts.put({ sourceId, url, recipeVersion })
+ 
+       return {
+         status: 200,
+         body: {
+           ok: result.ok,
+           itemCount: result.itemCount,
+           samples: result.samples,
+           selectorErrors: result.selectorErrors,
+           fieldErrors: result.fieldErrors,
+diff --git a/apps/crawler/src/recipe/validate.ts b/apps/crawler/src/recipe/validate.ts
+index a4ffe4e..da6cef7 100644
+--- a/apps/crawler/src/recipe/validate.ts
++++ b/apps/crawler/src/recipe/validate.ts
+@@ -1,39 +1,42 @@
+ import { syntaxIssue, type RecipeIssue } from './errors.ts'
+ import { parseYamlSubset } from './parse.ts'
+-import { validateRecipe, type Recipe } from './schema.ts'
++import { DEFAULT_RATE, isRecipeV2, validateRecipe, type Recipe, type RecipeV2 } from './schema.ts'
+ 
+-export type RecipeCheck = { ok: true; recipe: Recipe; json: string } | { ok: false; errors: RecipeIssue[] }
++export type RecipeCheck =
++  | { ok: true; recipe: Recipe | RecipeV2; json: string }
++  | { ok: false; errors: RecipeIssue[] }
+ 
+ /** 第二层：结构校验；输入已是对象（来自 JSON 或已解析的 YAML） */
+ export function checkRecipeObject(input: unknown): RecipeCheck {
+   const result = validateRecipe(input)
+   if (!result.ok) return { ok: false, errors: result.errors }
+   return { ok: true, recipe: result.recipe, json: JSON.stringify(result.recipe) }
+ }
+ 
+ /** 两层校验：YAML 解析（给行号/列号）→ 结构校验（给键路径） */
+ export function checkRecipeText(text: string): RecipeCheck {
+   const parsed = parseYamlSubset(text)
+   if (!parsed.ok) {
+     return { ok: false, errors: [syntaxIssue(parsed.issue.line, parsed.issue.column, parsed.issue.reason)] }
+   }
+   return checkRecipeObject(parsed.value)
+ }
+ 
+ /** 配方入库只存规范化 JSON，不存原始 YAML */
+-export function canonicalRecipeJson(recipe: Recipe): string {
++export function canonicalRecipeJson(recipe: Recipe | RecipeV2): string {
+   return JSON.stringify(recipe)
+ }
+ 
+ /** 回显用 YAML（GET /sources/:id 与编辑抽屉），保证能被 `checkRecipeText` 再次校验通过 */
+-export function renderRecipeYaml(recipe: Recipe): string {
++export function renderRecipeYaml(recipe: Recipe | RecipeV2): string {
++  if (isRecipeV2(recipe)) return renderRecipeV2Yaml(recipe)
+   const lines: string[] = []
+   lines.push(`id: ${recipe.id}`)
+   lines.push(`name: ${recipe.name}`)
+   if (recipe.match) lines.push(`match: "${recipe.match}"`)
+   lines.push(`engine: ${recipe.engine}`)
+   lines.push('list:')
+   lines.push(`  url: "${recipe.list.url}"`)
+   lines.push(`  item: "${recipe.list.item}"`)
+   const pagination = recipe.list.pagination
+   if (pagination) {
+@@ -54,10 +57,48 @@ export function renderRecipeYaml(recipe: Recipe): string {
+   }
+   lines.push('normalize:')
+   lines.push(`  target: "${recipe.normalize.target}"`)
+   if (recipe.normalize.map) {
+     const parts = Object.entries(recipe.normalize.map).map(([k, v]) => `${k}: "${v}"`)
+     lines.push(`  map: { ${parts.join(', ')} }`)
+   }
+   lines.push(`rate: { concurrency: ${recipe.rate.concurrency}, delayMs: ${recipe.rate.delayMs} }`)
+   return `${lines.join('\n')}\n`
+ }
++
++/** 行内 flow 写法：值一律由 `JSON.stringify` 生成，不手拼引号、反斜杠与 `#` */
++function flow(entries: Array<[string, unknown]>): string {
++  const body = entries
++    .filter(([, value]) => value !== undefined)
++    .map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
++    .join(', ')
++  return `{ ${body} }`
++}
++
++/** v2 回显：`engine` 写成对象、`entry.detail.url` 单独占行、每字段一行 flow（含 transforms / sources / where 等） */
++function renderRecipeV2Yaml(recipe: RecipeV2): string {
++  const lines: string[] = []
++  lines.push(`id: ${JSON.stringify(recipe.id)}`)
++  lines.push(`name: ${JSON.stringify(recipe.name)}`)
++  if (recipe.match !== undefined) lines.push(`match: ${JSON.stringify(recipe.match)}`)
++  const engine = recipe.engine
++  if (engine.type === 'http') {
++    lines.push('engine: { type: "http" }')
++  } else {
++    const wait = flow([
++      ['selector', engine.wait.selector],
++      ['timeoutMs', engine.wait.timeoutMs],
++    ])
++    lines.push(`engine: { type: "browser", wait: ${wait} }`)
++  }
++  lines.push('entry:')
++  lines.push(`  detail: ${flow([['url', recipe.entry.detail.url]])}`)
++  lines.push('fields:')
++  for (const [key, field] of Object.entries(recipe.fields)) {
++    lines.push(`  ${key}: ${flow(Object.entries(field))}`)
++  }
++  lines.push('normalize:')
++  lines.push(`  target: ${JSON.stringify(recipe.normalize.target)}`)
++  const rate = recipe.rate ?? DEFAULT_RATE
++  lines.push(`rate: { concurrency: ${rate.concurrency}, delayMs: ${rate.delayMs} }`)
++  return `${lines.join('\n')}\n`
++}
+diff --git a/apps/crawler/test/recipe-v2.test.ts b/apps/crawler/test/recipe-v2.test.ts
+index 852ec80..4c4a14a 100644
+--- a/apps/crawler/test/recipe-v2.test.ts
++++ b/apps/crawler/test/recipe-v2.test.ts
+@@ -1,16 +1,16 @@
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
+ import { findElements } from '../src/engine/runner.ts'
+ import { RECIPE_TARGETS, type RecipeV2 } from '../src/recipe/schema.ts'
+ import { RECIPE_TEMPLATES } from '../src/recipe/templates.ts'
+-import { checkRecipeObject, checkRecipeText } from '../src/recipe/validate.ts'
++import { checkRecipeObject, checkRecipeText, renderRecipeYaml } from '../src/recipe/validate.ts'
+ import { validRecipeYaml } from './support.ts'
+ 
+ const v2Sample: RecipeV2 = {
+   id: 'douban-subject',
+   name: '豆瓣详情',
+   engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
+   entry: { detail: { url: '{{url}}' } },
+   fields: {
+     title: { from: 'css', selector: 'h1 span[property="v:itemreviewed"]', transforms: ['removePattern:\\((?:19|20)\\d{2}\\)', 'takeBeforeLatin'] },
+     genres: { from: 'css', selector: '#info span[property="v:genre"]', list: true },
+@@ -148,10 +148,57 @@ test('P5.1 TC-B0-05 v2 off rejects object engine', () => {
+     assert.equal(checked.ok, false, 'v2 off rejects object engine')
+     if (!checked.ok) assert.ok(checked.errors.some((e) => e.keyPath === 'engine'), 'v2 off rejects object engine')
+   } finally {
+     delete process.env.KEEPER_RECIPE_V2
+   }
+ })
+ 
+ test('P5.1 TC-B0-05 v2 on by default', () => {
+   assert.equal(checkRecipeObject(v2Sample).ok, true, 'v2 on by default')
+ })
++
++test('P5.1 TC-B0-03 yaml roundtrip keeps transforms', () => {
++  const round1 = checkRecipeObject(v2Sample)
++  assert.equal(round1.ok, true)
++  if (!round1.ok) return
++  const yaml = renderRecipeYaml(round1.recipe)
++  const round2 = checkRecipeText(yaml)
++  assert.equal(round2.ok, true, 'yaml roundtrip keeps transforms')
++  if (!round2.ok) return
++  assert.deepEqual(JSON.parse(round2.json), JSON.parse(round1.json))
++  assert.ok('entry' in round2.recipe)
++  if ('entry' in round2.recipe) assert.equal(round2.recipe.entry.detail.url, '{{url}}', 'roundtrip keeps entry')
++  assert.ok(yaml.includes('entry:') && yaml.includes('wait:'))
++})
++
++test('P5.1 TC-B0-03 escaping roundtrip byte equal', () => {
++  const round1 = checkRecipeObject(v2Sample)
++  if (!round1.ok) return
++  const yaml = renderRecipeYaml(round1.recipe)
++  const round2 = checkRecipeText(yaml)
++  if (!round2.ok || !('entry' in round2.recipe)) return
++  assert.equal(round2.recipe.fields.title.transforms?.[0], 'removePattern:\\((?:19|20)\\d{2}\\)', 'escaping roundtrip byte equal')
++  assert.ok(yaml.includes(JSON.stringify('removePattern:\\((?:19|20)\\d{2}\\)')))
++  assert.equal(round2.recipe.fields.genres.selector, '#info span[property="v:genre"]')
++})
++
++test('P5.1 TC-B0-03 one field per flow line', () => {
++  const round1 = checkRecipeObject(v2Sample)
++  if (!round1.ok || !('entry' in round1.recipe)) return
++  const yaml = renderRecipeYaml(round1.recipe)
++  const keys = Object.keys(round1.recipe.fields)
++  // `entry` 下的 `  detail: { url: … }` 与字段同形（2 空格缩进的 flow 行），按字段名挑出字段行
++  const lines = yaml
++    .split('\n')
++    .filter((line) => /^  [A-Za-z][A-Za-z0-9]*: \{ .* \}$/.test(line))
++    .filter((line) => keys.some((key) => line.startsWith(`  ${key}: `)))
++  assert.equal(lines.length, keys.length, 'one field per flow line')
++  for (const line of lines) assert.ok(line.includes('from:') && line.includes('selector:'))
++})
++
++test('P5.1 TC-B0-03 v1 roundtrip still equal', () => {
++  const round1 = checkRecipeText(validRecipeYaml())
++  if (!round1.ok) return
++  const round2 = checkRecipeText(renderRecipeYaml(round1.recipe))
++  assert.equal(round2.ok, true, 'v1 roundtrip still equal')
++  if (round2.ok) assert.deepEqual(JSON.parse(round2.json), JSON.parse(round1.json))
++})

@@ -6,27 +6,14 @@
     <link rel="stylesheet" href="../../ui/tokens.generated.css" />
     <link rel="stylesheet" href="../../ui/components.css" />
     <style>
-      /* 本页布局：抽屉 420px（规范固定值），表格占满剩余高度 */
+      /* 本页布局：抽屉 420px（规范固定值），其余布局在 components.css */
       .drawer { width: 420px; }
-      #main { display: flex; flex-direction: column; min-height: 0; }
-      .imports > .meta { margin-bottom: 2px; }
-      .imports-list { display: flex; flex-direction: column; gap: 10px; }
-      .tablewrap { display: flex; flex-direction: column; }
-      .tablewrap .empty { flex: 1; display: flex; align-items: center; justify-content: center; }
     </style>
   </head>
   <body>
     <div class="app">
       <div class="shell">
-        <aside class="sidebar">
-          <div class="brand">守<b>藏</b></div>
-          <a class="nav" href="../overview/index.html"><span class="ic">◈</span><span>概览</span></a>
-          <a class="nav active" href="./index.html"><span class="ic">▤</span><span>资源</span></a>
-          <a class="nav" href="../crawler/index.html"><span class="ic">⌁</span><span>抓取</span></a>
-          <a class="nav" href="../sync/index.html"><span class="ic">⇄</span><span>同步</span></a>
-          <a class="nav" href="#" aria-disabled="true"><span class="ic">⚙</span><span>设置</span></a>
-          <div class="side-foot"><b>本地库</b><br /><span id="side-root">—</span></div>
-        </aside>
+        <aside class="sidebar" id="sidebar"></aside>
 
         <main class="main" id="main">
           <header class="topbar">
@@ -47,49 +34,24 @@
             <div class="imports-list" id="imports-list"></div>
           </section>
 
-          <div class="stats row">
-            <div class="stat"><div class="label">已用</div><div class="value" id="sum-used">—</div><div class="hint">资源目录占用</div></div>
-            <div class="stat"><div class="label">可释放</div><div class="value" id="sum-reclaim">—</div><div class="hint">孤立与重复</div></div>
-            <div class="stat cyan"><div class="label">作品</div><div class="value" id="sum-ip">0</div><div class="hint">按作品归并</div></div>
-            <div class="stat"><div class="label">文件</div><div class="value" id="sum-file">0</div><div class="hint">已进索引</div></div>
-          </div>
+          <div class="stats row" id="stats-library"></div>
 
           <div class="toolbar">
             <label class="search">
               <input type="search" id="search" placeholder="搜作品名或文件名" />
               <span class="kbd">Ctrl+F</span>
             </label>
-            <div class="chips" id="kind-chips">
-              <button class="chip active" data-kind="all" id="chip-all">全部 <b>0</b></button>
-              <button class="chip" data-kind="video">视频 <b>0</b></button>
-              <button class="chip" data-kind="audio">音频 <b>0</b></button>
-              <button class="chip" data-kind="subtitle">字幕 <b>0</b></button>
-              <button class="chip" data-kind="lyric">歌词 <b>0</b></button>
-            </div>
-            <div class="seg">
-              <button class="chip active" data-view="byIp" id="view-byip">按作品</button>
-              <button class="chip" data-view="byPerson" id="view-byperson">按人物</button>
-              <button class="chip" data-view="byFile" id="view-byfile">按文件</button>
-            </div>
+            <div class="chips" id="kind-chips"></div>
+            <div class="seg" id="view-chips"></div>
           </div>
 
           <div class="toolbar" id="role-bar" hidden>
             <span class="meta">身份</span>
-            <div class="chips" id="role-chips">
-              <button class="chip active" data-role="all">全部 <b>0</b></button>
-              <button class="chip" data-role="actor">演员 <b>0</b></button>
-              <button class="chip" data-role="director">导演 <b>0</b></button>
-              <button class="chip" data-role="character">角色 <b>0</b></button>
-              <button class="chip" data-role="author">作者 <b>0</b></button>
-              <button class="chip" data-role="voicer">歌手 <b>0</b></button>
-            </div>
+            <div class="chips" id="role-chips"></div>
           </div>
 
           <div class="tablewrap">
-            <table>
-              <thead id="thead"></thead>
-              <tbody id="tbody"></tbody>
-            </table>
+            <div id="table-library"></div>
             <p class="empty" id="empty" hidden></p>
           </div>
 
@@ -103,13 +65,6 @@
           </div>
 
           <aside class="drawer" id="drawer">
-            <div class="drawer-head">
-              <div>
-                <h3 id="drawer-title">—</h3>
-                <div class="sub2" id="drawer-path"></div>
-              </div>
-              <button class="btn sm ghost x" id="drawer-close">关闭</button>
-            </div>
             <div class="drawer-body">
               <div class="dsec">
                 <h4>信息</h4>
@@ -132,40 +87,12 @@
                 <h4>操作</h4>
                 <div class="chips">
                   <button class="btn sm" id="drawer-open">打开所在目录</button>
-                  <button class="btn sm ghost" id="drawer-retry">重新探测</button>
                   <button class="btn sm danger" id="drawer-remove">从库中移除</button>
                 </div>
                 <p class="hintline">从库中移除只删索引，不删磁盘文件。</p>
               </div>
             </div>
           </aside>
-
-          <div class="modal" id="credit-modal">
-            <div class="dialog">
-              <h3>添加人物</h3>
-              <div class="field">
-                <label for="credit-role">身份</label>
-                <div class="inp sel">
-                  <select id="credit-role">
-                    <option value="actor">演员</option>
-                    <option value="director">导演</option>
-                    <option value="character">角色</option>
-                    <option value="author">作者</option>
-                    <option value="voicer">歌手</option>
-                  </select>
-                </div>
-              </div>
-              <div class="field">
-                <label for="credit-name">姓名</label>
-                <div class="inp"><input id="credit-name" placeholder="演员 / 导演 / 角色名" autocomplete="off" /></div>
-              </div>
-              <p class="error" id="credit-error"></p>
-              <div class="btns">
-                <button class="btn primary" id="credit-save">保存</button>
-                <button class="btn ghost" id="credit-cancel">取消</button>
-              </div>
-            </div>
-          </div>
         </main>
       </div>
     </div>

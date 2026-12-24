@@ -6,12 +6,7 @@
     <link rel="stylesheet" href="../../ui/tokens.generated.css" />
     <link rel="stylesheet" href="../../ui/components.css" />
     <style>
-      /* 本页布局：左右两栏，左本机账号、右扫码授权 */
-      body { display: flex; align-items: center; justify-content: center; padding: 26px; }
-      .card { width: 740px; max-width: 100%; padding: 26px 30px 22px; }
-      .brand { font-size: 11px; letter-spacing: 0.28em; color: var(--text-3); text-transform: uppercase; text-align: center; }
-      .brand b { color: var(--cyan); }
-      .card h2 { font-size: 19px; font-weight: 600; margin: 12px 0 0; text-align: center; }
+      /* 本页布局：左右两栏，左本机账号、右扫码授权；居中卡片在 components.css */
       .grid { display: flex; gap: 28px; margin-top: 20px; align-items: flex-start; }
       .col { flex: 1; min-width: 0; }
       .divider { width: 1px; align-self: stretch; background: var(--line); }
@@ -19,22 +14,15 @@
       .qr .placeholder { color: var(--text-3); font-size: 11px; }
     </style>
   </head>
-  <body>
+  <body class="auth">
     <main class="card">
-      <div class="brand">KEEPER <b>· PC</b></div>
+      <div class="auth-brand">KEEPER <b>· PC</b></div>
       <h2>登 录</h2>
       <p class="lead">账号权威在这台 PC：用本机账号登录，或用手机扫码授权。</p>
 
       <div class="grid">
         <section class="col">
-          <div class="field">
-            <label for="username">用户名</label>
-            <div class="inp"><input id="username" placeholder="用户名" autocomplete="username" /></div>
-          </div>
-          <div class="field">
-            <label for="password">密码</label>
-            <div class="inp"><input id="password" type="password" placeholder="密码" autocomplete="current-password" /></div>
-          </div>
+          <div id="fields-login"></div>
           <button class="btn primary wide" id="submit">登录</button>
           <p class="error" id="error" role="alert"></p>
         </section>

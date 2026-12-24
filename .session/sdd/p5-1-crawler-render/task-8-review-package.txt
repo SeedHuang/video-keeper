@@ -1,0 +1,539 @@
+﻿# review package task-8  BASE=69f3e59 HEAD=91c4acd
+
+## git log
+91c4acd feat(p5.1): 干跑字段诊断与超时预算放大
+
+## diff --stat
+ apps/crawler/src/engine/browser.ts         |  61 ++++++++-
+ apps/crawler/src/engine/runner.ts          |  15 ++-
+ apps/crawler/src/http/routes/validate.ts   |  32 +++--
+ apps/crawler/test/validate-browser.test.ts | 192 ++++++++++++++++++++++++++++-
+ 4 files changed, 284 insertions(+), 16 deletions(-)
+
+## diff -U10
+diff --git a/apps/crawler/src/engine/browser.ts b/apps/crawler/src/engine/browser.ts
+index 0c1c586..48bb91e 100644
+--- a/apps/crawler/src/engine/browser.ts
++++ b/apps/crawler/src/engine/browser.ts
+@@ -1,77 +1,130 @@
+-import { normalizeRecipe, type NormalizedRecipe } from '../recipe/normalize.ts'
++import { normalizeRecipe, readFieldValues, type NormalizedRecipe } from '../recipe/normalize.ts'
+ import type { RecipeV2 } from '../recipe/schema.ts'
+ 
+ export interface BrowserEngineDeps {
+   endpoint: string
+   token: string
+   fetchJson: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; text(): Promise<string> }>
+ }
+ 
+ /** S-18：只拼常量骨架，选择器/标签一律 JSON.stringify 插值，不做字符串拼接 */
+ export function compileRecipeScript(recipe: RecipeV2): string {
+   const fields = Object.fromEntries(
+     Object.entries(recipe.fields).map(([key, field]) => [
+       key,
+       {
+         from: field.from,
+         selector: field.selector ?? null,
+         attr: field.attr ?? null,
+         list: field.list === true,
+         transforms: field.transforms ?? [],
+         sources: field.sources ?? [],
++        scope: field.scopeList ?? null,
++        key: field.key ?? null,
+       },
+     ]),
+   )
+   return `(() => {
+   const FIELDS = ${JSON.stringify(fields)};
++  const textOf = (node) => (node.textContent === null || node.textContent === undefined ? '' : String(node.textContent)).replace(/\\s+/g, ' ').trim();
+   const read = (selector, attr) => {
+     const nodes = Array.from(document.querySelectorAll(selector));
+     const values = nodes.map((n) => (attr === null ? n.textContent : n.getAttribute(attr)));
+     return values.map((v) => (v === null ? '' : String(v).trim())).filter((v) => v !== '');
+   };
++  // 行对象：行整体文本登记在 scope.item 名下，行内元素按 class 名登记（'.name' → row.name），
++  // 这样 normalize 的行级分支（row[key] / row[value] / row[where.scope]）才取得到值
++  const readRows = (scope, keyName) => Array.from(document.querySelectorAll(scope.selector)).map((rowNode) => {
++    const row = {};
++    const put = (name, value) => {
++      if (typeof name === 'string' && name !== '' && row[name] === undefined) row[name] = value;
++    };
++    const register = (node) => {
++      const classes = node.classList === undefined || node.classList === null ? [] : Array.from(node.classList);
++      const value = textOf(node);
++      for (const name of classes) put(name, value);
++    };
++    register(rowNode);
++    Array.from(rowNode.querySelectorAll('*')).forEach(register);
++    put(scope.item, textOf(rowNode));
++    put(keyName, textOf(rowNode));
++    return row;
++  });
+   const out = {};
+   for (const [key, field] of Object.entries(FIELDS)) {
+-    const selectors = field.sources.length > 0 ? field.sources.map((s) => s.selector) : [field.selector];
++    const selectors = (field.sources.length > 0 ? field.sources.map((s) => s.selector) : [field.selector]).filter((s) => typeof s === 'string' && s !== '');
+     out[key] = selectors.flatMap((selector) => read(selector, field.attr));
++    if (field.scope !== null) out[field.scope.selector] = readRows(field.scope, field.key);
+   }
+   return out;
+ })()`
+ }
+ 
+ export type RenderOutcome =
+-  | { ok: true; raw: Record<string, unknown>; finalUrl: string; durationMs: number }
++  | { ok: true; raw: Record<string, unknown>; finalUrl: string; durationMs: number; queuedMs?: number }
+   | { ok: false; code: string; message: string }
+ 
+ export async function runBrowser(deps: BrowserEngineDeps, url: string, recipe: RecipeV2, timeoutMs: number): Promise<RenderOutcome> {
+   if (recipe.engine.type !== 'browser') return { ok: false, code: 'E_RENDER_FAILED', message: '配方不是 browser 引擎' }
+   const at = Date.now()
+   let res: { status: number; text(): Promise<string> }
+   try {
+     res = await deps.fetchJson(`${deps.endpoint}/render`, {
+       method: 'POST',
+       headers: { authorization: `Bearer ${deps.token}`, 'content-type': 'application/json' },
+       body: JSON.stringify({ url, wait: recipe.engine.wait, script: compileRecipeScript(recipe) }),
+     })
+   } catch (err) {
+     const code = Date.now() - at >= timeoutMs ? 'E_RENDER_TIMEOUT' : 'E_RENDER_FAILED'
+     return { ok: false, code, message: (err as Error).message }
+   }
+-  const body = JSON.parse(await res.text()) as Record<string, unknown>
++  const text = await res.text()
++  let body: Record<string, unknown>
++  try {
++    const parsed: unknown = JSON.parse(text)
++    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('响应体不是键值映射')
++    body = parsed as Record<string, unknown>
++  } catch {
++    // 桥回了 HTML / 空体：给可读原因，不落成 500 E_INTERNAL
++    const trimmed = text.trim()
++    const head = trimmed.slice(0, 80)
++    const what = trimmed === '' ? '空响应体' : `不是 JSON（${head}${trimmed.length > head.length ? '…' : ''}）`
++    return { ok: false, code: 'E_RENDER_FAILED', message: `渲染桥响应${what}（HTTP ${res.status}）` }
++  }
+   if (res.status === 401) return { ok: false, code: 'E_RENDER_UNAUTHORIZED', message: '渲染桥鉴权失败' }
+   if (body.ok !== true) return { ok: false, code: String(body.code ?? 'E_RENDER_FAILED'), message: String(body.message ?? '') }
+   return {
+     ok: true,
+     raw: (body.result ?? {}) as Record<string, unknown>,
+     finalUrl: String(body.finalUrl ?? ''),
+     durationMs: Number(body.durationMs ?? 0),
++    queuedMs: Number(body.queuedMs ?? 0),
++  }
++}
++
++/** S-19：每个字段键必现；取到给 `value`，列表给 `count` + `sample`（≤3），没取到给 `value: null` 并补带 `keyPath` 的原因 */
++export function buildFields(recipe: RecipeV2, raw: Record<string, unknown>): { fields: Record<string, unknown>; fieldErrors: string[] } {
++  const fields: Record<string, unknown> = {}
++  const fieldErrors: string[] = []
++  for (const [key, field] of Object.entries(recipe.fields)) {
++    const values = readFieldValues(field, raw, key)
++    if (values.length === 0) {
++      fields[key] = { value: null }
++      fieldErrors.push(`fields.${key}：没有取到值（selector=${field.selector ?? field.sources?.[0]?.selector ?? field.scopeList?.selector ?? ''}）`)
++    } else if (values.length === 1 && !field.list && !field.scopeList) {
++      fields[key] = { value: values[0] }
++    } else {
++      fields[key] = { count: values.length, sample: values.slice(0, 3) }
++    }
+   }
++  return { fields, fieldErrors }
+ }
+ 
+ export type RenderLike = (recipe: RecipeV2, url: string) => Promise<RenderOutcome>
+ 
+ export function createRender(deps: BrowserEngineDeps): RenderLike {
+   return (recipe, url) => runBrowser(deps, url, recipe, recipe.engine.type === 'browser' ? recipe.engine.wait.timeoutMs : 20000)
+ }
+ 
+ export function normalizeFromRender(recipe: RecipeV2, outcome: Extract<RenderOutcome, { ok: true }>): NormalizedRecipe {
+   return normalizeRecipe(recipe, outcome.raw)
+diff --git a/apps/crawler/src/engine/runner.ts b/apps/crawler/src/engine/runner.ts
+index 50bea37..d6bffb1 100644
+--- a/apps/crawler/src/engine/runner.ts
++++ b/apps/crawler/src/engine/runner.ts
+@@ -1,11 +1,11 @@
+-import type { Recipe, RecipeField } from '../recipe/schema.ts'
++import type { Recipe, RecipeField, RecipeV2 } from '../recipe/schema.ts'
+ 
+ export interface FetchResponseLike {
+   status: number
+   text(): Promise<string>
+ }
+ 
+ export type FetchLike = (url: string) => Promise<FetchResponseLike>
+ 
+ export interface DryRunSample {
+   title: string
+@@ -17,20 +17,30 @@ export interface DryRunResult {
+   itemCount: number
+   samples: DryRunSample[]
+   selectorErrors: string[]
+   fieldErrors: string[]
+   timedOut: boolean
+ }
+ 
+ export const MAX_SAMPLES = 5
+ export const DRY_RUN_TIMEOUT_MS = 15000
+ 
++/**
++ * S-16：browser 配方的干跑上限 = `wait.timeoutMs + queuedMs + 5000`（`queuedMs` 缺省按 0）。
++ * v1 / v2 的 http 引擎没有 `wait`，仍按 `DRY_RUN_TIMEOUT_MS`；桥自身只按 `wait.timeoutMs` 判渲染超时。
++ */
++export function dryRunTimeoutFor(recipe: Recipe | RecipeV2, queuedMs?: number): number {
++  const engine = recipe.engine
++  if (typeof engine !== 'object' || engine === null || engine.type !== 'browser') return DRY_RUN_TIMEOUT_MS
++  return engine.wait.timeoutMs + (queuedMs ?? 0) + 5000
++}
++
+ interface Element {
+   tag: string
+   attrs: string
+   inner: string
+ }
+ 
+ function classList(attrs: string): string[] {
+   const m = /\bclass\s*=\s*("([^"]*)"|'([^']*)')/.exec(attrs)
+   const raw = m ? (m[2] ?? m[3] ?? '') : ''
+   return raw.split(/\s+/).filter(Boolean)
+@@ -232,22 +242,23 @@ function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | 'timeo
+     )
+   })
+ }
+ 
+ /** 干跑：抓入口一页、抽字段、给样本；不写库 */
+ export async function dryRun(opts: {
+   recipe: Recipe
+   url: string
+   fetch: FetchLike
+   timeoutMs?: number
++  queuedMs?: number
+ }): Promise<DryRunResult> {
+-  const timeoutMs = opts.timeoutMs ?? DRY_RUN_TIMEOUT_MS
++  const timeoutMs = opts.timeoutMs ?? dryRunTimeoutFor(opts.recipe, opts.queuedMs)
+   const target = opts.url.replace('{page}', '1').replace('{cursor}', '')
+   let outcome: ExtractOutcome
+   try {
+     const raced = await withTimeout(
+       (async () => {
+         const res = await opts.fetch(target)
+         if (res.status >= 400) return { itemCount: 0, samples: [], selectorErrors: [`入口不可用：HTTP ${res.status}`], fieldErrors: [] }
+         return extract(opts.recipe, await res.text())
+       })(),
+       timeoutMs,
+diff --git a/apps/crawler/src/http/routes/validate.ts b/apps/crawler/src/http/routes/validate.ts
+index 0260e35..36124c8 100644
+--- a/apps/crawler/src/http/routes/validate.ts
++++ b/apps/crawler/src/http/routes/validate.ts
+@@ -1,13 +1,13 @@
+ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
+-import { normalizeFromRender } from '../../engine/browser.ts'
+-import { dryRun } from '../../engine/runner.ts'
++import { buildFields, normalizeFromRender } from '../../engine/browser.ts'
++import { dryRun, dryRunTimeoutFor } from '../../engine/runner.ts'
+ import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
+ import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
+ import { errorReply, type EngineDeps, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ /** 干跑：带 / 不带 `yaml` 是同一接口、同一 `draftId` 池（Q-1 强制） */
+ export function validateRoute(engine: EngineDeps): Route {
+@@ -52,29 +52,43 @@ export function validateRoute(engine: EngineDeps): Route {
+             recipeErrors,
+           },
+         }
+       }
+ 
+       // v2 的 browser 配方走渲染通道（S-18）：桥的失败码原样透传，不吞成 E_INTERNAL
+       if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
+         const render = engine.render
+         if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
+         const outcome = await render(recipe, url)
+-        if (!outcome.ok) {
+-          return {
+-            status: 200,
+-            body: { ok: false, itemCount: 0, samples: [], selectorErrors: [], fieldErrors: [outcome.message], recipeErrors: [], renderCode: outcome.code },
+-          }
+-        }
++        const raw = outcome.ok ? outcome.raw : {}
++        const built = buildFields(recipe, raw)
++        // 桥失败时先给一条可读原因，再逐字段说清哪些取不到
++        const bridgeErrors = outcome.ok ? [] : [{ keyPath: 'engine.render', message: outcome.message }]
++        // S-16：预算 = wait.timeoutMs + queuedMs + 5000；排队时间不计成渲染超时
++        const budget = dryRunTimeoutFor(recipe, outcome.ok ? outcome.queuedMs : undefined)
+         return {
+           status: 200,
+-          body: { ok: true, itemCount: 1, samples: [], selectorErrors: [], fieldErrors: [], recipeErrors: [], normalized: normalizeFromRender(recipe, outcome) },
++          body: {
++            ok: outcome.ok && built.fieldErrors.length === 0,
++            itemCount: outcome.ok ? 1 : 0,
++            samples: [],
++            selectorErrors: [],
++            fieldErrors: [...bridgeErrors, ...built.fieldErrors.map((message) => ({ keyPath: message.slice(0, message.indexOf('：')), message }))],
++            recipeErrors: [],
++            fields: built.fields,
++            normalized: outcome.ok ? normalizeFromRender(recipe, outcome) : {},
++            timedOut: !outcome.ok && outcome.code === 'E_RENDER_TIMEOUT',
++            durationMs: outcome.ok ? outcome.durationMs : 0,
++            budget,
++            ...(outcome.ok ? {} : { renderCode: outcome.code }),
++            draftId: engine.drafts.put({ sourceId, url, recipeVersion }),
++          },
+         }
+       }
+ 
+       // 干跑这条路径仍只吃 v1 形态（list）：v1 的 browser 没有 wait，继续按不支持处理
+       const dryRunRecipe = recipe as Recipe
+       if (dryRunRecipe.engine === 'browser') {
+         return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')
+       }
+       if (!/^https?:\/\//.test(url)) {
+         return errorReply(400, 'bad_request', '入口必须是 http / https')
+diff --git a/apps/crawler/test/validate-browser.test.ts b/apps/crawler/test/validate-browser.test.ts
+index eb8d6a5..03bd7e3 100644
+--- a/apps/crawler/test/validate-browser.test.ts
++++ b/apps/crawler/test/validate-browser.test.ts
+@@ -1,14 +1,17 @@
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
+ import { startHarness, client } from './support.ts'
+ import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
++import { dryRunTimeoutFor } from '../src/engine/runner.ts'
++import { normalizeRecipe } from '../src/recipe/normalize.ts'
++import type { RecipeV2 } from '../src/recipe/schema.ts'
+ 
+ const DETAIL_URL = 'https://movie.douban.com/subject/1292052/'
+ 
+ const v2Yaml = `id: douban-subject
+ name: 豆瓣详情
+ engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
+ entry:
+   detail: { url: "{{url}}" }
+ fields:
+   title: { from: "css", selector: "h1 span" }
+@@ -46,21 +49,26 @@ test('P5.1 TC-B2-01 browser dry run returns 200', async () => {
+     assert.equal(res.status, 200)
+     assert.equal(res.body.error, undefined, 'no E_UNSUPPORTED')
+     assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, 0)
+   } finally {
+     await h.close()
+   }
+ })
+ 
+ test('P5.1 TC-B2-01 browser dry run writes nothing', async () => {
+   const h = await startHarness({
+-    render: async () => ({ ok: true, raw: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 900 }),
++    render: async () => ({
++      ok: true,
++      raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'] },
++      finalUrl: DETAIL_URL,
++      durationMs: 900,
++    }),
+   })
+   try {
+     const before = {
+       job: h.db.prepare('SELECT count(*) AS n FROM crawl_job').get()?.n,
+       result: h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n,
+       subtitle: h.db.prepare('SELECT count(*) AS n FROM subtitle_job').get()?.n,
+     }
+     const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: DETAIL_URL })
+     assert.equal(res.status, 200)
+     assert.equal(res.body.ok, true, 'dry run succeeds')
+@@ -142,10 +150,192 @@ test('P5.1 TC-B2-01 runBrowser reports unreachable bridge as readable failure',
+       throw new Error('connect ECONNREFUSED 127.0.0.1:1')
+     },
+   }
+   const out = await runBrowser(deps, DETAIL_URL, browserRecipe, 20000)
+   assert.equal(out.ok, false, 'bridge unreachable is a failure, not a crash')
+   if (!out.ok) {
+     assert.equal(out.code, 'E_RENDER_FAILED')
+     assert.match(out.message, /ECONNREFUSED/, '可读错误带原始原因')
+   }
+ })
++
++/** 桥回了 HTML / 空体：不得落成 500 E_INTERNAL，要变成可读的 E_RENDER_FAILED */
++test('P5.1 TC-B2-01 bridge HTML body is readable failure', async () => {
++  const htmlDeps = {
++    endpoint: 'http://127.0.0.1:1',
++    token: 't',
++    fetchJson: async () => ({ status: 200, text: async () => '<html><body>502 Bad Gateway</body></html>' }),
++  }
++  const htmlOut = await runBrowser(htmlDeps, DETAIL_URL, browserRecipe, 20000)
++  assert.equal(htmlOut.ok, false, 'HTML 响应算渲染失败，不抛异常')
++  if (!htmlOut.ok) {
++    assert.equal(htmlOut.code, 'E_RENDER_FAILED')
++    assert.match(htmlOut.message, /不是 JSON/, '可读原因说明体不是 JSON')
++    assert.match(htmlOut.message, /HTTP 200/, '带 HTTP 状态便于定位')
++  }
++  const emptyDeps = {
++    endpoint: 'http://127.0.0.1:1',
++    token: 't',
++    fetchJson: async () => ({ status: 200, text: async () => '' }),
++  }
++  const emptyOut = await runBrowser(emptyDeps, DETAIL_URL, browserRecipe, 20000)
++  assert.equal(emptyOut.ok, false, '空响应体算渲染失败')
++  if (!emptyOut.ok) {
++    assert.equal(emptyOut.code, 'E_RENDER_FAILED')
++    assert.match(emptyOut.message, /空响应体/)
++  }
++})
++
++interface StubNode {
++  textContent: string
++  classList: string[]
++  children: StubNode[]
++  querySelectorAll: (selector: string) => StubNode[]
++}
++
++/** 只为跑通「脚本产出行对象」这一层：`querySelectorAll('*')` 回子节点，其余选择器由 `stubDocument` 兜 */
++function stubNode(text: string, classes: string[] = [], children: StubNode[] = []): StubNode {
++  const node: StubNode = {
++    textContent: children.length > 0 ? children.map((child) => child.textContent).join('') : text,
++    classList: classes,
++    children,
++    querySelectorAll: (selector) => (selector === '*' ? node.children : []),
++  }
++  return node
++}
++
++function stubDocument(map: Record<string, StubNode[]>): { querySelectorAll: (selector: string) => StubNode[] } {
++  return { querySelectorAll: (selector) => map[selector] ?? [] }
++}
++
++test('P5.1 TC-B2-01 scopeList rows feed characters', () => {
++  const recipe: RecipeV2 = {
++    id: 'celebs',
++    name: '演员行',
++    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 20000 } },
++    entry: { detail: { url: '{{url}}' } },
++    fields: {
++      cast: {
++        from: 'css',
++        unique: true,
++        scopeList: { selector: '.celebrity', item: 'celebrity' },
++        where: { scope: 'role', notContains: '导演' },
++        key: 'name',
++      },
++      characters: {
++        from: 'css',
++        scopeList: { selector: '.celebrity', item: 'celebrity' },
++        where: { scope: 'role', startsWith: '饰' },
++        key: 'name',
++        value: 'character',
++      },
++    },
++    normalize: { target: 'auto' },
++  }
++  const rowOf = (name: string, role: string, character: string): StubNode =>
++    stubNode('', ['celebrity'], [stubNode(name, ['name']), stubNode(role, ['role']), stubNode(character, ['character'])])
++  const document = stubDocument({
++    '.celebrity': [
++      rowOf('蒂姆·罗宾斯', '饰 安迪·杜佛兰', '安迪·杜佛兰'),
++      rowOf('摩根·弗里曼', '饰 埃利斯·瑞德', '埃利斯·瑞德'),
++      rowOf('弗兰克·德拉邦特', '导演', ''),
++    ],
++  })
++  const run = new Function('document', `return ${compileRecipeScript(recipe)}`) as (doc: unknown) => Record<string, unknown>
++  const raw = run(document)
++  const rows = raw['.celebrity']
++  assert.equal(Array.isArray(rows) && (rows as unknown[]).length, 3, '脚本按 scopeList.selector 产出行对象数组')
++  const out = normalizeRecipe(recipe, raw)
++  assert.equal(out.characters['蒂姆·罗宾斯'], '安迪·杜佛兰', '演员行 → characters 映射')
++  assert.equal(out.characters['弗兰克·德拉邦特'], undefined, '导演行被 where 剔除')
++  assert.deepEqual(out.cast.map((c) => c.actor), ['蒂姆·罗宾斯', '摩根·弗里曼'], 'cast 只留演员')
++  assert.equal(out.cast[0].character, '安迪·杜佛兰')
++})
++
++test('P5.1 TC-B2-01 fields directors count 1', async () => {
++  const h = await startHarness({
++    render: async () => ({
++      ok: true,
++      raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'], characters: ['安迪·杜佛兰', '瑞德'] },
++      finalUrl: 'https://movie.douban.com/subject/1292052/',
++      durationMs: 800,
++    }),
++  })
++  try {
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
++    assert.equal(res.body.error, undefined, 'browser dry run returns 200')
++    const fields = res.body.fields as Record<string, { value?: unknown; count?: number; sample?: unknown[] }>
++    assert.equal(fields.directors.count, 1, 'fields directors count 1')
++    assert.equal(Array.isArray(fields.cast?.sample) && (fields.cast.sample as unknown[]).length <= 3, true)
++    const normalized = res.body.normalized as { cast: { actor: string; character: string }[] }
++    assert.equal(normalized.cast[0].actor, '蒂姆·罗宾斯', 'cast actor 蒂姆·罗宾斯')
++    for (const key of ['ok', 'itemCount', 'samples', 'selectorErrors', 'fieldErrors', 'recipeErrors', 'draftId']) {
++      assert.ok(key in res.body, `v1 键 ${key} 仍在`)
++    }
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-03 timeout budget formula', () => {
++  const recipe = { engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } } }
++  assert.equal(dryRunTimeoutFor(recipe as never, 0), 25000, 'timeout budget formula')
++  assert.equal(dryRunTimeoutFor(recipe as never, 8000), 33000)
++  assert.equal(dryRunTimeoutFor(recipe as never, undefined), 25000)
++})
++
++test('P5.1 TC-B2-03 slow sample not timed out', async () => {
++  const h = await startHarness({
++    dryRunTimeoutMs: 25000,
++    render: async () => {
++      const at = Date.now()
++      while (Date.now() - at < 16000) await new Promise((r) => setTimeout(r, 5))
++      return {
++        ok: true,
++        raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'] },
++        finalUrl: 'https://movie.douban.com/subject/1292052/',
++        durationMs: 16000,
++      }
++    },
++  })
++  try {
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
++    assert.equal(res.body.ok, true, 'slow sample not timed out')
++    assert.notEqual(res.body.timedOut, true)
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-03 queued sample counted in budget', async () => {
++  const h = await startHarness({
++    render: async () => ({
++      ok: true,
++      raw: { title: ['九门'], directors: ['白一骢'], cast: ['陈伟霆', '张艺兴'] },
++      finalUrl: 'https://movie.douban.com/subject/26811535/',
++      durationMs: 300,
++      queuedMs: 8000,
++    }),
++  })
++  try {
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/26811535/' })
++    assert.equal(res.body.ok, true, 'queued sample still ok')
++    assert.equal(res.body.budget, 33000, 'queuedMs counted in budget')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-04 fields all keys present', async () => {
++  const h = await startHarness({ render: async () => ({ ok: true, raw: { title: ['九门'], episodes: [] }, finalUrl: 'https://movie.douban.com/subject/26811535/', durationMs: 700 }) })
++  try {
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/26811535/' })
++    const fields = res.body.fields as Record<string, { value?: unknown }>
++    assert.deepEqual(Object.keys(fields).sort(), ['cast', 'directors', 'title'], 'fields all keys present')
++    assert.equal(fields.directors.value, null)
++    const fieldErrors = res.body.fieldErrors as { keyPath?: string; message?: string }[]
++    assert.equal(fieldErrors.some((e) => e.keyPath === 'fields.directors' || String(e.message ?? '').includes('fields.directors')), true, 'missing field has keyPath')
++    assert.equal(res.body.ok, false)
++  } finally {
++    await h.close()
++  }
++})

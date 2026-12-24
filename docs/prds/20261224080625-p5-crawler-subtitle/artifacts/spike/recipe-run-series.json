@@ -1,0 +1,228 @@
+{
+  "url": "https://movie.douban.com/subject/26811535/",
+  "target": "episode",
+  "recipe": {
+    "id": "douban-subject",
+    "engine": {
+      "type": "browser",
+      "wait": {
+        "selector": "#info",
+        "timeoutMs": 20000
+      }
+    },
+    "fields": [
+      "title",
+      "originalTitle",
+      "year",
+      "poster",
+      "rating",
+      "genres",
+      "releaseDates",
+      "durationMinutes",
+      "episodes",
+      "firstAirDate",
+      "episodeMinutes",
+      "imdb",
+      "screenwriters",
+      "countries",
+      "languages",
+      "directors",
+      "cast",
+      "characters"
+    ]
+  },
+  "raw": {
+    "title": "九门",
+    "originalTitle": "",
+    "year": 2026,
+    "poster": "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p2934488566.webp",
+    "rating": "6.5",
+    "genres": [
+      "剧情",
+      "奇幻",
+      "冒险"
+    ],
+    "releaseDates": [
+      "2026-07-30(中国大陆)"
+    ],
+    "durationMinutes": 45,
+    "episodes": 30,
+    "firstAirDate": "2026-07-30(中国大陆)",
+    "episodeMinutes": 45,
+    "imdb": "tt37118307",
+    "screenwriters": [
+      "南派三叔"
+    ],
+    "countries": [
+      "中国大陆"
+    ],
+    "languages": [
+      "汉语普通话"
+    ],
+    "directors": [
+      "柏杉",
+      "司元甲"
+    ],
+    "cast": [
+      "陈伟霆",
+      "陈瑶",
+      "曾舜晞",
+      "王茂蕾",
+      "王奕婷"
+    ],
+    "characters": {
+      "陈伟霆": "张启山",
+      "陈瑶": "霍仙姑",
+      "曾舜晞": "吴老狗"
+    }
+  },
+  "normalized": {
+    "id": "26811535",
+    "title": "九门",
+    "originalTitle": null,
+    "year": 2026,
+    "poster": "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p2934488566.webp",
+    "rating": "6.5",
+    "genres": [
+      "剧情",
+      "奇幻",
+      "冒险"
+    ],
+    "countries": [
+      "中国大陆"
+    ],
+    "languages": [
+      "汉语普通话"
+    ],
+    "releaseDates": [
+      "2026-07-30(中国大陆)"
+    ],
+    "durationMinutes": 45,
+    "episodes": 30,
+    "firstAirDate": "2026-07-30(中国大陆)",
+    "episodeMinutes": 45,
+    "imdb": "tt37118307",
+    "directors": [
+      {
+        "name": "柏杉",
+        "role": "director"
+      },
+      {
+        "name": "司元甲",
+        "role": "director"
+      }
+    ],
+    "cast": [
+      {
+        "actor": "陈伟霆",
+        "character": "张启山"
+      },
+      {
+        "actor": "陈瑶",
+        "character": "霍仙姑"
+      },
+      {
+        "actor": "曾舜晞",
+        "character": "吴老狗"
+      },
+      {
+        "actor": "王茂蕾",
+        "character": null
+      },
+      {
+        "actor": "王奕婷",
+        "character": null
+      }
+    ],
+    "screenwriters": [
+      "南派三叔"
+    ]
+  },
+  "diagnostics": {
+    "title": {
+      "value": "九门"
+    },
+    "originalTitle": {
+      "value": ""
+    },
+    "year": {
+      "value": 2026
+    },
+    "poster": {
+      "value": "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p2934488566.webp"
+    },
+    "rating": {
+      "value": "6.5"
+    },
+    "genres": {
+      "count": 3,
+      "sample": [
+        "剧情",
+        "奇幻",
+        "冒险"
+      ]
+    },
+    "releaseDates": {
+      "count": 1,
+      "sample": [
+        "2026-07-30(中国大陆)"
+      ]
+    },
+    "durationMinutes": {
+      "value": 45
+    },
+    "episodes": {
+      "value": 30
+    },
+    "firstAirDate": {
+      "value": "2026-07-30(中国大陆)"
+    },
+    "episodeMinutes": {
+      "value": 45
+    },
+    "imdb": {
+      "value": "tt37118307"
+    },
+    "screenwriters": {
+      "count": 1,
+      "sample": [
+        "南派三叔"
+      ]
+    },
+    "countries": {
+      "count": 1,
+      "sample": [
+        "中国大陆"
+      ]
+    },
+    "languages": {
+      "count": 1,
+      "sample": [
+        "汉语普通话"
+      ]
+    },
+    "directors": {
+      "count": 2,
+      "sample": [
+        "柏杉",
+        "司元甲"
+      ]
+    },
+    "cast": {
+      "count": 5,
+      "sample": [
+        "陈伟霆",
+        "陈瑶",
+        "曾舜晞"
+      ]
+    },
+    "characters": {
+      "value": {
+        "陈伟霆": "张启山",
+        "陈瑶": "霍仙姑",
+        "曾舜晞": "吴老狗"
+      }
+    }
+  },
+  "durationMs": 7043
+}

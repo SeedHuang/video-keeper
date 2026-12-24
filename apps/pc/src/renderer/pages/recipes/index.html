@@ -6,10 +6,8 @@
     <link rel="stylesheet" href="../../ui/tokens.generated.css" />
     <link rel="stylesheet" href="../../ui/components.css" />
     <style>
-      /* 本页布局：列表 + 900px 编辑抽屉（YAML 区 640 / 解析面板 260） */
-      #main { display: flex; flex-direction: column; min-height: 0; }
+      /* 本页布局：900px 编辑抽屉（YAML 区 640 / 解析面板 260），主区纵向布局在 components.css */
       .drawer { width: 900px; max-width: 92vw; }
-      .drawer-body { padding: 14px 16px; }
       .row2 { display: flex; gap: 12px; }
       .row2 .field { flex: 1; }
       .editor { display: grid; grid-template-columns: 640px 260px; gap: 16px; margin-top: 4px; align-items: start; }
@@ -57,15 +55,7 @@
   <body>
     <div class="app">
       <div class="shell">
-        <aside class="sidebar">
-          <div class="brand">守<b>藏</b></div>
-          <a class="nav" href="../overview/index.html"><span class="ic">◈</span><span>概览</span></a>
-          <a class="nav" href="../library/index.html"><span class="ic">▤</span><span>资源</span></a>
-          <a class="nav active" href="../crawler/index.html"><span class="ic">⌁</span><span>抓取</span></a>
-          <a class="nav" href="../sync/index.html"><span class="ic">⇄</span><span>同步</span></a>
-          <a class="nav" href="#" aria-disabled="true"><span class="ic">⚙</span><span>设置</span></a>
-          <div class="side-foot"><b>当前页</b><br />配方库</div>
-        </aside>
+        <aside class="sidebar" id="sidebar"></aside>
 
         <main class="main" id="main">
           <header class="topbar">
@@ -86,52 +76,15 @@
             <span class="hintline" id="import-hint" hidden></span>
           </div>
 
-          <div class="tablewrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>名称 / ID</th>
-                  <th>引擎</th>
-                  <th>匹配</th>
-                  <th>状态</th>
-                  <th>版本</th>
-                  <th>更新时间</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody id="rows"></tbody>
-            </table>
-            <p class="empty" id="empty" hidden>还没有配方，先新建或导入一个</p>
-          </div>
+          <div class="tablewrap" id="table-recipes"></div>
 
           <div class="toolbar" style="border-bottom: 0; border-top: 1px solid var(--line)">
-            <span class="meta" id="page-info">第 1 页 · 共 0 条</span>
-            <div class="right">
-              <button class="btn sm ghost" id="prev-page" disabled>上一页</button>
-              <button class="btn sm ghost" id="next-page" disabled>下一页</button>
-            </div>
+            <div class="pager" id="pager-recipes" hidden></div>
           </div>
 
           <aside class="drawer" id="drawer">
-            <div class="drawer-head">
-              <div>
-                <h3 id="drawer-title">配方</h3>
-                <div class="s" id="drawer-sub">YAML 源</div>
-              </div>
-              <button class="btn sm ghost x" id="drawer-close">关闭</button>
-            </div>
-
             <div class="drawer-body">
-              <div class="row2">
-                <div class="field">
-                  <label for="recipe-id">ID（小写字母 / 数字 / 连字符）</label>
-                  <div class="inp"><input id="recipe-id" autocomplete="off" /></div>
-                </div>
-                <div class="field">
-                  <label for="recipe-name">名称</label>
-                  <div class="inp"><input id="recipe-name" autocomplete="off" /></div>
-                </div>
-              </div>
+              <div class="row2" id="fields-recipe"></div>
 
               <div class="editor">
                 <div class="yaml-area">

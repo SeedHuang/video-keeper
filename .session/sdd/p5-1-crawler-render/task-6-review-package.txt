@@ -1,0 +1,404 @@
+﻿# review package task-6  BASE=910bb69 HEAD=72d1c43
+
+## git log
+72d1c43 feat(p5.1): supervisor 起桥并注入 endpoint/token
+
+## diff --stat
+ apps/pc/src/main/crawler/supervisor.ts |  98 +++++++++++++++++++++++++-
+ apps/pc/test/render-bridge.test.ts     | 122 +++++++++++++++++++++++++++++++++
+ 2 files changed, 217 insertions(+), 3 deletions(-)
+
+## diff -U10
+diff --git a/apps/pc/src/main/crawler/supervisor.ts b/apps/pc/src/main/crawler/supervisor.ts
+index 7c8d9ec..699cb0b 100644
+--- a/apps/pc/src/main/crawler/supervisor.ts
++++ b/apps/pc/src/main/crawler/supervisor.ts
+@@ -1,39 +1,54 @@
+ import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
+-import { join } from 'node:path'
++import { join, resolve } from 'node:path'
++import type { BrowserWindow } from 'electron'
++import { createRenderBridge, type RenderBridge, type Renderer } from './render-bridge.ts'
+ 
+ /** 退出三选一（与 `apps/crawler/src/lifecycle.ts` 同义） */
+ export type QuitChoice = 'continue' | 'pause' | 'interrupt'
+ 
+ export const MAX_RESTART_ATTEMPTS = 3
+ export const SHUTDOWN_TIMEOUT_MS = 5000
+ export const HANDSHAKE_TIMEOUT_MS = 10000
+ 
+ export interface Handshake {
+   port: number
+   token: string
+ }
+ 
+ export interface SupervisorDeps {
+   dataRoot: string
+   /** sidecar 入口脚本；默认仓库内 `apps/crawler/src/main.ts` */
+   scriptPath?: string
+   execPath?: string
+   env?: Record<string, string>
++  /** 桥的渲染器：生产用隐藏窗口实现，测试注入 fake（S-14） */
++  renderer?: Renderer
+   /** 可注入 spawn：测试不真起进程 */
+   spawn?: (cmd: string, args: string[], env: Record<string, string>) => ChildProcess
+   fetchJson?: (
+     url: string,
+     init?: { method?: string; headers?: Record<string, string>; body?: string },
+   ) => Promise<{ status: number; text(): Promise<string> }>
+ }
+ 
++/**
++ * 仓库根：本文件在 `apps/pc/{src,dist}/main/crawler` 下，往上五层都是仓库根。
++ * 不能用 `process.cwd()`——`pnpm dev` 的 cwd 是 `apps/pc`，会拼成 `apps/pc/apps/crawler/...`，
++ * sidecar 启动即退出（抓取页一直「服务未启动」）。
++ */
++const REPO_ROOT = resolve(import.meta.dirname, '../../../../..')
++
++export function sidecarScriptPath(): string {
++  return join(REPO_ROOT, 'apps', 'crawler', 'src', 'main.ts')
++}
++
+ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+   return new Promise((resolve) => {
+     if (child.exitCode !== null) {
+       resolve(true)
+       return
+     }
+     const timer = setTimeout(() => resolve(false), timeoutMs)
+     timer.unref?.()
+     child.once('exit', () => {
+       clearTimeout(timer)
+@@ -77,61 +92,130 @@ function readHandshake(child: ChildProcess, timeoutMs: number): Promise<Handshak
+         } catch {
+           /* 非握手行忽略 */
+         }
+       }
+     }
+     child.stdout?.on('data', onData)
+     child.once('exit', onExit)
+   })
+ }
+ 
++/**
++ * 生产渲染器：每次 `load` 新建一个隐藏窗口、`dispose` 立即销毁（S-14），页面状态不跨请求残留。
++ * `electron` 懒加载——`apps/pc` 的测试跑在 `node --test` 下没有 Electron 运行时，
++ * 拿不到就回 null，`start()` 按「不启桥」降级（spec §3.3 回滚行：其余链路不受影响）。
++ */
++async function createElectronRenderer(): Promise<Renderer | null> {
++  const electron = await import('electron').catch(() => null)
++  if (electron === null || typeof electron.BrowserWindow !== 'function') return null
++  const BrowserWindowCtor = electron.BrowserWindow
++  let win: BrowserWindow | null = null
++  let blockDownload: ((event: { preventDefault(): void }) => void) | null = null
++
++  return {
++    async load(url, wait) {
++      const created = new BrowserWindowCtor({
++        show: false,
++        webPreferences: {
++          sandbox: true,
++          contextIsolation: true,
++          nodeIntegration: false,
++          // 独立内存分区：不继承用户日常会话的 cookie 与缓存
++          partition: 'keeper-render',
++        },
++      })
++      win = created
++      const contents = created.webContents
++      // 只回 JSON，不需要二次导航：禁新窗口与下载（S-14）
++      contents.setWindowOpenHandler(() => ({ action: 'deny' }))
++      blockDownload = (event) => event.preventDefault()
++      contents.session.on('will-download', blockDownload)
++      await contents.loadURL(url)
++      const probe = `!!document.querySelector(${JSON.stringify(wait.selector)})`
++      const deadline = Date.now() + wait.timeoutMs
++      while (!(await contents.executeJavaScript(probe, true))) {
++        if (Date.now() >= deadline) throw new Error(`等待 ${wait.selector} 超时`)
++        await new Promise((done) => setTimeout(done, 100))
++      }
++      return { finalUrl: contents.getURL(), title: contents.getTitle() }
++    },
++    async eval(script) {
++      if (win === null) throw new Error('渲染窗口已销毁')
++      return win.webContents.executeJavaScript(script, true)
++    },
++    async dispose() {
++      const current = win
++      win = null
++      if (current === null) return
++      if (blockDownload) current.webContents.session.removeListener('will-download', blockDownload)
++      blockDownload = null
++      current.destroy()
++    },
++  }
++}
++
+ /**
+  * 主进程侧 sidecar 编排：spawn → 读握手行 → 带 token 转发；
+  * 退出三选一 + 崩溃退避（连续 3 次后不再 spawn）。
+  */
+ export class CrawlerSupervisor {
+   private readonly deps: SupervisorDeps
+   private handshake: Handshake | null = null
++  private bridge: RenderBridge | null = null
+   private child: ChildProcess | null = null
+   private attempts = 0
+   private stopping = false
+ 
+   constructor(deps: SupervisorDeps) {
+     this.deps = deps
+   }
+ 
+   private doSpawn(): ChildProcess {
+     const cmd = this.deps.execPath ?? process.execPath
+-    const script = this.deps.scriptPath ?? join(process.cwd(), 'apps', 'crawler', 'src', 'main.ts')
++    const script = this.deps.scriptPath ?? sidecarScriptPath()
+     const env = {
+       ...(process.env as Record<string, string>),
+       ELECTRON_RUN_AS_NODE: '1',
+       ...(this.deps.env ?? {}),
++      // 桥信息只走 env：不进 args、不落盘、不进日志（S-09）
++      ...(this.bridge ? { KEEPER_RENDER_ENDPOINT: this.bridge.endpoint, KEEPER_RENDER_TOKEN: this.bridge.token } : {}),
+     }
+     const args = [script, '--root', this.deps.dataRoot]
+     return this.deps.spawn ? this.deps.spawn(cmd, args, env) : nodeSpawn(cmd, args, { env })
+   }
+ 
+   private call(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) {
+     if (this.deps.fetchJson) return this.deps.fetchJson(url, init)
+     return fetch(url, init)
+   }
+ 
+   async start(): Promise<Handshake> {
+     if (this.handshake) return this.handshake
+     if (this.attempts >= MAX_RESTART_ATTEMPTS) {
+       throw new Error(`抓取服务连续崩溃 ${MAX_RESTART_ATTEMPTS} 次，已停止自动重启`)
+     }
++    // 先起桥再 spawn：sidecar 第一次请求时 env 里的 endpoint/token 必须已就位（S-08）
++    if (!this.bridge) {
++      const renderer = this.deps.renderer ?? (await createElectronRenderer())
++      if (renderer) this.bridge = await createRenderBridge({ renderer })
++    }
+     this.stopping = false
+     const child = this.doSpawn()
+     this.child = child
+-    const handshake = await readHandshake(child, HANDSHAKE_TIMEOUT_MS)
++    let handshake: Handshake
++    try {
++      handshake = await readHandshake(child, HANDSHAKE_TIMEOUT_MS)
++    } catch (err) {
++      // 起不来就别留着监听端口；重试会重新建桥
++      await this.closeBridge()
++      throw err
++    }
+     this.handshake = handshake
+     this.attempts = 0
+ 
+     child.once('exit', () => {
+       const wasReady = this.handshake !== null
+       this.handshake = null
+       this.child = null
+       if (this.stopping || !wasReady) return
+       this.attempts += 1
+       if (this.attempts < MAX_RESTART_ATTEMPTS) void this.start().catch(() => {})
+@@ -181,20 +265,22 @@ export class CrawlerSupervisor {
+   }
+ 
+   async counts(): Promise<{ running: number; queued: number }> {
+     const body = await this.request<{ counts?: Record<string, number>; items?: unknown[] }>('/jobs?state=running,queued')
+     const counts = body.counts ?? {}
+     return { running: counts.running ?? 0, queued: counts.queued ?? 0 }
+   }
+ 
+   async stop(choice: QuitChoice): Promise<void> {
+     this.stopping = true
++    // 先关桥：无论走哪条退出分支都不留监听端口
++    await this.closeBridge()
+     const child = this.child
+     if (!child) {
+       this.handshake = null
+       return
+     }
+     if (choice === 'interrupt') {
+       this.killTree(child)
+       this.handshake = null
+       return
+     }
+@@ -206,19 +292,25 @@ export class CrawlerSupervisor {
+     try {
+       await this.request('/shutdown', { method: 'POST' })
+     } catch {
+       /* 已停机就跳过 */
+     }
+     const exited = await waitForExit(child, SHUTDOWN_TIMEOUT_MS)
+     if (!exited) this.killTree(child)
+     this.handshake = null
+   }
+ 
++  private async closeBridge(): Promise<void> {
++    const bridge = this.bridge
++    this.bridge = null
++    if (bridge) await bridge.close()
++  }
++
+   private killTree(child: ChildProcess): void {
+     if (child.pid === undefined) return
+     if (process.platform === 'win32') {
+       nodeSpawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+       return
+     }
+     child.kill('SIGKILL')
+   }
+ }
+diff --git a/apps/pc/test/render-bridge.test.ts b/apps/pc/test/render-bridge.test.ts
+index 078abe9..3727bdb 100644
+--- a/apps/pc/test/render-bridge.test.ts
++++ b/apps/pc/test/render-bridge.test.ts
+@@ -1,13 +1,21 @@
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
++import type { ChildProcess } from 'node:child_process'
++import { EventEmitter } from 'node:events'
++import { readFileSync } from 'node:fs'
++import { join, resolve } from 'node:path'
+ import { createRenderBridge, type Renderer } from '../src/main/crawler/render-bridge.ts'
++import { CrawlerSupervisor } from '../src/main/crawler/supervisor.ts'
++
++/** 仓库根：本文件在 `apps/pc/test` 下，往上三层 */
++const ROOT = resolve(import.meta.dirname, '../../..')
+ 
+ interface Fake extends Renderer {
+   created: number
+   disposed: number
+   loaded: number
+ }
+ 
+ const preset = {
+   title: '肖申克的救赎',
+   year: 1994,
+@@ -404,10 +412,124 @@ test('P5.1 TC-B1-07 invalid request returns failure body', async () => {
+     assert.equal(badBody.ok, false)
+     assert.equal(badBody.code, 'E_RENDER_BAD_REQUEST')
+     assert.equal(badBody.queuedMs, 0)
+     assert.equal(renderer.created, 0, '越界一律不新建窗口')
+     assert.deepEqual(lines.at(-1), { method: 'POST', path: '/render', status: 400 })
+   } finally {
+     await bridge.close()
+   }
+ })
+ 
++/** 假 sidecar：只发一行握手，不真起进程 */
++function fakeChild(): ChildProcess {
++  const child = new EventEmitter() as unknown as ChildProcess
++  Object.assign(child, { stdout: new EventEmitter(), stderr: new EventEmitter() })
++  queueMicrotask(() => {
++    ;(child as unknown as { stdout: EventEmitter }).stdout.emit(
++      'data',
++      Buffer.from('{"ready":true,"port":7311,"token":"sidecar"}\n'),
++    )
++  })
++  return child
++}
++
++function supervisorWith() {
++  const captured = { env: [] as Record<string, string>[], args: [] as string[][] }
++  const supervisor = new CrawlerSupervisor({
++    dataRoot: 'C:\\tmp\\keeper-root',
++    renderer: fakeRenderer(),
++    spawn: (_cmd, args, env) => {
++      captured.env.push(env)
++      captured.args.push(args)
++      return fakeChild()
++    },
++    // stop('continue') 会 POST /jobs/pause-all 与 /shutdown：注入 fake 免得打到真 7311
++    fetchJson: async () => ({ status: 200, text: async () => '{}' }),
++  })
++  return { supervisor, captured }
++}
++
++test('P5.1 TC-B1-08 spawn env has render endpoint', async () => {
++  const { supervisor, captured } = supervisorWith()
++  try {
++    await supervisor.start()
++    const env = captured.env[0]
++    assert.equal(typeof env.KEEPER_RENDER_ENDPOINT, 'string', 'spawn env has render endpoint')
++    assert.match(env.KEEPER_RENDER_ENDPOINT, /^http:\/\/127\.0\.0\.1:\d+$/)
++    assert.equal(typeof env.KEEPER_RENDER_TOKEN, 'string')
++    assert.notEqual(env.KEEPER_RENDER_TOKEN, '')
++
++    // env 里的地址与 token 就是桥自己的：拿 sidecar 的 token 去请求必须 401
++    const res = await post(env.KEEPER_RENDER_ENDPOINT, sample, env.KEEPER_RENDER_TOKEN)
++    assert.equal(res.status, 200, 'env endpoint 指向活着的桥')
++    assert.equal(res.body.ok, true)
++    const wrong = await post(env.KEEPER_RENDER_ENDPOINT, sample, 'sidecar')
++    assert.equal(wrong.status, 401, 'env token 就是桥的 token')
++
++    // token 只经 env 进 sidecar，不进 args、不进渲染层文件（S-09）
++    assert.deepEqual(captured.args[0].slice(1), ['--root', 'C:\\tmp\\keeper-root'], 'args 只有脚本与 root')
++    assert.match(captured.args[0][0], /apps[\\/]crawler[\\/]src[\\/]main\.ts$/)
++    assert.equal(captured.args[0].includes(env.KEEPER_RENDER_TOKEN), false, 'token 不进 args')
++    const rendererFiles = readFileSync(join(ROOT, 'apps', 'pc', 'src', 'renderer', 'pages', 'recipes', 'recipes.js'), 'utf8')
++    assert.equal(rendererFiles.includes(env.KEEPER_RENDER_TOKEN), false, 'token not in renderer files')
++    assert.equal(rendererFiles.includes('KEEPER_RENDER_TOKEN'), false)
++  } finally {
++    await supervisor.stop('interrupt')
++  }
++})
++
++test('P5.1 TC-B1-08 stop closes render bridge (interrupt)', async () => {
++  await assertBridgeClosedAfterStop('interrupt')
++})
++
++test('P5.1 TC-B1-08 stop continue closes render bridge', async () => {
++  await assertBridgeClosedAfterStop('continue')
++})
++
++async function assertBridgeClosedAfterStop(choice: 'interrupt' | 'continue'): Promise<void> {
++  const { supervisor, captured } = supervisorWith()
++  let stopped = false
++  try {
++    await supervisor.start()
++    const env = captured.env[0]
++    assert.equal((await post(env.KEEPER_RENDER_ENDPOINT, sample, env.KEEPER_RENDER_TOKEN)).status, 200, '停之前桥可用')
++    stopped = true
++    await supervisor.stop(choice)
++    assert.equal(supervisor.isUp(), false, 'stop 后不再算已起')
++    // 桥真关了：端口不再接受连接（不只把字段置空）
++    await assert.rejects(
++      () => fetch(`${env.KEEPER_RENDER_ENDPOINT}/render`, { method: 'POST' }),
++      `stop('${choice}') 后桥必须已关闭，不留孤儿服务`,
++    )
++  } finally {
++    // 断言早早失败时也要收摊，否则桥的监听端口会让本进程挂住
++    if (!stopped) await supervisor.stop('interrupt')
++  }
++}
++
++test('P5.1 TC-B1-08 token never logged', async () => {
++  const lines: string[] = []
++  const record = (...args: unknown[]): void => {
++    lines.push(args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg) ?? String(arg))).join(' '))
++  }
++  const names = ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const
++  const saved = names.map((name) => [name, console[name]] as const)
++
++  let token = ''
++  const { supervisor, captured } = supervisorWith()
++  try {
++    for (const [name] of saved) console[name] = record as typeof console.log
++    await supervisor.start()
++    token = captured.env[0].KEEPER_RENDER_TOKEN
++    // 桥的两条主路径都跑一遍：401 与 200
++    await post(captured.env[0].KEEPER_RENDER_ENDPOINT, sample)
++    await post(captured.env[0].KEEPER_RENDER_ENDPOINT, sample, token)
++  } finally {
++    // stop 也在窥探窗口内：收摊路径同样不许打日志
++    await supervisor.stop('interrupt')
++    for (const [name, fn] of saved) console[name] = fn
++  }
++  assert.notEqual(token, '')
++  assert.equal(lines.some((line) => line.includes(token)), false, 'token 不进任何日志')
++  assert.equal(JSON.stringify(captured.env[0]).includes(token), true, 'token 只经 env 交给 sidecar')
++})
++

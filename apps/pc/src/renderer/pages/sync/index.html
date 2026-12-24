@@ -6,31 +6,17 @@
     <link rel="stylesheet" href="../../ui/tokens.generated.css" />
     <link rel="stylesheet" href="../../ui/components.css" />
     <style>
-      /* 本页布局：左侧设备与拒收，右侧配对卡 */
-      .columns { display: flex; gap: 14px; margin-top: 14px; align-items: flex-start; }
-      .col-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-      .col-rail { width: 360px; flex: 0 0 360px; }
+      /* 本页布局：配对卡与端口码样式，双栏骨架在 components.css */
+      .col-rail { --rail-width: 360px; }
       .pair-body { padding: 16px; text-align: center; }
       .pair-body .acts { margin-top: 14px; }
       .paircode { font-family: var(--mono); font-size: 30px; letter-spacing: 0.24em; color: var(--cyan); margin-top: 10px; min-height: 36px; }
-      @media (max-width: 1100px) {
-        .columns { flex-direction: column; }
-        .col-rail { width: 100%; flex: 1 1 auto; }
-      }
     </style>
   </head>
   <body>
     <div class="app">
       <div class="shell">
-        <aside class="sidebar">
-          <div class="brand">守<b>藏</b></div>
-          <a class="nav" href="../overview/index.html"><span class="ic">◈</span><span>概览</span></a>
-          <a class="nav" href="../library/index.html"><span class="ic">▤</span><span>资源</span></a>
-          <a class="nav" href="../crawler/index.html"><span class="ic">⌁</span><span>抓取</span></a>
-          <a class="nav active" href="./index.html"><span class="ic">⇄</span><span>同步</span></a>
-          <a class="nav" href="#" aria-disabled="true"><span class="ic">⚙</span><span>设置</span></a>
-          <div class="side-foot"><b>端口</b><br />7311</div>
-        </aside>
+        <aside class="sidebar" id="sidebar"></aside>
 
         <main class="main">
           <header class="topbar">
@@ -45,41 +31,29 @@
           <div class="scroll">
             <p class="hintline">同步由手机发起，这里只显示连接与授权，不显示手机侧任务进度，也没有「开始同步」。</p>
 
-            <div class="stats" style="margin-top: 12px">
-              <div class="stat cyan"><div class="label">连接状态</div><div class="value" id="st-conn">未连接</div><div class="hint">本机会话</div></div>
-              <div class="stat"><div class="label">服务端口</div><div class="value" id="st-port">7311</div><div class="hint">仅本机监听</div></div>
-              <div class="stat"><div class="label">已绑定手机</div><div class="value" id="st-devices">0</div><div class="hint">可随时解绑</div></div>
-              <div class="stat yellow"><div class="label">拒收文件</div><div class="value" id="st-rejected">0</div><div class="hint">本机已删除</div></div>
-              <div class="stat"><div class="label">上次同步</div><div class="value" id="st-last">—</div><div class="hint">来自手机</div></div>
-            </div>
+            <div class="stats" id="stats-sync" style="margin-top: 12px"></div>
 
-            <div class="columns">
+            <div class="cols">
               <div class="col-left">
                 <div class="panel">
-                  <div class="panel-head"><h3>已绑定设备</h3><span class="count" id="devices-count">0</span></div>
-                  <table>
-                    <thead><tr><th>设备</th><th>平台</th><th>绑定时间</th><th>最近活跃</th><th>操作</th></tr></thead>
-                    <tbody id="devices"></tbody>
-                  </table>
+                  <div id="head-devices"></div>
+                  <div id="table-devices"></div>
                   <p class="empty" id="devices-empty">还没有绑定手机</p>
                 </div>
 
                 <div class="panel">
-                  <div class="panel-head"><h3>拒收的文件</h3><span class="count" id="rejected-count">0</span></div>
+                  <div id="head-rejected"></div>
                   <div class="panel-body" style="padding-bottom: 0">
                     <p class="hintline">这些文件在 PC 上被删除过，手机再次上传会被挡下。解除后才允许重新上传。</p>
                   </div>
-                  <table>
-                    <thead><tr><th>路径</th><th class="num">大小</th><th>来源手机</th><th>时间</th><th>操作</th></tr></thead>
-                    <tbody id="rejected"></tbody>
-                  </table>
+                  <div id="table-rejected"></div>
                   <p class="empty" id="rejected-empty">没有拒收记录</p>
                 </div>
               </div>
 
               <div class="col-rail">
                 <div class="panel">
-                  <div class="panel-head"><h3>添加手机</h3></div>
+                  <div id="head-pair"></div>
                   <div class="pair-body">
                     <div class="paircode" id="pair-code">······</div>
                     <p class="hintline">在手机上输入上面的 6 位配对码；二维码 2 分钟内有效，只用于本次授权。</p>

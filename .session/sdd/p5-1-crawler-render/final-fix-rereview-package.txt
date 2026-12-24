@@ -1,0 +1,1029 @@
+﻿## commits
+92ee5a9 fix(p5.1): 补桥与 sidecar 的接缝端到端用例
+00d4dd8 fix(p5.1): v2 入口补回滚开关与 http 引擎两条守卫
+23eebe5 fix(p5.1): 渲染调用两侧补实际耗时上限
+a211d5f fix(p5.1): 成功路径补状态守卫，已取消任务不再补结果
+31c694a fix(p5.1): v2 配方的 engine 列归一化为字符串
+## stat
+ apps/crawler/src/db/sources.ts             |  12 ++-
+ apps/crawler/src/engine/browser.ts         |  10 ++-
+ apps/crawler/src/http/routes/jobs.ts       |  15 +++-
+ apps/crawler/src/http/routes/sources.ts    |   3 +-
+ apps/crawler/src/http/routes/validate.ts   |  20 +++--
+ apps/crawler/src/http/server.ts            |  32 ++++++-
+ apps/crawler/src/job/scheduler.ts          |   2 +
+ apps/crawler/test/bridge-seam.test.ts      | 130 +++++++++++++++++++++++++++++
+ apps/crawler/test/job-detail.test.ts       |  41 +++++++++
+ apps/crawler/test/validate-browser.test.ts | 118 ++++++++++++++++++++++++++
+ apps/pc/src/main/crawler/render-bridge.ts  |  32 +++++--
+ apps/pc/test/render-bridge.test.ts         |  26 ++++++
+ 12 files changed, 414 insertions(+), 27 deletions(-)
+## diff
+diff --git a/apps/crawler/src/db/sources.ts b/apps/crawler/src/db/sources.ts
+index d0c86e4..42b8290 100644
+--- a/apps/crawler/src/db/sources.ts
++++ b/apps/crawler/src/db/sources.ts
+@@ -25,34 +25,40 @@ export function getSourceRow(db: DatabaseSync, id: string): CrawlSourceRow | nul
+     .get(id) as CrawlSourceRow | undefined
+   return row ?? null
+ }
+ 
+ /** 大小写归一后比较，避免 `Example-Site` 与 `example-site` 被当成两条 */
+ export function findSourceIdInsensitive(db: DatabaseSync, id: string): string | null {
+   const row = db
+     .prepare('SELECT id FROM crawl_source WHERE lower(id) = lower(?) LIMIT 1')
+     .get(id) as { id: string } | undefined
+   return row?.id ?? null
+ }
+ 
+-export function parseRecipeRow(row: CrawlSourceRow): Recipe {
+-  return JSON.parse(row.recipe_json) as Recipe
++/** 库里既有 v1 也有 v2：返回联合类型，让上层按 `isRecipeV2` 收窄，而不是 `as Recipe` 硬压 */
++export function parseRecipeRow(row: CrawlSourceRow): Recipe | RecipeV2 {
++  return JSON.parse(row.recipe_json) as Recipe | RecipeV2
++}
++
++/** `engine` 列只放字符串：v2 的对象形态取 `type`，避免渲染层显示 `[object Object]` */
++export function engineNameOf(recipe: Recipe | RecipeV2): string {
++  return typeof recipe.engine === 'string' ? recipe.engine : recipe.engine.type
+ }
+ 
+ export function toSourceVM(row: CrawlSourceRow): CrawlSourceVM {
+   let engine = 'http'
+   let match: string | null = null
+   try {
+     const recipe = parseRecipeRow(row)
+-    engine = recipe.engine
++    engine = engineNameOf(recipe)
+     match = recipe.match ?? null
+   } catch {
+     /* 坏行按默认值展示，不阻塞清单 */
+   }
+   return { id: row.id, name: row.name, engine, enabled: row.enabled === 1, match, version: row.version }
+ }
+ 
+ export function listSources(db: DatabaseSync, opts: { enabledOnly?: boolean } = {}): CrawlSourceVM[] {
+   const sql = opts.enabledOnly
+     ? 'SELECT id, name, recipe_json, version, enabled, updated_at FROM crawl_source WHERE enabled = 1 ORDER BY updated_at DESC, id'
+     : 'SELECT id, name, recipe_json, version, enabled, updated_at FROM crawl_source ORDER BY updated_at DESC, id'
+   return (db.prepare(sql).all() as unknown as CrawlSourceRow[]).map(toSourceVM)
+diff --git a/apps/crawler/src/engine/browser.ts b/apps/crawler/src/engine/browser.ts
+index 649153e..ccdd18a 100644
+--- a/apps/crawler/src/engine/browser.ts
++++ b/apps/crawler/src/engine/browser.ts
+@@ -54,36 +54,44 @@ export function compileRecipeScript(recipe: RecipeV2): string {
+     const selectors = (field.sources.length > 0 ? field.sources.map((s) => s.selector) : [field.selector]).filter((s) => typeof s === 'string' && s !== '');
+     out[key] = selectors.flatMap((selector) => read(selector, field.attr));
+     if (field.scope !== null) out[field.scope.selector] = readRows(field.scope);
+   }
+   return out;
+ })()`
+ }
+ 
+ export type RenderOutcome =
+   | { ok: true; raw: Record<string, unknown>; finalUrl: string; durationMs: number; queuedMs?: number }
+   | { ok: false; code: string; message: string }
+ 
++/** `AbortSignal` 到点抛的 DOMException 不是 `Error` 子类：只按 `name` 判，不看 instanceof */
++function abortNameOf(err: unknown): string {
++  const name = typeof err === 'object' && err !== null ? String((err as { name?: unknown }).name ?? '') : ''
++  return name === 'AbortError' || name === 'TimeoutError' ? name : ''
++}
++
+ export async function runBrowser(deps: BrowserEngineDeps, url: string, recipe: RecipeV2, timeoutMs: number): Promise<RenderOutcome> {
+   if (recipe.engine.type !== 'browser') return { ok: false, code: 'E_RENDER_FAILED', message: '配方不是 browser 引擎' }
+   const at = Date.now()
+   let res: { status: number; text(): Promise<string> }
+   try {
+     res = await deps.fetchJson(`${deps.endpoint}/render`, {
+       method: 'POST',
+       headers: { authorization: `Bearer ${deps.token}`, 'content-type': 'application/json' },
+       body: JSON.stringify({ url, wait: recipe.engine.wait, script: compileRecipeScript(recipe) }),
+     })
+   } catch (err) {
+-    const code = Date.now() - at >= timeoutMs ? 'E_RENDER_TIMEOUT' : 'E_RENDER_FAILED'
++    // 出网口到点掐断：`AbortSignal.timeout` 抛 TimeoutError、手动 abort 抛 AbortError，两者都算超时
++    const aborted = abortNameOf(err) !== ''
++    const code = aborted || Date.now() - at >= timeoutMs ? 'E_RENDER_TIMEOUT' : 'E_RENDER_FAILED'
+     return { ok: false, code, message: (err as Error).message }
+   }
+   const text = await res.text()
+   let body: Record<string, unknown>
+   try {
+     const parsed: unknown = JSON.parse(text)
+     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('响应体不是键值映射')
+     body = parsed as Record<string, unknown>
+   } catch {
+     // 桥回了 HTML / 空体：给可读原因，不落成 500 E_INTERNAL
+     const trimmed = text.trim()
+     const head = trimmed.slice(0, 80)
+diff --git a/apps/crawler/src/http/routes/jobs.ts b/apps/crawler/src/http/routes/jobs.ts
+index 516e71a..6b9c563 100644
+--- a/apps/crawler/src/http/routes/jobs.ts
++++ b/apps/crawler/src/http/routes/jobs.ts
+@@ -1,27 +1,27 @@
+ import { randomUUID } from 'node:crypto'
+ import type { DatabaseSync } from 'node:sqlite'
+ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
+-import { isBrowserEngineEnabled } from '../../flags.ts'
++import { isBrowserEngineEnabled, isRecipeV2Enabled } from '../../flags.ts'
+ import { runJob } from '../../job/scheduler.ts'
+ import { getJobRow, jobCounts, pauseAll, transition, type JobAction } from '../../job/state.ts'
+-import { isRecipeV2, type Recipe } from '../../recipe/schema.ts'
++import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
+ import { errorReply, type EngineDeps, type HttpReply, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+-/** 任务创建时的配方快照：源配方被删也能把运行中任务跑完（进程内即够） */
+-const recipeSnapshots = new Map<string, Recipe>()
++/** 任务创建时的配方快照：源配方被删也能把运行中任务跑完（进程内即够）；v1 / v2 都存原样 */
++const recipeSnapshots = new Map<string, Recipe | RecipeV2>()
+ 
+ function startJob(
+   engine: EngineDeps,
+   opts: { db: DatabaseSync; jobId: string; entryUrl: string; now: () => number },
+ ): void {
+   const { db, jobId } = opts
+   let recipe = recipeSnapshots.get(jobId) ?? null
+   if (!recipe) {
+     const job = getJobRow(db, jobId)
+     const source = job ? getSourceRow(db, job.source_id) : null
+     if (!source) {
+       db.prepare("UPDATE crawl_job SET state = 'failed', error = '配方已删除', finished_at = ? WHERE id = ?").run(
+@@ -79,24 +79,31 @@ export function jobRoutes(engine: EngineDeps): Route[] {
+       method: 'POST',
+       path: '/jobs',
+       handler: (ctx) => {
+         const body = asRecord(ctx.body)
+         const sourceId = typeof body.sourceId === 'string' ? body.sourceId : ''
+         const url = typeof body.url === 'string' ? body.url : ''
+         if (!/^https?:\/\//.test(url)) {
+           return errorReply(400, 'bad_request', '入口必须是 http / https')
+         }
+         const source = getSourceRow(ctx.db, sourceId)
+         if (!source) return errorReply(404, 'not_found', `配方不存在：${sourceId}`)
+         const recipe = parseRecipeRow(source)
++        // 两条口径守卫：开关关闭后已入库的 v2 配方不再按 v2 跑；v2 的 http 引擎执行侧没有路径
++        if (isRecipeV2(recipe) && !isRecipeV2Enabled()) {
++          return errorReply(422, 'v2_disabled', 'v2 配方已按开关关闭（KEEPER_RECIPE_V2=0）')
++        }
++        if (isRecipeV2(recipe) && recipe.engine.type !== 'browser') {
++          return errorReply(422, 'v2_engine_unsupported', 'v2 配方暂只支持 browser 引擎')
++        }
+         // S-17：v2 的 browser 默认放行；开关关掉才恢复到 415。v1 的 browser 照旧不支持
+         if (isRecipeV2(recipe) && recipe.engine.type === 'browser' && !isBrowserEngineEnabled()) {
+           return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎已按开关关闭，请开 KEEPER_BROWSER_ENGINE')
+         }
+         if (!isRecipeV2(recipe) && recipe.engine === 'browser') return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装')
+ 
+         const draftId = typeof body.draftId === 'string' ? body.draftId : ''
+         const draft = draftId === '' ? null : engine.drafts.get(draftId)
+         if (!draft) {
+           return errorReply(422, 'E_DRAFT_REQUIRED', '必须先干跑，并用 10 分钟内的 draftId 提交')
+         }
+         if (draft.sourceId !== null && draft.sourceId !== sourceId) {
+diff --git a/apps/crawler/src/http/routes/sources.ts b/apps/crawler/src/http/routes/sources.ts
+index 501c337..b824987 100644
+--- a/apps/crawler/src/http/routes/sources.ts
++++ b/apps/crawler/src/http/routes/sources.ts
+@@ -1,14 +1,15 @@
+ import {
+   deleteSource,
++  engineNameOf,
+   findSourceIdInsensitive,
+   getSourceRow,
+   insertSource,
+   listSources,
+   parseRecipeRow,
+   updateSource,
+ } from '../../db/sources.ts'
+ import { E_RECIPE_INVALID } from '../../recipe/errors.ts'
+ import { canonicalRecipeJson, checkRecipeObject, checkRecipeText, renderRecipeYaml } from '../../recipe/validate.ts'
+ import type { Recipe, RecipeV2 } from '../../recipe/schema.ts'
+ import { errorReply, type HttpReply, type Route } from '../types.ts'
+ 
+@@ -62,25 +63,25 @@ export function sourceRoutes(): Route[] {
+     {
+       method: 'GET',
+       path: '/sources/:id',
+       handler: (ctx) => {
+         const row = getSourceRow(ctx.db, ctx.params.id)
+         if (!row) return errorReply(404, 'not_found', `配方不存在：${ctx.params.id}`)
+         const recipe = parseRecipeRow(row)
+         return {
+           status: 200,
+           body: {
+             id: row.id,
+             name: row.name,
+-            engine: recipe.engine,
++            engine: engineNameOf(recipe),
+             enabled: row.enabled === 1,
+             match: recipe.match ?? null,
+             version: row.version,
+             yaml: renderRecipeYaml(recipe),
+           },
+         }
+       },
+     },
+     {
+       method: 'POST',
+       path: '/sources',
+       handler: (ctx) => {
+diff --git a/apps/crawler/src/http/routes/validate.ts b/apps/crawler/src/http/routes/validate.ts
+index 3c9bc7b..367f91f 100644
+--- a/apps/crawler/src/http/routes/validate.ts
++++ b/apps/crawler/src/http/routes/validate.ts
+@@ -1,16 +1,16 @@
+ import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
+ import { buildFields, normalizeFromRender } from '../../engine/browser.ts'
+ import { dryRun, dryRunTimeoutFor, withTimeout } from '../../engine/runner.ts'
+-import { isBrowserEngineEnabled } from '../../flags.ts'
++import { isBrowserEngineEnabled, isRecipeV2Enabled } from '../../flags.ts'
+ import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
+ import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
+ import { errorReply, type EngineDeps, type Route } from '../types.ts'
+ 
+ function asRecord(v: unknown): Record<string, unknown> {
+   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+ }
+ 
+ /** 干跑：带 / 不带 `yaml` 是同一接口、同一 `draftId` 池（Q-1 强制） */
+ export function validateRoute(engine: EngineDeps): Route {
+   return {
+     method: 'POST',
+@@ -46,26 +46,34 @@ export function validateRoute(engine: EngineDeps): Route {
+           status: 200,
+           body: {
+             ok: false,
+             itemCount: 0,
+             samples: [],
+             selectorErrors: [],
+             fieldErrors: [],
+             recipeErrors,
+           },
+         }
+       }
+ 
++      // 两条口径守卫：开关关闭后已入库的 v2 配方不再按 v2 跑；v2 的 http 引擎执行侧没有路径
++      if (isRecipeV2(recipe) && !isRecipeV2Enabled()) {
++        return errorReply(422, 'v2_disabled', 'v2 配方已按开关关闭（KEEPER_RECIPE_V2=0）')
++      }
++      if (isRecipeV2(recipe) && recipe.engine.type !== 'browser') {
++        return errorReply(422, 'v2_engine_unsupported', 'v2 配方暂只支持 browser 引擎')
++      }
++
+       // v2 的 browser 配方走渲染通道（S-18）：桥的失败码原样透传，不吞成 E_INTERNAL
+-      if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
++      if (isRecipeV2(recipe)) {
+         // S-17 回滚开关：关掉时恢复到「不支持」，不放行干跑
+         if (!isBrowserEngineEnabled()) {
+           return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎已按开关关闭，请开 KEEPER_BROWSER_ENGINE')
+         }
+         const render = engine.render
+         if (!render) return errorReply(415, 'E_UNSUPPORTED', '渲染通道未启动')
+         // S-16：渲染还没回来时拿不到 queuedMs，入队前的预算按 0 算（= wait.timeoutMs + 5000）；
+         // 预算必须真参与竞速，否则只是个印在响应里的数字
+         const limitMs = dryRunTimeoutFor(recipe)
+         const outcome = await withTimeout(render(recipe, url), limitMs)
+         if (outcome === 'timeout') {
+           const built = buildFields(recipe, {})
+@@ -108,34 +116,34 @@ export function validateRoute(engine: EngineDeps): Route {
+             recipeErrors: [],
+             fields: built.fields,
+             normalized: outcome.ok ? normalizeFromRender(recipe, outcome) : {},
+             timedOut: !outcome.ok && outcome.code === 'E_RENDER_TIMEOUT',
+             durationMs: outcome.ok ? outcome.durationMs : 0,
+             budget,
+             ...(outcome.ok ? {} : { renderCode: outcome.code }),
+             draftId: engine.drafts.put({ sourceId, url, recipeVersion }),
+           },
+         }
+       }
+ 
+-      // 干跑这条路径仍只吃 v1 形态（list）：v1 的 browser 没有 wait，继续按不支持处理
+-      const dryRunRecipe = recipe as Recipe
+-      if (dryRunRecipe.engine === 'browser') {
++      // 干跑这条路径仍只吃 v1 形态（list）：v2 的 engine 是对象、没有 list，不能落到 dryRun
++      // v1 的 browser 没有 wait，继续按不支持处理
++      if (recipe.engine === 'browser') {
+         return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')
+       }
+       if (!/^https?:\/\//.test(url)) {
+         return errorReply(400, 'bad_request', '入口必须是 http / https')
+       }
+ 
+-      const result = await dryRun({ recipe: dryRunRecipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
++      const result = await dryRun({ recipe, url, fetch: engine.fetch, timeoutMs: engine.dryRunTimeoutMs })
+       const draftId = engine.drafts.put({ sourceId, url, recipeVersion })
+ 
+       return {
+         status: 200,
+         body: {
+           ok: result.ok,
+           itemCount: result.itemCount,
+           samples: result.samples,
+           selectorErrors: result.selectorErrors,
+           fieldErrors: result.fieldErrors,
+           recipeErrors: [],
+           draftId,
+diff --git a/apps/crawler/src/http/server.ts b/apps/crawler/src/http/server.ts
+index ded0932..f5d51cb 100644
+--- a/apps/crawler/src/http/server.ts
++++ b/apps/crawler/src/http/server.ts
+@@ -83,30 +83,54 @@ function send(res: ServerResponse, status: number, body: unknown): void {
+   res.writeHead(status, {
+     'content-type': 'application/json; charset=utf-8',
+     'content-length': Buffer.byteLength(text),
+   })
+   res.end(text)
+ }
+ 
+ const defaultFetch: FetchLike = async (url) => {
+   const res = await fetch(url)
+   return { status: res.status, text: () => res.text() }
+ }
+ 
+-/** 打渲染桥的默认出网点：只注入进 `engine.render`，测试换成 fake 便不出网 */
+-const defaultFetchJson: BrowserEngineDeps['fetchJson'] = async (url, init) => {
+-  const res = await fetch(url, init)
+-  return { status: res.status, text: () => res.text() }
++/** 打渲染桥的出网点也必须有上限：一次不回收的渲染会把 sidecar 的任务与队列一起挂住 */
++export const RENDER_FETCH_MARGIN_MS = 5000
++/** 请求体里取不到 `wait.timeoutMs` 时的默认上限（20s 单页 + 余量） */
++export const DEFAULT_RENDER_FETCH_TIMEOUT_MS = 25000
++
++/** 从发往桥的请求体里取「请求预算」：拿不到就返回 null，由调用方退回默认上限 */
++function renderBudgetOf(body: string): number | null {
++  try {
++    const parsed = JSON.parse(body) as { wait?: { timeoutMs?: unknown } }
++    const wait = parsed.wait
++    const timeoutMs = typeof wait === 'object' && wait !== null ? wait.timeoutMs : undefined
++    return typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : null
++  } catch {
++    return null
++  }
+ }
+ 
++/** 默认出网点的构造函数：`marginMs` 只给用例缩短等待，生产恒用 `RENDER_FETCH_MARGIN_MS` */
++export function createRenderFetchJson(marginMs = RENDER_FETCH_MARGIN_MS): BrowserEngineDeps['fetchJson'] {
++  return async (url, init) => {
++    const budget = renderBudgetOf(init.body)
++    const timeoutMs = budget === null ? DEFAULT_RENDER_FETCH_TIMEOUT_MS : budget + marginMs
++    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
++    return { status: res.status, text: () => res.text() }
++  }
++}
++
++/** 打渲染桥的默认出网点：只注入进 `engine.render`，测试换成 fake 便不出网 */
++const defaultFetchJson = createRenderFetchJson()
++
+ /** 起一个只绑 loopback 的 sidecar；端口由系统分配（`port: 0`） */
+ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
+   const token = opts.token ?? createToken()
+   const now = opts.now ?? (() => Date.now())
+   const startedAt = now()
+   const logger = opts.logger ?? createLogger()
+   const shutdownTimeoutMs = opts.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS
+   // token 只活在主进程与 env（supervisor 注入），不落盘、不进日志
+   const renderEndpoint = process.env.KEEPER_RENDER_ENDPOINT ?? ''
+   const renderToken = process.env.KEEPER_RENDER_TOKEN ?? ''
+ 
+   const engine: EngineDeps = {
+diff --git a/apps/crawler/src/job/scheduler.ts b/apps/crawler/src/job/scheduler.ts
+index dfa066b..06beeab 100644
+--- a/apps/crawler/src/job/scheduler.ts
++++ b/apps/crawler/src/job/scheduler.ts
+@@ -126,24 +126,26 @@ async function runDetailJob(deps: RunJobDeps, recipe: RecipeV2, row: JobRowLite)
+       return { state: currentState(db, jobId) ?? 'missing', requests }
+     }
+     insertResult(
+       db,
+       jobId,
+       deps.entryUrl,
+       { ...normalized, target, failed: true, error: 'E_FIELD_EMPTY', message: '必填字段为空：title' },
+       deps.now(),
+     )
+     return { state: 'done', requests }
+   }
+ 
++  // 成功面与失败面同构的状态守卫：渲染在途时被取消 / 暂停，就不再写结果行、不改 done_items
++  if (currentState(db, jobId) !== 'running') return { state: currentState(db, jobId) ?? 'missing', requests }
+   insertResult(db, jobId, deps.entryUrl, { ...normalized, target }, deps.now())
+   const cp = parseCheckpoint(row.checkpoint_json)
+   saveCheckpoint(db, jobId, { nextPage: cp.nextPage + 1, cursor: cp.cursor, processedUrls: [deps.entryUrl] }, row.done_items + 1)
+   if (deps.candidates) matchPending(db, deps.candidates())
+   db.prepare("UPDATE crawl_job SET state = 'done', finished_at = ?, error = NULL WHERE id = ? AND state = 'running'").run(
+     deps.now(),
+     jobId,
+   )
+   return { state: currentState(db, jobId) ?? 'done', requests }
+ }
+ 
+ /** 跑一个任务：v2 详情配方走详情分支，v1 配方按检查点逐页抓取；连续失败到阈值转 `paused` */
+diff --git a/apps/crawler/test/bridge-seam.test.ts b/apps/crawler/test/bridge-seam.test.ts
+new file mode 100644
+index 0000000..eebfc9e
+--- /dev/null
++++ b/apps/crawler/test/bridge-seam.test.ts
+@@ -0,0 +1,130 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { createRenderBridge, type Renderer } from '../../pc/src/main/crawler/render-bridge.ts'
++import { createRender } from '../src/engine/browser.ts'
++import { createRenderFetchJson } from '../src/http/server.ts'
++import type { RecipeV2 } from '../src/recipe/schema.ts'
++
++/**
++ * 接缝用例：真 `createRenderBridge`（fake Renderer）+ 真 `createRender` / `runBrowser` 走真 http。
++ * 两侧各自手拼 JSON 的用例改键名仍会全绿，这一条才盯「桥 ↔ sidecar 的接口约定」本身。
++ */
++const DETAIL_URL = 'https://movie.example.test/subject/1292052/'
++
++const recipe: RecipeV2 = {
++  id: 'seam',
++  name: '接缝',
++  engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 1000 } },
++  entry: { detail: { url: '{{url}}' } },
++  fields: { title: { from: 'css', selector: 'h1 span' } },
++  normalize: { target: 'auto' },
++}
++
++function waitRecipe(timeoutMs: number): RecipeV2 {
++  return { ...recipe, engine: { type: 'browser', wait: { selector: '#info', timeoutMs } } }
++}
++
++function depsFor(endpoint: string, token: string) {
++  return { endpoint, token, fetchJson: createRenderFetchJson() }
++}
++
++function rendererOf(over: Partial<Renderer> = {}): Renderer {
++  return {
++    load: async (url) => ({ finalUrl: url, title: '豆瓣电影' }),
++    eval: async () => ({ title: ['肖申克的救赎'] }),
++    dispose: async () => {},
++    ...over,
++  }
++}
++
++test('P5.1 TC-B1-09 bridge seam end to end', async (t) => {
++  await t.test('bridge seam success: v2 recipe renders through the real bridge', async () => {
++    const bridge = await createRenderBridge({ renderer: rendererOf() })
++    try {
++      const out = await createRender(depsFor(bridge.endpoint, bridge.token))(recipe, DETAIL_URL)
++      assert.equal(out.ok, true, 'bridge seam success: 桥与 sidecar 的接口对得上')
++      if (!out.ok) return
++      assert.deepEqual(out.raw, { title: ['肖申克的救赎'] }, 'raw 有值')
++      assert.equal(out.finalUrl, DETAIL_URL, 'finalUrl 原样回报')
++      assert.equal(typeof out.durationMs, 'number', 'durationMs 是数字')
++      assert.ok(out.durationMs >= 0, 'durationMs 合理（非负）')
++      assert.equal(out.queuedMs, 0, '单请求无争用')
++    } finally {
++      await bridge.close()
++    }
++  })
++
++  await t.test('bridge seam 401: wrong token is unauthorized, not a generic failure', async () => {
++    let renders = 0
++    const bridge = await createRenderBridge({
++      renderer: rendererOf({
++        load: async (url) => {
++          renders += 1
++          return { finalUrl: url, title: '豆瓣电影' }
++        },
++      }),
++    })
++    try {
++      const out = await createRender(depsFor(bridge.endpoint, 'wrong-token'))(recipe, DETAIL_URL)
++      assert.equal(out.ok, false, 'bridge seam 401: 错 token 必须失败')
++      // 实现实际分类：桥回 401 + { error: 'E_RENDER_UNAUTHORIZED' }，runBrowser 按状态码归到 E_RENDER_UNAUTHORIZED
++      if (!out.ok) assert.equal(out.code, 'E_RENDER_UNAUTHORIZED', '401 的 code 是 E_RENDER_UNAUTHORIZED')
++      assert.equal(renders, 0, '鉴权失败一次渲染都不发起')
++    } finally {
++      await bridge.close()
++    }
++  })
++
++  await t.test('bridge seam 400: bad request body surfaces bridge code', async () => {
++    let renders = 0
++    const bridge = await createRenderBridge({
++      renderer: rendererOf({
++        load: async (url) => {
++          renders += 1
++          return { finalUrl: url, title: '豆瓣电影' }
++        },
++      }),
++    })
++    try {
++      const bad: RecipeV2 = { ...recipe, engine: { type: 'browser', wait: { selector: '', timeoutMs: 1000 } } }
++      const out = await createRender(depsFor(bridge.endpoint, bridge.token))(bad, DETAIL_URL)
++      assert.equal(out.ok, false, 'bridge seam 400: 坏请求体必须是可读失败')
++      // 实现实际分类：桥回 400 + { ok:false, code:'E_RENDER_BAD_REQUEST' }，runBrowser 原样透出 body.code
++      if (!out.ok) assert.equal(out.code, 'E_RENDER_BAD_REQUEST', '400 的 code 原样透出')
++      assert.equal(renders, 0, '入参校验失败不新建窗口')
++    } finally {
++      await bridge.close()
++    }
++  })
++
++  await t.test('bridge seam timeout: hung load times out as E_RENDER_TIMEOUT', async () => {
++    const bridge = await createRenderBridge({
++      renderer: rendererOf({ load: () => new Promise<never>(() => {}) }),
++      pageTimeoutMs: 200,
++    })
++    try {
++      const out = await createRender(depsFor(bridge.endpoint, bridge.token))(waitRecipe(100), DETAIL_URL)
++      assert.equal(out.ok, false, 'bridge seam timeout: 卡住的渲染必须超时')
++      if (!out.ok) assert.equal(out.code, 'E_RENDER_TIMEOUT', '超时的 code 是 E_RENDER_TIMEOUT')
++    } finally {
++      await bridge.close()
++    }
++  })
++
++  await t.test('bridge seam timeout: hung eval also timed out (C 回归网)', async () => {
++    const bridge = await createRenderBridge({
++      renderer: rendererOf({ eval: () => new Promise<never>(() => {}) }),
++      pageTimeoutMs: 200,
++    })
++    try {
++      const at = Date.now()
++      const out = await createRender(depsFor(bridge.endpoint, bridge.token))(waitRecipe(100), DETAIL_URL)
++      const elapsed = Date.now() - at
++      assert.equal(out.ok, false, 'bridge seam timeout: 卡死的 eval 必须超时')
++      if (!out.ok) assert.equal(out.code, 'E_RENDER_TIMEOUT', 'eval 挂死也归 E_RENDER_TIMEOUT')
++      assert.ok(elapsed < 3000, `在硬 deadline 内回包（实际 ${elapsed}ms）`)
++    } finally {
++      await bridge.close()
++    }
++  })
++})
+diff --git a/apps/crawler/test/job-detail.test.ts b/apps/crawler/test/job-detail.test.ts
+index ef47592..5e0acbc 100644
+--- a/apps/crawler/test/job-detail.test.ts
++++ b/apps/crawler/test/job-detail.test.ts
+@@ -29,24 +29,25 @@ const movieRaw = {
+ /**
+  * 连续失败计数的键是 `sourceId:entryUrl`、活在模块作用域里跨用例共享，
+  * 所以每条失败用例各自用一个入口 URL，避免上一条用例的计数污染下一条。
+  */
+ const URL_MOVIE = 'https://movie.example.test/subject/1292052/'
+ const URL_TIMEOUT = 'https://movie.example.test/subject/1292720/'
+ const URL_SERIES = 'https://movie.example.test/subject/26811535/'
+ const URL_EMPTY_TITLE = 'https://movie.example.test/subject/1291546/'
+ const URL_FIVE = 'https://movie.example.test/subject/1292063/'
+ const URL_MIXED = 'https://movie.example.test/subject/1295644/'
+ const URL_BLOCKED = 'https://movie.example.test/subject/1292001/'
+ const URL_CANCEL = 'https://movie.example.test/subject/1291843/'
++const URL_CANCEL_SUCCESS = 'https://movie.example.test/subject/1291844/'
+ const URL_RESULTS_VM = 'https://movie.example.test/subject/1291931/'
+ const URL_FAILED_ROW = 'https://movie.example.test/subject/1291932/'
+ 
+ type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
+ 
+ const TERMINAL = ['done', 'paused', 'failed', 'canceled']
+ 
+ async function settled(h: Harness, jobId: string): Promise<void> {
+   assert.equal(
+     await waitFor(() => TERMINAL.includes(String(jobById(h.db, jobId)?.state))),
+     true,
+     '任务到终态后才断言（避免关库竞态）',
+@@ -366,24 +367,64 @@ test('P5.1 TC-B1-05 canceled job is not flipped to paused by a render failure',
+     assert.equal(canceled.status, 200, '运行中可取消')
+     release({ ok: false, code: 'E_RENDER_BLOCKED', message: '站点要求人工验证' })
+     await new Promise((resolve) => setTimeout(resolve, 50))
+ 
+     const row = jobById(h.db, jobId) as { state: string; done_items: number }
+     assert.equal(row.state, 'canceled', 'canceled 不被失败收尾翻成 paused')
+     assert.equal(resultCount(h, jobId), 0, '被守卫挡下时不补结果行')
+   } finally {
+     await h.close()
+   }
+ })
+ 
++test('P5.1 TC-B1-05 canceled job keeps no result on success', async () => {
++  // 渲染在途时用户取消、渲染恰好成功：成功面也必须先查状态，非 running 就不写结果、不改计数
++  let hold = false
++  let release: (outcome: RenderOutcome) => void = () => {}
++  let started: () => void = () => {}
++  const renderStarted = new Promise<void>((resolve) => {
++    started = resolve
++  })
++  const h = await startHarness({
++    render: async () => {
++      if (!hold) return { ok: true, raw: movieRaw, finalUrl: URL_CANCEL_SUCCESS, durationMs: 10 }
++      started()
++      return new Promise<RenderOutcome>((resolve) => {
++        release = resolve
++      })
++    },
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    const draftId = await dryRun(post, URL_CANCEL_SUCCESS)
++    hold = true
++    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_CANCEL_SUCCESS, draftId })
++    const jobId = job.body.id as string
++    await renderStarted
++
++    const canceled = await post('POST', `/jobs/${jobId}/cancel`)
++    assert.equal(canceled.status, 200, '运行中可取消')
++    release({ ok: true, raw: movieRaw, finalUrl: URL_CANCEL_SUCCESS, durationMs: 10 })
++    await new Promise((resolve) => setTimeout(resolve, 50))
++
++    const row = jobById(h.db, jobId) as { state: string; done_items: number }
++    assert.equal(row.state, 'canceled', 'canceled job keeps no result on success')
++    assert.equal(resultCount(h, jobId), 0, '成功面被守卫挡下时不补结果行')
++    assert.equal(row.done_items, 0, '成功面被守卫挡下时不加 done_items')
++  } finally {
++    await h.close()
++  }
++})
++
+ test('P5.1 TC-B2-05 dry run surfaces render code', async () => {
+   const h = await startHarness({ render: async () => ({ ok: false, code: 'E_RENDER_BLOCKED', message: '站点要求人工验证' }) })
+   try {
+     const before = (h.db.prepare('SELECT count(*) AS n FROM crawl_result').get() as { n: number }).n
+     const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: URL_MOVIE })
+     assert.equal(res.status, 200)
+     assert.equal(JSON.stringify(res.body).includes('E_RENDER_BLOCKED'), true, 'dry run surfaces render code')
+     assert.equal(JSON.stringify(res.body).includes('E_UNSUPPORTED'), false)
+     assert.equal((h.db.prepare('SELECT count(*) AS n FROM crawl_result').get() as { n: number }).n, before, 'dry run writes nothing on failure')
+   } finally {
+     await h.close()
+   }
+diff --git a/apps/crawler/test/validate-browser.test.ts b/apps/crawler/test/validate-browser.test.ts
+index cc86aaa..6ccc6c7 100644
+--- a/apps/crawler/test/validate-browser.test.ts
++++ b/apps/crawler/test/validate-browser.test.ts
+@@ -1,16 +1,19 @@
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
++import { createServer } from 'node:http'
++import type { AddressInfo } from 'node:net'
+ import { startHarness, client, jobById, validRecipeYaml, waitFor } from './support.ts'
+ import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
++import { createRenderFetchJson } from '../src/http/server.ts'
+ import { dryRunTimeoutFor } from '../src/engine/runner.ts'
+ import { normalizeRecipe } from '../src/recipe/normalize.ts'
+ import type { RecipeV2 } from '../src/recipe/schema.ts'
+ 
+ const DETAIL_URL = 'https://movie.example.test/subject/1292052/'
+ 
+ const v2Yaml = `id: douban-subject
+ name: 豆瓣详情
+ engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
+ entry:
+   detail: { url: "{{url}}" }
+ fields:
+@@ -25,24 +28,37 @@ rate: { concurrency: 2, delayMs: 800 }
+ const scopeListYaml = `id: douban-celebs
+ name: 豆瓣演员
+ engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
+ entry:
+   detail: { url: "{{url}}" }
+ fields:
+   cast: { from: "css", scopeList: { selector: ".celebrity", item: "celebrity" }, key: "name" }
+ normalize:
+   target: auto
+ rate: { concurrency: 2, delayMs: 800 }
+ `
+ 
++/** v2 + http 引擎：schema 放行，但执行侧只有 browser 有渲染通道 */
++const v2HttpYaml = `id: douban-http
++name: 豆瓣详情 http
++engine: { type: "http" }
++entry:
++  detail: { url: "{{url}}" }
++fields:
++  title: { from: "css", selector: "h1 span" }
++normalize:
++  target: auto
++rate: { concurrency: 2, delayMs: 800 }
++`
++
+ /** 预算 1 + 0 + 5000 = 5001ms：竞速用例只等这个数，不真等 25s */
+ const tinyBudgetYaml = v2Yaml.replace('timeoutMs: 20000', 'timeoutMs: 1')
+ 
+ const browserRecipe = {
+   id: 'x',
+   name: 'x',
+   engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } },
+   entry: { detail: { url: '{{url}}' } },
+   fields: { title: { from: 'css' as const, selector: 'h1' } },
+   normalize: { target: 'auto' as const },
+ }
+ 
+@@ -119,24 +135,103 @@ test('P5.1 TC-B2-02 job creation returns 415 when browser off', async () => {
+     assert.equal(dry.status, 200, '开关开时干跑放行')
+     process.env.KEEPER_BROWSER_ENGINE = '0'
+     const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: DETAIL_URL, draftId: dry.body.draftId })
+     assert.equal(job.status, 415, 'browser off: 建任务 415')
+     assert.equal(job.body.error, 'E_UNSUPPORTED')
+     assert.match(String(job.body.message ?? ''), /开关/, 'message 说明已按开关关闭')
+   } finally {
+     delete process.env.KEEPER_BROWSER_ENGINE
+     await h.close()
+   }
+ })
+ 
++test('P5.1 TC-B2-02 source engine is browser string for v2 recipe', async () => {
++  const h = await startHarness({ render: fakeRender })
++  try {
++    const post = client(h)
++    assert.equal((await post('POST', '/sources', { yaml: v2Yaml })).status, 200, 'v2 配方可落库')
++    const list = await post('GET', '/sources')
++    const row = (list.body.items as Record<string, unknown>[]).find((item) => item.id === 'douban-subject')
++    assert.equal(row?.engine, 'browser', 'GET /sources: source engine is browser string')
++    const one = await post('GET', '/sources/douban-subject')
++    assert.equal(one.body.engine, 'browser', 'GET /sources/:id: source engine is browser string')
++    assert.equal(typeof one.body.engine, 'string', 'engine 不能是对象（否则渲染层显示 [object Object]）')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-02 v2 disabled by flag returns 422', async () => {
++  // KEEPER_RECIPE_V2=0：已入库的 v2 配方不得再从两个入口按 v2 跑
++  let renders = 0
++  const h = await startHarness({
++    render: async () => {
++      renders += 1
++      return { ok: true as const, raw: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 10 }
++    },
++  })
++  try {
++    const post = client(h)
++    assert.equal((await post('POST', '/sources', { yaml: v2Yaml })).status, 200, 'v2 配方可落库')
++    const dry = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
++    assert.equal(dry.status, 200, '开关开时干跑放行')
++    process.env.KEEPER_RECIPE_V2 = '0'
++    const rendersBefore = renders
++    const resultsBefore = h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n
++
++    const dryOff = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
++    assert.equal(dryOff.status, 422, 'v2 disabled by flag returns 422')
++    assert.equal(dryOff.body.error, 'v2_disabled')
++    assert.match(String(dryOff.body.message ?? ''), /KEEPER_RECIPE_V2=0/)
++
++    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: DETAIL_URL, draftId: dry.body.draftId })
++    assert.equal(job.status, 422, 'v2 disabled by flag returns 422（建任务）')
++    assert.equal(job.body.error, 'v2_disabled')
++    assert.equal(renders, rendersBefore, '没有调渲染器')
++    assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, resultsBefore, '没有落结果行')
++  } finally {
++    delete process.env.KEEPER_RECIPE_V2
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-02 v2 http engine rejected', async () => {
++  // v2 的 engine 收对象，但执行侧只认 browser：http 形态必须在入口就 422，不能落假失败行
++  let renders = 0
++  const h = await startHarness({
++    render: async () => {
++      renders += 1
++      return { ok: true as const, raw: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 10 }
++    },
++  })
++  try {
++    const post = client(h)
++    assert.equal((await post('POST', '/sources', { yaml: v2HttpYaml })).status, 200, 'v2 http 配方按 schema 可落库')
++    const resultsBefore = h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n
++
++    const dry = await post('POST', '/sources/validate', { sourceId: 'douban-http', url: DETAIL_URL })
++    assert.equal(dry.status, 422, 'v2 http engine rejected')
++    assert.equal(dry.body.error, 'v2_engine_unsupported')
++    assert.match(String(dry.body.message ?? ''), /只支持 browser/)
++
++    const job = await post('POST', '/jobs', { sourceId: 'douban-http', url: DETAIL_URL, draftId: 'draft-x' })
++    assert.equal(job.status, 422, 'v2 http engine rejected（建任务）')
++    assert.equal(job.body.error, 'v2_engine_unsupported')
++    assert.equal(renders, 0, '没有调渲染器')
++    assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, resultsBefore, '没有落结果行')
++  } finally {
++    await h.close()
++  }
++})
++
+ test('P5.1 TC-B2-02 v1 browser stays 415 with switch on and off', async () => {
+   const h = await startHarness()
+   try {
+     const post = client(h)
+     const created = await post('POST', '/sources', { yaml: validRecipeYaml({ engine: 'browser' }) })
+     assert.equal(created.status, 200, 'v1 browser 配方可落库')
+     const dryOn = await post('POST', '/sources/validate', { sourceId: 'probe-site', url: 'https://example.com/list?page=1' })
+     assert.equal(dryOn.status, 415, 'v1 browser 干跑恒 415（开关默认开）')
+     assert.equal(dryOn.body.error, 'E_UNSUPPORTED')
+     const jobOn = await post('POST', '/jobs', { sourceId: 'probe-site', url: 'https://example.com/list?page=1', draftId: 'draft-x' })
+     assert.equal(jobOn.status, 415, 'v1 browser 建任务恒 415（开关默认开）')
+     process.env.KEEPER_BROWSER_ENGINE = '0'
+@@ -290,24 +385,47 @@ test('P5.1 TC-B2-01 bridge HTML body is readable failure', async () => {
+     endpoint: 'http://127.0.0.1:1',
+     token: 't',
+     fetchJson: async () => ({ status: 200, text: async () => '' }),
+   }
+   const emptyOut = await runBrowser(emptyDeps, DETAIL_URL, browserRecipe, 20000)
+   assert.equal(emptyOut.ok, false, '空响应体算渲染失败')
+   if (!emptyOut.ok) {
+     assert.equal(emptyOut.code, 'E_RENDER_FAILED')
+     assert.match(emptyOut.message, /空响应体/)
+   }
+ })
+ 
++test('P5.1 TC-B2-03 runBrowser times out on a mute bridge', async () => {
++  // 服务端只收不答：出网口必须按「请求预算 + 余量」掐断，并把 AbortError 归到 E_RENDER_TIMEOUT
++  const mute = createServer(() => {})
++  await new Promise<void>((resolve) => mute.listen(0, '127.0.0.1', resolve))
++  const { port } = mute.address() as AddressInfo
++  const quickRecipe: RecipeV2 = {
++    ...browserRecipe,
++    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 100 } },
++  }
++  try {
++    const deps = { endpoint: `http://127.0.0.1:${port}`, token: 't', fetchJson: createRenderFetchJson(50) }
++    const at = Date.now()
++    const out = await runBrowser(deps, DETAIL_URL, quickRecipe, 20000)
++    const elapsed = Date.now() - at
++    assert.equal(out.ok, false, 'mute bridge is a failure, not a hang')
++    if (!out.ok) assert.equal(out.code, 'E_RENDER_TIMEOUT', 'abort 到点归到 E_RENDER_TIMEOUT')
++    assert.ok(elapsed < 3000, `在预算内失败（实际 ${elapsed}ms）`)
++  } finally {
++    mute.closeAllConnections?.()
++    await new Promise<void>((resolve) => mute.close(() => resolve()))
++  }
++})
++
+ interface StubNode {
+   textContent: string
+   classList: string[]
+   children: StubNode[]
+   querySelectorAll: (selector: string) => StubNode[]
+ }
+ 
+ /** 只为跑通「脚本产出行对象」这一层：`querySelectorAll('*')` 回子节点，其余选择器由 `stubDocument` 兜 */
+ function stubNode(text: string, classes: string[] = [], children: StubNode[] = []): StubNode {
+   const node: StubNode = {
+     textContent: children.length > 0 ? children.map((child) => child.textContent).join('') : text,
+     classList: classes,
+diff --git a/apps/pc/src/main/crawler/render-bridge.ts b/apps/pc/src/main/crawler/render-bridge.ts
+index 2488361..bfe10ad 100644
+--- a/apps/pc/src/main/crawler/render-bridge.ts
++++ b/apps/pc/src/main/crawler/render-bridge.ts
+@@ -25,24 +25,26 @@ export interface RenderBridgeOptions {
+ 
+ export interface RenderBridge {
+   endpoint: string
+   token: string
+   /** 实际监听地址（`server.address().address`）：与 endpoint 不同源，endpoint 由 host 拼出 */
+   address: string
+   close(): Promise<void>
+ }
+ 
+ const LOOPBACK = '127.0.0.1'
+ /** 单页上限 20s（S-32） */
+ const DEFAULT_PAGE_TIMEOUT_MS = 20000
++/** 整条分支（load + eval）的硬 deadline 余量：load 卡在 wait.timeoutMs 上时，eval 不再无限等 */
++const DEADLINE_MARGIN_MS = 1000
+ 
+ type RenderFailureCode = 'E_RENDER_TIMEOUT' | 'E_RENDER_BLOCKED' | 'E_RENDER_FAILED'
+ 
+ type RenderOutcome =
+   | { ok: true; result: unknown; finalUrl: string; title: string }
+   | { ok: false; code: RenderFailureCode; message: string; finalUrl: string; title: string }
+ 
+ function jsonText(body: unknown): string | null {
+   try {
+     return JSON.stringify(body)
+   } catch {
+     return null
+@@ -220,50 +222,64 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
+               : script.trim() === ''
+                 ? 'script 不得为空'
+                 : Buffer.byteLength(script) > scriptMaxBytes
+                   ? `script 不得超过 ${scriptMaxBytes} 字节`
+                   : ''
+       if (invalid !== '') {
+         reply(400, { ok: false, code: 'E_RENDER_BAD_REQUEST', message: invalid, queuedMs: 0 })
+         return
+       }
+ 
+       // startedAt 取入队前，durationMs 里扣掉 queuedMs：排队时间不算渲染耗时
+       const startedAt = Date.now()
++      // 一次卡死的 eval 会永久堵住串行队列与 sidecar 任务：整条分支（load + eval，dispose 前）再罩一层硬 deadline
++      const hardDeadlineMs = pageTimeoutMs + DEADLINE_MARGIN_MS
+       const { queuedMs, value } = await enqueue(async () => {
+-        let page: { finalUrl: string; title: string } | null = null
++        // 用 holder 记 page：赋值发生在 renderOnce 闭包里，局部变量会被控制流分析收成 null
++        const landed: { page: { finalUrl: string; title: string } | null } = { page: null }
+         let outcome: RenderOutcome
+         let disposeError: string | undefined
+-        try {
+-          page = await withTimeout(renderer.load(url, wait), wait.timeoutMs)
++        const renderOnce = async (): Promise<RenderOutcome> => {
++          landed.page = await withTimeout(renderer.load(url, wait), wait.timeoutMs)
++          const page = landed.page
+           if (page === null) {
+-            outcome = {
++            return {
+               ok: false,
+               code: 'E_RENDER_TIMEOUT',
+               message: `等待 ${wait.selector} 超时（timeoutMs=${wait.timeoutMs}）`,
+               finalUrl: '',
+               title: '',
+             }
+-          } else if (isChallengeUrl(page.finalUrl)) {
+-            outcome = {
++          }
++          if (isChallengeUrl(page.finalUrl)) {
++            return {
+               ok: false,
+               code: 'E_RENDER_BLOCKED',
+               message: '站点要求人工验证，已停止该任务',
+               finalUrl: page.finalUrl,
+               title: page.title,
+             }
+-          } else {
+-            outcome = { ok: true, result: await renderer.eval(script), finalUrl: page.finalUrl, title: page.title }
++          }
++          return { ok: true, result: await renderer.eval(script), finalUrl: page.finalUrl, title: page.title }
++        }
++        try {
++          outcome = (await withTimeout(renderOnce(), hardDeadlineMs)) ?? {
++            ok: false,
++            code: 'E_RENDER_TIMEOUT',
++            message: `整页处理超过硬上限（${hardDeadlineMs}ms）`,
++            finalUrl: '',
++            title: '',
+           }
+         } catch (err) {
++          const page = landed.page
+           outcome = {
+             ok: false,
+             code: 'E_RENDER_FAILED',
+             message: messageOf(err),
+             finalUrl: page === null ? '' : page.finalUrl,
+             title: page === null ? '' : page.title,
+           }
+         } finally {
+           try {
+             await renderer.dispose() // 每次 /render 新建，请求结束即销毁（S-14）
+           } catch (err) {
+             // 销毁自身抛错只留日志：不能覆盖本次的渲染结果与错误码
+diff --git a/apps/pc/test/render-bridge.test.ts b/apps/pc/test/render-bridge.test.ts
+index 307dc6e..61afb66 100644
+--- a/apps/pc/test/render-bridge.test.ts
++++ b/apps/pc/test/render-bridge.test.ts
+@@ -278,24 +278,50 @@ test('P5.1 TC-B1-03 timeout code', async () => {
+       ['code', 'finalUrl', 'message', 'ok', 'queuedMs', 'title'],
+       '失败体键集与 spec §3.1 逐字一致（超时的 title 即使为空串也要在）',
+     )
+     assert.equal(res.body.title, '', '超时时拿不到 title，但键必须在')
+     assert.equal(res.body.finalUrl, '', '超时时拿不到 finalUrl，但键必须在')
+     assert.equal(fake.created, 1, 'dispose called once')
+     assert.equal(fake.disposed, 1)
+   } finally {
+     await bridge.close()
+   }
+ })
+ 
++test('P5.1 TC-B1-03 hung eval still times out', async () => {
++  // eval 永不 settle：整条分支要有硬 deadline，否则一次卡死的脚本会永久堵住串行队列与 sidecar 任务
++  const renderer = fakeRenderer()
++  renderer.eval = () => new Promise<never>(() => {})
++  const bridge = await createRenderBridge({ renderer, pageTimeoutMs: 100 })
++  try {
++    const at = Date.now()
++    const res = await post(bridge.endpoint, { ...sample, wait: { selector: '#info', timeoutMs: 50 } }, bridge.token)
++    const elapsed = Date.now() - at
++    assert.equal(res.status, 200)
++    assert.equal(res.body.ok, false, 'hung eval still times out')
++    assert.equal(res.body.code, 'E_RENDER_TIMEOUT')
++    assert.deepEqual(
++      Object.keys(res.body).sort(),
++      ['code', 'finalUrl', 'message', 'ok', 'queuedMs', 'title'],
++      '超时体键集与既有失败体一致',
++    )
++    assert.equal(res.body.finalUrl, '')
++    assert.equal(res.body.title, '')
++    assert.equal(renderer.disposed, 1, 'dispose called exactly once')
++    assert.ok(elapsed < 3000, `必须在硬 deadline 内回包（实际 ${elapsed}ms）`)
++  } finally {
++    await bridge.close()
++  }
++})
++
+ test('P5.1 TC-B1-04 queue continues after timeout', async () => {
+   const { fake } = scriptedRenderer(['timeout', 'ok'])
+   const bridge = await createRenderBridge({ renderer: fake })
+   try {
+     const first = await post(bridge.endpoint, { ...sample, wait: { selector: '#info', timeoutMs: 20 } }, bridge.token)
+     const second = await post(bridge.endpoint, sample, bridge.token)
+     assert.equal(first.body.code, 'E_RENDER_TIMEOUT')
+     assert.equal(second.body.ok, true, 'queue continues after timeout')
+     assert.equal(typeof second.body.queuedMs, 'number', 'second request queuedMs valid')
+     assert.equal(second.body.queuedMs, 0, '串行无争用不计排队时间')
+     assert.equal(fake.created, 2, 'dispose balanced after timeout')
+     assert.equal(fake.disposed, 2)

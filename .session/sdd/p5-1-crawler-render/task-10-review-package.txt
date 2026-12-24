@@ -1,0 +1,650 @@
+﻿# review package task-10  BASE=7bd53ae HEAD=af3b029
+
+## git log
+af3b029 feat(p5.1): 详情任务 1 URL 1 条与 payload 全量
+
+## diff --stat
+ apps/crawler/src/http/routes/jobs.ts       |   1 +
+ apps/crawler/src/job/scheduler.ts          | 117 +++++++++-
+ apps/crawler/test/job-detail.test.ts       | 338 +++++++++++++++++++++++++++++
+ apps/crawler/test/validate-browser.test.ts |  10 +-
+ 4 files changed, 453 insertions(+), 13 deletions(-)
+
+## diff -U10
+diff --git a/apps/crawler/src/http/routes/jobs.ts b/apps/crawler/src/http/routes/jobs.ts
+index bacdace..516e71a 100644
+--- a/apps/crawler/src/http/routes/jobs.ts
++++ b/apps/crawler/src/http/routes/jobs.ts
+@@ -33,20 +33,21 @@ function startJob(
+     recipe = parseRecipeRow(source)
+     recipeSnapshots.set(jobId, recipe)
+   }
+   const snapshot = recipe
+   void runJob({
+     db,
+     jobId,
+     recipe: snapshot,
+     entryUrl: opts.entryUrl,
+     fetch: engine.fetch,
++    render: engine.render,
+     sleep: engine.sleep,
+     now: opts.now,
+     candidates: engine.candidates,
+   }).catch((err: Error) => {
+     db.prepare("UPDATE crawl_job SET state = 'failed', error = ? WHERE id = ?").run(`执行失败：${err.message}`, jobId)
+   })
+ }
+ 
+ function toJobVM(row: ReturnType<typeof getJobRow>): Record<string, unknown> | null {
+   if (!row) return null
+diff --git a/apps/crawler/src/job/scheduler.ts b/apps/crawler/src/job/scheduler.ts
+index 1fe491f..6ab918d 100644
+--- a/apps/crawler/src/job/scheduler.ts
++++ b/apps/crawler/src/job/scheduler.ts
+@@ -1,86 +1,179 @@
+ import { randomUUID } from 'node:crypto'
+ import type { DatabaseSync } from 'node:sqlite'
++import type { RenderLike } from '../engine/browser.ts'
+ import type { FetchLike } from '../engine/runner.ts'
+ import { extractItems, findElements } from '../engine/runner.ts'
+ import { matchPending, type MatchCandidate } from '../match/match.ts'
+-import type { Recipe } from '../recipe/schema.ts'
++import { normalizeRecipe, targetOf } from '../recipe/normalize.ts'
++import { isRecipeV2, type Recipe, type RecipeV2 } from '../recipe/schema.ts'
+ import { parseCheckpoint, pageUrl, serializeCheckpoint, type Checkpoint } from './checkpoint.ts'
+ 
+ /** 连续失败阈值：导出常量便于用例断言（S-27） */
+ export const CONSECUTIVE_FAILURE_LIMIT = 5
+ /** 全局并发上限（本轮实现为顺序执行，峰值恒 1 ≤ 2） */
+ export const GLOBAL_CONCURRENCY = 2
+ 
+ export interface RunJobDeps {
+   db: DatabaseSync
+   jobId: string
+-  recipe: Recipe
++  recipe: Recipe | RecipeV2
+   entryUrl: string
+   fetch: FetchLike
++  /** browser 配方的渲染通道：详情任务靠它把整页字段取回来 */
++  render?: RenderLike
+   sleep: (ms: number) => Promise<void>
+   now: () => number
+   /** 本地 IP 候选：给了才跑匹配，没给结果就留 `pending` */
+   candidates?: () => MatchCandidate[]
+ }
+ 
+ export interface RunJobResult {
+   state: string
+   requests: number
+ }
+ 
++/** S-15 详情任务的连续失败计数：键 `sourceId:entryUrl`，成功 / 挑战页清零 */
++const renderFailures = new Map<string, number>()
++
+ function currentState(db: DatabaseSync, jobId: string): string | null {
+   const row = db.prepare('SELECT state FROM crawl_job WHERE id = ?').get(jobId) as { state: string } | undefined
+   return row?.state ?? null
+ }
+ 
+ function saveCheckpoint(db: DatabaseSync, jobId: string, cp: Checkpoint, doneItems: number): void {
+   db.prepare('UPDATE crawl_job SET checkpoint_json = ?, done_items = ? WHERE id = ?').run(
+     serializeCheckpoint(cp),
+     doneItems,
+     jobId,
+   )
+ }
+ 
+-function insertResult(db: DatabaseSync, jobId: string, url: string, title: string, year: number | null, now: number): void {
++/** S-23：`payload_json` 存整份 payload（详情任务即整份 `normalized`），旧 `title` / `year` 键照旧在 */
++function insertResult(db: DatabaseSync, jobId: string, url: string, payload: Record<string, unknown>, now: number): void {
+   db.prepare(
+     `INSERT INTO crawl_result (id, job_id, source_url, payload_json, confidence, match_status, created_at)
+      VALUES (?, ?, ?, ?, NULL, 'pending', ?)`,
+-  ).run(randomUUID(), jobId, url, JSON.stringify({ title, year }), now)
++  ).run(randomUUID(), jobId, url, JSON.stringify(payload), now)
++}
++
++interface JobRowLite {
++  checkpoint_json: string | null
++  done_items: number
++  source_id: string
++}
++
++/**
++ * S-21 / S-22 详情任务：入口 URL 只渲染一次、只落 1 条结果。
++ * 失败面（超时 / 挑战页 / 必填字段为空）把该条结果留 `pending` 并带可读原因，不写 `failed`、不自动重试；
++ * `E_RENDER_TIMEOUT` 与 `E_RENDER_FAILED` 计连续失败，达阈值转 `paused`；`E_RENDER_BLOCKED` 立即停且不计数（S-12）。
++ */
++async function runDetailJob(deps: RunJobDeps, recipe: RecipeV2, row: JobRowLite): Promise<RunJobResult> {
++  const { db, jobId } = deps
++  const requests = 1
++  const failureKey = `${row.source_id}:${deps.entryUrl}`
++
++  db.prepare("UPDATE crawl_job SET state = 'running', started_at = COALESCE(started_at, ?), total_items = 1 WHERE id = ?").run(
++    deps.now(),
++    jobId,
++  )
++
++  const outcome = deps.render
++    ? await deps.render(recipe, deps.entryUrl)
++    : ({ ok: false as const, code: 'E_RENDER_FAILED', message: '渲染通道未注入' })
++
++  if (!outcome.ok) {
++    insertResult(db, jobId, deps.entryUrl, { title: '', year: null, error: outcome.code, message: outcome.message }, deps.now())
++    if (outcome.code === 'E_RENDER_BLOCKED') {
++      renderFailures.delete(failureKey)
++      db.prepare("UPDATE crawl_job SET state = 'paused', error = ? WHERE id = ?").run('站点要求人工验证，已停止该任务', jobId)
++      return { state: 'paused', requests }
++    }
++    const failures = (renderFailures.get(failureKey) ?? 0) + 1
++    renderFailures.set(failureKey, failures)
++    if (failures >= CONSECUTIVE_FAILURE_LIMIT) {
++      db.prepare("UPDATE crawl_job SET state = 'paused', error = ? WHERE id = ?").run(
++        `已自动暂停：连续失败 ${CONSECUTIVE_FAILURE_LIMIT} 次（${outcome.code}）`,
++        jobId,
++      )
++      return { state: 'paused', requests }
++    }
++    // 未达阈值：结果留 pending 带原因，任务收尾 done，不写 failed、不重试（S-21）
++    db.prepare("UPDATE crawl_job SET state = 'done', finished_at = ?, error = ? WHERE id = ? AND state = 'running'").run(
++      deps.now(),
++      `${outcome.code}：${outcome.message}`,
++      jobId,
++    )
++    return { state: currentState(db, jobId) ?? 'done', requests }
++  }
++
++  renderFailures.delete(failureKey)
++  const normalized = normalizeRecipe(recipe, outcome.raw)
++  // targetOf 只认数值 episodes：用 normalized 后的数值覆盖 raw 里的字符串原值（Q-7）
++  const target = targetOf({ ...outcome.raw, episodes: normalized.episodes }, recipe.normalize.target)
++  if (normalized.title === '') {
++    insertResult(
++      db,
++      jobId,
++      deps.entryUrl,
++      { ...normalized, target, error: 'E_FIELD_EMPTY', message: '必填字段为空：title' },
++      deps.now(),
++    )
++    db.prepare("UPDATE crawl_job SET state = 'done', finished_at = ?, error = ? WHERE id = ? AND state = 'running'").run(
++      deps.now(),
++      '必填字段为空：title',
++      jobId,
++    )
++    return { state: currentState(db, jobId) ?? 'done', requests }
++  }
++
++  insertResult(db, jobId, deps.entryUrl, { ...normalized, target }, deps.now())
++  const cp = parseCheckpoint(row.checkpoint_json)
++  saveCheckpoint(db, jobId, { nextPage: cp.nextPage + 1, cursor: cp.cursor, processedUrls: [deps.entryUrl] }, row.done_items + 1)
++  if (deps.candidates) matchPending(db, deps.candidates())
++  db.prepare("UPDATE crawl_job SET state = 'done', finished_at = ?, error = NULL WHERE id = ? AND state = 'running'").run(
++    deps.now(),
++    jobId,
++  )
++  return { state: currentState(db, jobId) ?? 'done', requests }
+ }
+ 
+-/** 跑一个任务：按检查点逐页抓取，页级记账，连续失败到阈值转 `paused` */
++/** 跑一个任务：v2 详情配方走详情分支，v1 配方按检查点逐页抓取；连续失败到阈值转 `paused` */
+ export async function runJob(deps: RunJobDeps): Promise<RunJobResult> {
+   const { db, jobId } = deps
+-  const row = db.prepare('SELECT state, checkpoint_json, done_items FROM crawl_job WHERE id = ?').get(jobId) as
+-    | { state: string; checkpoint_json: string | null; done_items: number }
++  const row = db.prepare('SELECT state, checkpoint_json, done_items, source_id FROM crawl_job WHERE id = ?').get(jobId) as
++    | { state: string; checkpoint_json: string | null; done_items: number; source_id: string }
+     | undefined
+   if (!row) return { state: 'missing', requests: 0 }
+ 
+-  const pagination = deps.recipe.list.pagination
++  // v2 恒带 `entry`（校验强制 `entry.detail.url`）：详情任务不碰分页
++  if (isRecipeV2(deps.recipe)) return runDetailJob(deps, deps.recipe, row)
++
++  const recipe = deps.recipe
++  const pagination = recipe.list.pagination
+   const maxPages = pagination?.max ?? 100
+   let cp = parseCheckpoint(row.checkpoint_json)
+   let requests = 0
+   let consecutive = 0
+   let doneItems = row.done_items
+ 
+   db.prepare(
+     "UPDATE crawl_job SET state = 'running', started_at = COALESCE(started_at, ?), total_items = ?, finished_at = NULL WHERE id = ?",
+   ).run(deps.now(), maxPages, jobId)
+ 
+   while (cp.nextPage <= maxPages) {
+     if (currentState(db, jobId) !== 'running') return { state: currentState(db, jobId) ?? 'missing', requests }
+ 
+-    await deps.sleep(deps.recipe.rate.delayMs)
++    await deps.sleep(recipe.rate.delayMs)
+     if (currentState(db, jobId) !== 'running') return { state: currentState(db, jobId) ?? 'missing', requests }
+ 
+-    const url = pageUrl(deps.entryUrl, deps.recipe.list.url, cp)
++    const url = pageUrl(deps.entryUrl, recipe.list.url, cp)
+     requests += 1
+ 
+     let body: string | null = null
+     try {
+       const res = await deps.fetch(url)
+       if (res.status < 400) body = await res.text()
+     } catch {
+       body = null
+     }
+ 
+@@ -93,22 +186,22 @@ export async function runJob(deps: RunJobDeps): Promise<RunJobResult> {
+           jobId,
+         )
+         return { state: 'paused', requests }
+       }
+       cp = { nextPage: cp.nextPage + 1, cursor: cp.cursor, processedUrls: [...cp.processedUrls, url] }
+       saveCheckpoint(db, jobId, cp, doneItems)
+       continue
+     }
+ 
+     consecutive = 0
+-    const outcome = extractItems(deps.recipe, body, Number.POSITIVE_INFINITY)
+-    for (const sample of outcome.samples) insertResult(db, jobId, url, sample.title, sample.year, deps.now())
++    const outcome = extractItems(recipe, body, Number.POSITIVE_INFINITY)
++    for (const sample of outcome.samples) insertResult(db, jobId, url, { title: sample.title, year: sample.year }, deps.now())
+     if (deps.candidates) matchPending(db, deps.candidates())
+ 
+     cp = { nextPage: cp.nextPage + 1, cursor: cp.cursor, processedUrls: [...cp.processedUrls, url] }
+     doneItems += 1
+     saveCheckpoint(db, jobId, cp, doneItems)
+ 
+     if (pagination?.endSelector && findElements(body, pagination.endSelector).length > 0) break
+   }
+ 
+   db.prepare("UPDATE crawl_job SET state = 'done', finished_at = ?, error = NULL WHERE id = ? AND state = 'running'").run(
+diff --git a/apps/crawler/test/job-detail.test.ts b/apps/crawler/test/job-detail.test.ts
+new file mode 100644
+index 0000000..48130f5
+--- /dev/null
++++ b/apps/crawler/test/job-detail.test.ts
+@@ -0,0 +1,338 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import { client, jobById, startHarness, waitFor, type Harness, type Reply } from './support.ts'
++
++const v2Yaml = `id: douban-subject
++name: 豆瓣详情
++engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
++entry:
++  detail: { url: "{{url}}" }
++fields:
++  title: { from: "css", selector: "h1 span" }
++  directors: { from: "css", selector: "d", list: true, unique: true }
++  cast: { from: "css", selector: "a.actor", list: true }
++  characters: { from: "css", selector: "a.actor", list: true }
++normalize:
++  target: auto
++rate: { concurrency: 2, delayMs: 800 }
++`
++
++const movieRaw = {
++  title: ['肖申克的救赎'],
++  year: ['1994'],
++  directors: ['弗兰克·德拉邦特'],
++  cast: ['蒂姆·罗宾斯', '摩根·弗里曼', '鲍勃·冈顿', '威廉·赛德勒', '克兰西·布朗'],
++  characters: ['安迪·杜佛兰', '瑞德', '老布', '典狱长', '海伍德'],
++}
++
++/**
++ * 连续失败计数的键是 `sourceId:entryUrl`、活在模块作用域里跨用例共享，
++ * 所以每条失败用例各自用一个入口 URL，避免上一条用例的计数污染下一条。
++ */
++const URL_MOVIE = 'https://movie.douban.com/subject/1292052/'
++const URL_TIMEOUT = 'https://movie.douban.com/subject/1292720/'
++const URL_SERIES = 'https://movie.douban.com/subject/26811535/'
++const URL_EMPTY_TITLE = 'https://movie.douban.com/subject/1291546/'
++const URL_FIVE = 'https://movie.douban.com/subject/1292063/'
++const URL_MIXED = 'https://movie.douban.com/subject/1295644/'
++const URL_BLOCKED = 'https://movie.douban.com/subject/1292001/'
++
++type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
++
++const TERMINAL = ['done', 'paused', 'failed', 'canceled']
++
++async function settled(h: Harness, jobId: string): Promise<void> {
++  assert.equal(
++    await waitFor(() => TERMINAL.includes(String(jobById(h.db, jobId)?.state))),
++    true,
++    '任务到终态后才断言（避免关库竞态）',
++  )
++}
++
++async function newSource(post: Call): Promise<void> {
++  const created = await post('POST', '/sources', { yaml: v2Yaml, name: '豆瓣详情' })
++  assert.equal(created.status, 200, 'v2 详情配方可落库')
++}
++
++async function dryRun(post: Call, url: string): Promise<string> {
++  const dry = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url })
++  assert.equal(dry.status, 200, '干跑 200')
++  return String(dry.body.draftId)
++}
++
++async function createJob(h: Harness, post: Call, url: string): Promise<string> {
++  const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url, draftId: await dryRun(post, url) })
++  assert.equal(job.status, 200, '建任务 200')
++  const jobId = job.body.id as string
++  await settled(h, jobId)
++  return jobId
++}
++
++function payloadOf(h: Harness, jobId: string): Record<string, unknown> {
++  const row = h.db.prepare('SELECT payload_json FROM crawl_result WHERE job_id = ?').get(jobId) as
++    | { payload_json: string }
++    | undefined
++  assert.ok(row !== undefined, '结果已落库')
++  return JSON.parse((row as { payload_json: string }).payload_json) as Record<string, unknown>
++}
++
++function resultCount(h: Harness, jobId: string): number {
++  return (h.db.prepare('SELECT count(*) AS n FROM crawl_result WHERE job_id = ?').get(jobId) as { n: number }).n
++}
++
++test('P5.1 TC-B3-01 detail job total items one', async () => {
++  const h = await startHarness({
++    render: async () => ({ ok: true, raw: movieRaw, finalUrl: URL_MOVIE, durationMs: 900 }),
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    const jobId = await createJob(h, post, URL_MOVIE)
++
++    const row = jobById(h.db, jobId) as { total_items: number; done_items: number; state: string }
++    assert.equal(row.total_items, 1, 'detail job total items one')
++    assert.equal(row.done_items, 1, '详情任务 1 个 URL 就是 1 条完成')
++    assert.equal(row.state, 'done')
++    assert.equal(resultCount(h, jobId), 1, '详情任务只产出 1 条结果')
++
++    const payload = payloadOf(h, jobId)
++    assert.equal(typeof payload, 'object', 'payload 是对象不是字符串套壳')
++    assert.equal((payload.directors as unknown[]).length, 1, 'payload is full normalized')
++    assert.equal((payload.directors as { name: string }[])[0].name, '弗兰克·德拉邦特')
++    assert.equal((payload.cast as unknown[]).length, 5)
++    assert.equal((payload.characters as Record<string, string>)['蒂姆·罗宾斯'], '安迪·杜佛兰')
++    assert.equal(payload.title, '肖申克的救赎', '旧 title 键仍在')
++    assert.equal(payload.year, 1994, '旧 year 键仍在')
++    assert.equal(payload.target, 'Movie')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B3-05 timeout result stays pending', async () => {
++  let renders = 0
++  const h = await startHarness({
++    render: async () => {
++      renders += 1
++      return { ok: false as const, code: 'E_RENDER_TIMEOUT', message: '等待 #info 超时' }
++    },
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    const draftId = await dryRun(post, URL_TIMEOUT)
++    const base = renders
++    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_TIMEOUT, draftId })
++    const jobId = job.body.id as string
++    await settled(h, jobId)
++
++    const result = h.db.prepare('SELECT match_status, payload_json FROM crawl_result WHERE job_id = ?').get(jobId) as
++      | { match_status: string; payload_json: string }
++      | undefined
++    assert.ok(result !== undefined, '超时也留一条结果')
++    assert.equal((result as { match_status: string }).match_status, 'pending', 'timeout result stays pending')
++    assert.equal((result as { payload_json: string }).payload_json.includes('E_RENDER_TIMEOUT'), true, '原因写进 payload')
++    const jobRow = jobById(h.db, jobId) as { state: string; error: string | null }
++    assert.notEqual(jobRow.state, 'failed', '不写 failed')
++    assert.equal(jobRow.state, 'done', '未达阈值任务收尾 done')
++    assert.match(String(jobRow.error), /E_RENDER_TIMEOUT/, '任务行也留可读原因')
++    assert.equal(renders - base, 1, 'no retry on render failure')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B3-05 empty required field stays pending with reason', async () => {
++  const h = await startHarness({
++    render: async () => ({
++      ok: true as const,
++      raw: { title: [], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯'] },
++      finalUrl: URL_EMPTY_TITLE,
++      durationMs: 500,
++    }),
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    const jobId = await createJob(h, post, URL_EMPTY_TITLE)
++
++    const jobRow = jobById(h.db, jobId) as { state: string; error: string | null }
++    assert.notEqual(jobRow.state, 'failed', '渲染成功但字段空不写 failed')
++    assert.equal(resultCount(h, jobId), 1, '仍产出 1 条结果')
++    const result = h.db.prepare('SELECT match_status FROM crawl_result WHERE job_id = ?').get(jobId) as {
++      match_status: string
++    }
++    assert.equal(result.match_status, 'pending', 'empty required field stays pending')
++    const payload = payloadOf(h, jobId)
++    assert.equal(payload.title, '')
++    assert.equal(payload.error, 'E_FIELD_EMPTY')
++    assert.match(String(payload.message), /必填字段为空：title/, 'empty required field keeps readable reason')
++    assert.match(String(jobRow.error), /必填字段为空/, '任务行也留可读原因')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B3-06 series payload keeps episodes', async () => {
++  const seriesRaw = {
++    title: ['九门'],
++    year: ['2026'],
++    episodes: ['30'],
++    directors: ['柏杉', '司元甲'],
++    cast: ['甲', '乙', '丙', '丁', '戊'],
++    characters: ['1', '2', '3', '4', '5'],
++  }
++  const h = await startHarness({
++    render: async () => ({ ok: true, raw: seriesRaw, finalUrl: URL_SERIES, durationMs: 800 }),
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    const jobId = await createJob(h, post, URL_SERIES)
++
++    const payload = payloadOf(h, jobId)
++    assert.equal(payload.episodes, 30, 'series payload keeps episodes')
++    assert.equal((payload.directors as unknown[]).length, 2)
++    assert.equal((payload.cast as unknown[]).length, 5)
++    assert.equal(payload.title, '九门')
++    assert.equal(payload.year, 2026)
++    assert.equal(payload.target, 'TVSeries', 'target 只落仓内大写枚举')
++
++    const row = jobById(h.db, jobId) as { total_items: number }
++    assert.equal(row.total_items, 1, '剧集也按详情跑：total_items 仍 1')
++    assert.equal(resultCount(h, jobId), 1, '剧集也只得 1 条结果')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B1-07 five timeouts turn paused', async () => {
++  let mode: 'ok' | 'timeout' = 'ok'
++  const h = await startHarness({
++    render: async () =>
++      mode === 'timeout'
++        ? { ok: false as const, code: 'E_RENDER_TIMEOUT', message: '等待 #info 超时' }
++        : { ok: true as const, raw: movieRaw, finalUrl: URL_FIVE, durationMs: 10 },
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    const jobs: string[] = []
++    for (let i = 0; i < 5; i += 1) {
++      mode = 'ok'
++      const draftId = await dryRun(post, URL_FIVE)
++      mode = 'timeout'
++      const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_FIVE, draftId })
++      const jobId = job.body.id as string
++      jobs.push(jobId)
++      await settled(h, jobId)
++    }
++
++    const fourth = jobById(h.db, jobs[3]) as { state: string }
++    assert.notEqual(fourth.state, 'paused', '第 4 次仍不暂停（阈值是常量 5）')
++    const fifth = jobById(h.db, jobs[4]) as { state: string; error: string | null }
++    assert.equal(fifth.state, 'paused', 'five timeouts turn paused')
++    assert.match(String(fifth.error), /连续失败 5 次/, '暂停原因含次数')
++    assert.match(String(fifth.error), /E_RENDER_TIMEOUT/, '暂停原因含失败码')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B1-07 five failures and timeouts share one counter', async () => {
++  // 3 次超时 + 2 次渲染失败 = 5 次：两个码必须并入同一个计数器（S-15）
++  const codes = ['E_RENDER_TIMEOUT', 'E_RENDER_TIMEOUT', 'E_RENDER_TIMEOUT', 'E_RENDER_FAILED', 'E_RENDER_FAILED']
++  let failCode: string | null = null
++  const h = await startHarness({
++    render: async () =>
++      failCode === null
++        ? { ok: true as const, raw: movieRaw, finalUrl: URL_MIXED, durationMs: 10 }
++        : { ok: false as const, code: failCode, message: `${failCode} 样本` },
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++    const jobs: string[] = []
++    for (let i = 0; i < 5; i += 1) {
++      failCode = null
++      const draftId = await dryRun(post, URL_MIXED)
++      failCode = codes[i]
++      const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_MIXED, draftId })
++      const jobId = job.body.id as string
++      jobs.push(jobId)
++      await settled(h, jobId)
++    }
++
++    const fourth = jobById(h.db, jobs[3]) as { state: string }
++    assert.notEqual(fourth.state, 'paused', '3 次超时 + 1 次失败仍不暂停')
++    const fifth = jobById(h.db, jobs[4]) as { state: string; error: string | null }
++    assert.equal(fifth.state, 'paused', 'timeout 与 failed 共用一个计数器')
++    assert.match(String(fifth.error), /连续失败 5 次/)
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B1-07 blocked stops without counting', async () => {
++  let mode: 'ok' | 'blocked' | 'timeout' = 'ok'
++  let renders = 0
++  const h = await startHarness({
++    render: async () => {
++      renders += 1
++      if (mode === 'blocked') return { ok: false as const, code: 'E_RENDER_BLOCKED', message: '站点要求人工验证' }
++      if (mode === 'timeout') return { ok: false as const, code: 'E_RENDER_TIMEOUT', message: '等待 #info 超时' }
++      return { ok: true as const, raw: movieRaw, finalUrl: URL_BLOCKED, durationMs: 10 }
++    },
++  })
++  try {
++    const post = client(h)
++    await newSource(post)
++
++    const draftId = await dryRun(post, URL_BLOCKED)
++    const base = renders
++    mode = 'blocked'
++    const blocked = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_BLOCKED, draftId })
++    const blockedId = blocked.body.id as string
++    await settled(h, blockedId)
++
++    const blockedRow = jobById(h.db, blockedId) as { state: string; error: string | null }
++    assert.equal(blockedRow.state, 'paused', 'blocked 立即停任务')
++    assert.match(String(blockedRow.error), /站点要求人工验证/, '任务行给可读文案')
++    assert.equal(renders - base, 1, 'no retry on blocked')
++    const blockedResult = h.db.prepare('SELECT match_status, payload_json FROM crawl_result WHERE job_id = ?').get(blockedId) as {
++      match_status: string
++      payload_json: string
++    }
++    assert.equal(blockedResult.match_status, 'pending', '挑战页那条结果留 pending')
++    assert.equal(blockedResult.payload_json.includes('E_RENDER_BLOCKED'), true, '挑战页那条结果带原因')
++
++    const jobs: string[] = []
++    for (let i = 0; i < 4; i += 1) {
++      mode = 'ok'
++      const nextDraft = await dryRun(post, URL_BLOCKED)
++      mode = 'timeout'
++      const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_BLOCKED, draftId: nextDraft })
++      const jobId = job.body.id as string
++      jobs.push(jobId)
++      await settled(h, jobId)
++    }
++    const fourth = jobById(h.db, jobs[3]) as { state: string }
++    assert.equal(fourth.state, 'done', 'blocked 没进计数：随后 4 次超时仍不暂停')
++  } finally {
++    await h.close()
++  }
++})
++
++test('P5.1 TC-B2-05 dry run surfaces render code', async () => {
++  const h = await startHarness({ render: async () => ({ ok: false, code: 'E_RENDER_BLOCKED', message: '站点要求人工验证' }) })
++  try {
++    const before = (h.db.prepare('SELECT count(*) AS n FROM crawl_result').get() as { n: number }).n
++    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: URL_MOVIE })
++    assert.equal(res.status, 200)
++    assert.equal(JSON.stringify(res.body).includes('E_RENDER_BLOCKED'), true, 'dry run surfaces render code')
++    assert.equal(JSON.stringify(res.body).includes('E_UNSUPPORTED'), false)
++    assert.equal((h.db.prepare('SELECT count(*) AS n FROM crawl_result').get() as { n: number }).n, before, 'dry run writes nothing on failure')
++  } finally {
++    await h.close()
++  }
++})
+diff --git a/apps/crawler/test/validate-browser.test.ts b/apps/crawler/test/validate-browser.test.ts
+index e97b533..6da76b2 100644
+--- a/apps/crawler/test/validate-browser.test.ts
++++ b/apps/crawler/test/validate-browser.test.ts
+@@ -1,13 +1,13 @@
+ import test from 'node:test'
+ import assert from 'node:assert/strict'
+-import { startHarness, client, validRecipeYaml } from './support.ts'
++import { startHarness, client, jobById, validRecipeYaml, waitFor } from './support.ts'
+ import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
+ import { dryRunTimeoutFor } from '../src/engine/runner.ts'
+ import { normalizeRecipe } from '../src/recipe/normalize.ts'
+ import type { RecipeV2 } from '../src/recipe/schema.ts'
+ 
+ const DETAIL_URL = 'https://movie.douban.com/subject/1292052/'
+ 
+ const v2Yaml = `id: douban-subject
+ name: 豆瓣详情
+ engine: { type: "browser", wait: { selector: "#info", timeoutMs: 20000 } }
+@@ -89,20 +89,28 @@ test('P5.1 TC-B2-02 job creation for v2 browser passes by default', async () =>
+   try {
+     const post = client(h)
+     const created = await post('POST', '/sources', { yaml: v2Yaml })
+     assert.equal(created.status, 200, 'v2 browser 配方可落库')
+     const dry = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
+     assert.equal(dry.status, 200, '开关默认开时干跑放行')
+     const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: DETAIL_URL, draftId: dry.body.draftId })
+     assert.equal(job.status, 200, '建任务不再 415')
+     assert.equal(job.body.error, undefined, 'no E_UNSUPPORTED')
+     assert.equal(typeof job.body.id, 'string', '任务已建')
++    // 建任务会异步跑详情任务并写库：等它到终态再关库，避免关库竞态（P5.1 Task 10）
++    const jobId = job.body.id as string
++    assert.equal(
++      await waitFor(() => ['done', 'paused', 'failed'].includes(String(jobById(h.db, jobId)?.state))),
++      true,
++      '任务到终态',
++    )
++    assert.equal(jobById(h.db, jobId)?.state, 'done', 'v2 详情任务跑完')
+   } finally {
+     await h.close()
+   }
+ })
+ 
+ test('P5.1 TC-B2-02 job creation returns 415 when browser off', async () => {
+   const h = await startHarness({ render: fakeRender })
+   try {
+     const post = client(h)
+     const created = await post('POST', '/sources', { yaml: v2Yaml })

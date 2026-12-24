@@ -1,0 +1,127 @@
+{
+  "source": "https://movie.douban.com/subject/26811535/",
+  "engine": "electron-hidden-chromium",
+  "fetchedAt": "2026-12-24T04:22:31.452Z",
+  "id": "26811535",
+  "title": "九门",
+  "originalTitle": null,
+  "year": 2026,
+  "poster": "https://img9.doubanio.com/view/photo/s_ratio_poster/public/p2934488566.webp",
+  "rating": {
+    "score": "6.5",
+    "votes": "52310"
+  },
+  "genres": [
+    "剧情",
+    "奇幻",
+    "冒险"
+  ],
+  "countries": [
+    "中国大陆"
+  ],
+  "languages": [
+    "汉语普通话"
+  ],
+  "releaseDates": [
+    "2026-07-30(中国大陆)"
+  ],
+  "durationMinutes": 45,
+  "episodes": 30,
+  "firstAirDate": "2026-07-30(中国大陆)",
+  "episodeMinutes": 45,
+  "imdb": "tt37118307",
+  "directors": [
+    {
+      "name": "柏杉",
+      "role": "director"
+    },
+    {
+      "name": "司元甲",
+      "role": "director"
+    }
+  ],
+  "cast": [
+    {
+      "actor": "陈伟霆",
+      "character": "张启山"
+    },
+    {
+      "actor": "陈瑶",
+      "character": "霍仙姑"
+    },
+    {
+      "actor": "曾舜晞",
+      "character": "吴老狗"
+    },
+    {
+      "actor": "王茂蕾",
+      "character": null
+    },
+    {
+      "actor": "王奕婷",
+      "character": null
+    }
+  ],
+  "screenwriters": [
+    "南派三叔"
+  ],
+  "credits": [
+    {
+      "name": "柏杉",
+      "role": "总导演",
+      "source": "celebrities"
+    },
+    {
+      "name": "司元甲",
+      "role": "导演",
+      "source": "celebrities"
+    },
+    {
+      "name": "陈伟霆",
+      "role": "饰 张启山",
+      "source": "celebrities"
+    },
+    {
+      "name": "陈瑶",
+      "role": "饰 霍仙姑",
+      "source": "celebrities"
+    },
+    {
+      "name": "曾舜晞",
+      "role": "饰 吴老狗",
+      "source": "celebrities"
+    },
+    {
+      "name": "王茂蕾",
+      "role": "演员",
+      "source": "celebrities"
+    }
+  ],
+  "evidence": {
+    "titleSelector": "#content h1",
+    "infoSelector": "#info",
+    "celebritiesSelector": ".celebrities .celebrity",
+    "labels": [
+      "导演",
+      "编剧",
+      "主演",
+      "类型",
+      "制片国家/地区",
+      "语言",
+      "首播",
+      "上映日期",
+      "集数",
+      "片长",
+      "又名",
+      "IMDb"
+    ],
+    "directorsFromInfo": 1,
+    "castFromInfo": 5,
+    "castFromCelebrities": 4,
+    "rawInfoText": "导演: 柏杉 编剧: 南派三叔 主演: 陈伟霆 / 陈瑶 / 曾舜晞 / 王茂蕾 / 王奕婷 / 更多... 类型: 剧情 / 奇幻 / 冒险 制片国家/地区: 中国大陆 语言: 汉语普通话 首播: 2026-07-30(中国大陆) 集数: 30 单集片长: 45分钟 又名: 老九门2 / 老九门贰 IMDb: tt37118307"
+  },
+  "warnings": [
+    "character 来自豆瓣「饰 XXX」，英文名已剥离；没有饰名的演员为 null",
+    "screenwriters 不在当前库表结构内，仅输出不落库"
+  ]
+}

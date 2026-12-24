@@ -1,0 +1,12 @@
+﻿ M apps/pc/src/main/db/migrate.ts
+ M apps/pc/test/crawler-pages.test.ts
+ M apps/pc/test/db-repair.test.ts
+ M apps/pc/test/recipes-page.test.ts
+?? .session/reviews/2026-12-24-panel-p5-1-prd/
+?? .session/sdd/
+?? apps/pc/test/crawler-supervisor.test.ts
+?? docs/prds/20261224080625-p5-crawler-subtitle/artifacts/spike/
+?? docs/prds/20261224080625-p5-crawler-subtitle/artifacts/ui/crawler-job-created.png
+?? docs/prds/20261224080625-p5-crawler-subtitle/artifacts/ui/crawler-new-job.png
+?? docs/prds/20261224080625-p5-crawler-subtitle/artifacts/ui/crawler-verified.png
+?? docs/prds/20261224123941-p5-1-crawler-render/
