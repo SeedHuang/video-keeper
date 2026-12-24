@@ -225,10 +225,10 @@
 ## Task 18: 抓取页四 Tab + 配额条 + 抽屉 + 三态（B4）
 
 **目的**：四 Tab 计数同源、配额条只在字幕 Tab、token 缺失禁用字幕 Tab、余量 0 置灰不弹错。**文件**：`apps/pc/src/renderer/pages/crawler/{index.html,crawler.js}`（建）、`pages/library/index.html`（改）、`apps/pc/test/crawler-pages.test.ts`（建）
-- [ ] `index.html` 四 Tab（任务 / 待确认 / 字幕 / 配方库）齐、计数用占位符由数据填充；徽标 = 待确认 + 失败（`running` 不计）、0 时隐藏（S-57、S-59）
-- [ ] `crawler.js` 配额条渲染条件写死 `activeTab === 'subtitles'`，文案含 `remaining` 与 `limitPerMin`；`remaining = 0` 时「重试」「批量补」置灰且不出错误弹层（S-57、S-60）
-- [ ] `tokenMissing` 为真时字幕 Tab 内容区带 `aria-disabled`、只留「去设置」「暂不补字幕」、请求短路；sidecar 未启动时顶部 danger + 列表禁用且不渲染「0 个任务」（S-58、S-60）
-- [ ] `crawler-pages.test.ts`（读文件 + `assert.match`，不引 JSDOM）断言名 `four tabs` / `quota bar only on subtitles` / `subtitle tab disabled without token` / `badge excludes running` / `counts share same query` / `zero quota greys buttons` / `sidecar down hides zero count`
+- [x] `index.html` 四 Tab（任务 / 待确认 / 字幕 / 配方库）齐、计数用占位符由数据填充；徽标 = 待确认 + 失败（`running` 不计）、0 时隐藏（S-57、S-59）
+- [x] `crawler.js` 配额条渲染条件写死 `activeTab === 'subtitles'`，文案含 `remaining` 与 `limitPerMin`；`remaining = 0` 时「重试」「批量补」置灰且不出错误弹层（S-57、S-60）
+- [x] `tokenMissing` 为真时字幕 Tab 内容区带 `aria-disabled`、只留「去设置」「暂不补字幕」、请求短路；sidecar 未启动时顶部 danger + 列表禁用且不渲染「0 个任务」（S-58、S-60）
+- [x] `crawler-pages.test.ts`（读文件 + `assert.match`，不引 JSDOM）断言名 `four tabs` / `quota bar only on subtitles` / `subtitle tab disabled without token` / `badge excludes running` / `counts share same query` / `zero quota greys buttons` / `sidecar down hides zero count`
 
 **验收**：`cd apps\pc; node --test test/crawler-pages.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B4-01 / TC-B4-02 / TC-B4-03 / TC-B4-04；**回滚**：路由回退到资源库页，sidecar 与服务照常跑
@@ -282,7 +282,7 @@
 | B3 | Task 15 打分 / 落盘 / ZIP / 物料 | 已完成 | `cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` |
 | B3 | Task 16 失败分类与重试 | 已完成 | `cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` |
 | B3 | Task 17 token 与禁用态 | 已完成 | `cd apps\crawler; node --test test/quota.test.ts; $LASTEXITCODE` |
-| B4 | Task 18 抓取页四 Tab | 待做 | `cd apps\pc; node --test test/crawler-pages.test.ts; $LASTEXITCODE` |
+| B4 | Task 18 抓取页四 Tab | 已完成 | `cd apps\pc; node --test test/crawler-pages.test.ts; $LASTEXITCODE` |
 | B4 | Task 19 配方库 Tab | 待做 | `cd apps\pc; node --test test/recipes-page.test.ts; $LASTEXITCODE` |
 | B4 | Task 20 preview 对照 | 待做 | 人工：两份 `preview.html` 逐区对照 + 按 TC ID 截图 |
 | B4 | Task 21 交付门 | 待做 | `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` → 末行 `check 全部通过` |

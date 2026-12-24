@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>守藏 · 抓取</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101014; color: #f2f2f5; font-family: "Microsoft YaHei", system-ui, sans-serif; }
+      .shell { display: grid; grid-template-columns: 180px 1fr; height: 100%; }
+      nav { border-right: 1px solid #26262f; padding: 20px 12px; display: flex; flex-direction: column; gap: 6px; }
+      nav a { color: #a0a0ab; text-decoration: none; padding: 8px 10px; border-radius: 6px; font-size: 14px; }
+      nav a.active { background: #1b1b22; color: #f2f2f5; }
+      nav .nav-badge { margin-left: auto; background: #c0453f; color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 7px; }
+      nav a { display: flex; align-items: center; gap: 6px; }
+      main { position: relative; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      h1 { font-size: 20px; margin: 0; }
+      .tabs { display: flex; gap: 6px; border-bottom: 1px solid #26262f; }
+      .tab { background: transparent; border: 0; color: #a0a0ab; padding: 9px 14px; font-size: 14px; cursor: pointer; border-bottom: 2px solid transparent; }
+      .tab.active { color: #f2f2f5; border-bottom-color: #5b8cff; }
+      .tab .count { color: #8a8a96; font-size: 12px; margin-left: 4px; }
+      .tab .count[data-count="0"] { display: none; }
+      .quota { display: flex; gap: 10px; align-items: center; background: #17171d; border: 1px solid #2c2c36; border-radius: 8px; padding: 8px 12px; font-size: 13px; color: #d8d8e0; }
+      .quota b { color: #f2f2f5; }
+      .banner { padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+      .banner.danger { background: #2a1414; border: 1px solid #5a2323; color: #ff9a9a; }
+      .panel { flex: 1; overflow: auto; border: 1px solid #26262f; border-radius: 10px; }
+      .panel[hidden] { display: none; }
+      .panel.disabled { opacity: 0.55; pointer-events: none; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #22222a; white-space: nowrap; }
+      th { color: #a0a0ab; font-weight: 400; position: sticky; top: 0; background: #131318; }
+      tbody tr { cursor: pointer; }
+      tbody tr:hover { background: #17171d; }
+      .muted { color: #a0a0ab; font-size: 13px; }
+      .empty { padding: 32px; text-align: center; color: #a0a0ab; }
+      .error-state { padding: 24px; color: #ff9a9a; display: none; }
+      .error-state.on { display: block; }
+      .skeleton { padding: 24px; color: #6a6a76; }
+      .blocked { padding: 28px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+      button { background: #5b8cff; border: 0; color: #fff; padding: 7px 12px; border-radius: 6px; cursor: pointer; }
+      button.ghost { background: #1b1b22; color: #d8d8e0; border: 1px solid #2c2c36; }
+      button[disabled] { opacity: 0.45; cursor: not-allowed; }
+      .drawer { position: absolute; top: 0; right: 0; width: 460px; height: 100%; background: #14141a; border-left: 1px solid #26262f; padding: 18px; box-sizing: border-box; display: none; overflow: auto; }
+      .drawer.on { display: block; }
+      .drawer h2 { font-size: 16px; margin: 0 0 8px; }
+      .drawer-actions { display: flex; gap: 8px; margin-top: 14px; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <nav>
+        <a href="../overview/index.html">概览</a>
+        <a href="../library/index.html">资源</a>
+        <a class="active" href="./index.html">抓取 <span class="nav-badge" id="nav-badge" data-count="0" hidden>0</span></a>
+        <a href="#" aria-disabled="true">同步（P4）</a>
+        <a href="#" aria-disabled="true">设置（P7）</a>
+      </nav>
+      <main id="main">
+        <header>
+          <h1>抓取</h1>
+          <div class="muted" id="sidecar-state">抓取服务：—</div>
+        </header>
+
+        <p class="banner danger" id="sidecar-down" hidden>抓取服务未启动：请稍后重试或重启应用</p>
+
+        <div class="tabs" role="tablist">
+          <button class="tab active" role="tab" data-tab="jobs" id="tab-jobs">任务 <span class="count" id="count-jobs" data-count="0">—</span></button>
+          <button class="tab" role="tab" data-tab="pending" id="tab-pending">待确认 <span class="count" id="count-pending" data-count="0">—</span></button>
+          <button class="tab" role="tab" data-tab="subtitles" id="tab-subtitles">字幕 <span class="count" id="count-subtitles" data-count="0">—</span></button>
+          <button class="tab" role="tab" data-tab="sources" id="tab-sources">配方库 <span class="count" id="count-sources" data-count="0">—</span></button>
+        </div>
+
+        <div class="quota" id="quota-bar" hidden>
+          配额 <b id="quota-remaining">—</b>/<b id="quota-limit">—</b> 次 · <span id="quota-text"></span>
+        </div>
+
+        <section class="panel" id="panel-jobs">
+          <p class="skeleton" id="jobs-skeleton">正在加载任务…</p>
+          <p class="empty" id="jobs-empty" hidden>还没有抓取任务</p>
+          <div class="error-state" id="jobs-error">
+            抓取服务没有响应。<button class="ghost" id="jobs-retry">重试</button>
+          </div>
+          <table>
+            <thead>
+              <tr><th>任务</th><th>来源</th><th>状态</th><th>进度</th><th>更新时间</th></tr>
+            </thead>
+            <tbody id="jobs-body"></tbody>
+          </table>
+        </section>
+
+        <section class="panel" id="panel-pending" hidden>
+          <p class="empty" id="pending-empty" hidden>没有待确认的结果</p>
+          <table>
+            <thead><tr><th>标题</th><th>年份</th><th>置信度</th><th>操作</th></tr></thead>
+            <tbody id="pending-body"></tbody>
+          </table>
+          <div class="drawer-actions">
+            <button id="bulk-confirm" disabled>批量确认</button>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-subtitles" hidden>
+          <section class="blocked" id="subtitle-blocked" hidden aria-disabled="true">
+            <p class="muted">字幕能力未配置 token，补字幕会全部跳过。</p>
+            <div class="drawer-actions">
+              <button id="go-settings">去设置</button>
+              <button class="ghost" id="skip-subtitles">暂不补字幕</button>
+            </div>
+          </section>
+          <div id="subtitle-content">
+            <p class="empty" id="subtitle-empty" hidden>还没有字幕任务</p>
+            <table>
+              <thead><tr><th>作品</th><th>状态</th><th>尝试</th><th>操作</th></tr></thead>
+              <tbody id="subtitle-body"></tbody>
+            </table>
+            <div class="drawer-actions">
+              <button id="subtitle-bulk" disabled>批量补</button>
+              <button class="ghost" id="subtitle-retry" disabled>重试</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-sources" hidden>
+          <p class="empty" id="sources-empty" hidden>先添加抓取配方</p>
+          <table>
+            <thead><tr><th>名称 / ID</th><th>引擎</th><th>匹配</th><th>状态</th><th>版本</th><th>更新时间</th><th>操作</th></tr></thead>
+            <tbody id="sources-body"></tbody>
+          </table>
+        </section>
+
+        <aside class="drawer" id="drawer">
+          <button class="ghost" id="drawer-close">关闭</button>
+          <h2 id="drawer-title">—</h2>
+          <p class="muted" id="drawer-meta"></p>
+          <div class="drawer-actions">
+            <button id="drawer-primary">确认并合并</button>
+            <button class="ghost" id="drawer-reject">忽略</button>
+          </div>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="./crawler.js"></script>
+  </body>
+</html>
