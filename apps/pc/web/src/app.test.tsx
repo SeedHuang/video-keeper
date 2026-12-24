@@ -2,19 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { useEffect } from 'react'
-import { api, getJson, setUnauthorizedHandler, setToken } from './services/api'
+import { api, getJson, getToken, setUnauthorizedHandler, setToken } from './services/api'
 import { usePolling } from './hooks/usePolling'
 
 function LibraryStub() {
   useEffect(() => { void getJson('/api/library/files', {}) }, [])
   return <div data-testid="app-shell">资源</div>
-}
-
-function CrawlerStub() {
-  const load = () => getJson('/api/crawler/jobs', {})
-  useEffect(() => { void load() }, [])
-  usePolling(load, 2000)
-  return <div data-testid="app-shell">抓取</div>
 }
 
 function renderAt(hash: string, node: React.ReactNode) {
@@ -24,7 +17,6 @@ function renderAt(hash: string, node: React.ReactNode) {
       <Routes>
         <Route path="/login" element={<div data-testid="page.login">登录</div>} />
         <Route path="/library" element={<LibraryStub />} />
-        <Route path="/crawler" element={<CrawlerStub />} />
       </Routes>
     </HashRouter>,
   )
@@ -83,6 +75,18 @@ describe('TC-014b 公开端点不被无 token 短路', () => {
   })
 })
 
+describe('TC-014c 登录失败(401)不触发全局跳转', () => {
+  it('公开端点 401 只清 token，不调 handler', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({}, 401)))
+    localStorage.clear()
+    const res = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'a', password: 'b' }) })
+    expect(res.status).toBe(401)
+    expect(handler).not.toHaveBeenCalled()
+  })
+})
+
 describe('TC-015 无 token 不发业务请求', () => {
   it('业务路径调用数为 0', async () => {
     // 桩必须声明入参，否则 mock.calls 的元组类型为 []，c[0] 取不到
@@ -94,24 +98,69 @@ describe('TC-015 无 token 不发业务请求', () => {
   })
 })
 
-describe('TC-016 轮询中 401 只跳一次且不再打', () => {
-  it('第二次起 401 后请求数不再增长', async () => {
-    vi.useFakeTimers()
+describe('TC-016 并发 401 只跳一次且不再打', () => {
+  it('两路并发 401 只触发一次 handler', async () => {
     setToken('t0ken')
-    const navigate = vi.fn((to: string) => { window.location.replace(to) })
+    const navigate = vi.fn((to: string) => { window.location.replace(`#${to}`) })
     setUnauthorizedHandler(() => navigate('/login'))
-    let calls = 0
-    vi.stubGlobal('fetch', vi.fn(async () => {
-      calls += 1
-      return calls === 1 ? jsonResponse({}) : jsonResponse({}, 401)
-    }))
-    renderAt('#/crawler', <CrawlerStub />)
-    await vi.advanceTimersByTimeAsync(2000)
+    const fetchMock = vi.fn(async () => jsonResponse({}, 401))
+    vi.stubGlobal('fetch', fetchMock)
+
+    function TwinStub() {
+      useEffect(() => {
+        void getJson('/api/library/a', {})
+        void getJson('/api/library/b', {})
+      }, [])
+      return <div data-testid="app-shell">资源</div>
+    }
+
+    // 直接 render 而非 renderAt：renderAt 挂的是 LibraryStub，且 hash 需先落到 /library 才匹配路由
+    window.location.hash = '#/library'
+    render(
+      <HashRouter>
+        <Routes>
+          <Route path="/library" element={<TwinStub />} />
+        </Routes>
+      </HashRouter>,
+    )
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     expect(navigate).toHaveBeenCalledTimes(1)
-    const after401 = calls
-    await vi.advanceTimersByTimeAsync(10000)
-    expect(calls).toBe(after401)
+    const after = fetchMock.mock.calls.length
+    await new Promise((r) => setTimeout(r, 50))
+    expect(fetchMock.mock.calls.length).toBe(after)
     expect(localStorage.getItem('keeper.token')).toBeNull()
+  })
+})
+
+describe('TC-037a usePolling 卸载即停', () => {
+  it('卸载后推进 5s 不再调用 task，timer 归零', async () => {
+    vi.useFakeTimers()
+    const task = vi.fn(async () => {})
+    function Poller() {
+      usePolling(task, 2000)
+      return <div data-testid="poller" />
+    }
+    const view = render(<Poller />)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(task).toHaveBeenCalledTimes(1)
+    view.unmount()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(task).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
     vi.useRealTimers()
+  })
+})
+
+describe('TC-017a 脏 token 按未登录处理', () => {
+  it.each(['null', 'undefined', ''])('token=%p 时 getToken 返回 null 并清掉', (raw) => {
+    localStorage.setItem('keeper.token', raw)
+    expect(getToken()).toBeNull()
+    expect(localStorage.getItem('keeper.token')).toBeNull()
+  })
+
+  it('正常值原样返回', () => {
+    localStorage.setItem('keeper.token', 'ok-token')
+    expect(getToken()).toBe('ok-token')
   })
 })

@@ -26,6 +26,7 @@ export function getToken(): string | null {
 
 export function setToken(token: string): void {
   localStorage.setItem('keeper.token', token)
+  unauthorizedFired = false
 }
 
 export function clearToken(): void {
@@ -55,7 +56,7 @@ export async function api(path: string, init: RequestInit = {}): Promise<Respons
   const res = await fetch(`${BASE}${path}`, { ...init, headers })
   if (res.status === 401) {
     clearToken()
-    if (!unauthorizedFired) {
+    if (!isPublicPath(path) && !unauthorizedFired) {
       unauthorizedFired = true
       unauthorizedHandler?.()
     }
