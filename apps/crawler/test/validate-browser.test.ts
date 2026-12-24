@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { startHarness, client, jobById, validRecipeYaml, waitFor } from './support.ts'
 import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
+import { createRenderFetchJson } from '../src/http/server.ts'
 import { dryRunTimeoutFor } from '../src/engine/runner.ts'
 import { normalizeRecipe } from '../src/recipe/normalize.ts'
 import type { RecipeV2 } from '../src/recipe/schema.ts'
@@ -312,6 +315,29 @@ test('P5.1 TC-B2-01 bridge HTML body is readable failure', async () => {
   if (!emptyOut.ok) {
     assert.equal(emptyOut.code, 'E_RENDER_FAILED')
     assert.match(emptyOut.message, /空响应体/)
+  }
+})
+
+test('P5.1 TC-B2-03 runBrowser times out on a mute bridge', async () => {
+  // 服务端只收不答：出网口必须按「请求预算 + 余量」掐断，并把 AbortError 归到 E_RENDER_TIMEOUT
+  const mute = createServer(() => {})
+  await new Promise<void>((resolve) => mute.listen(0, '127.0.0.1', resolve))
+  const { port } = mute.address() as AddressInfo
+  const quickRecipe: RecipeV2 = {
+    ...browserRecipe,
+    engine: { type: 'browser', wait: { selector: '#info', timeoutMs: 100 } },
+  }
+  try {
+    const deps = { endpoint: `http://127.0.0.1:${port}`, token: 't', fetchJson: createRenderFetchJson(50) }
+    const at = Date.now()
+    const out = await runBrowser(deps, DETAIL_URL, quickRecipe, 20000)
+    const elapsed = Date.now() - at
+    assert.equal(out.ok, false, 'mute bridge is a failure, not a hang')
+    if (!out.ok) assert.equal(out.code, 'E_RENDER_TIMEOUT', 'abort 到点归到 E_RENDER_TIMEOUT')
+    assert.ok(elapsed < 3000, `在预算内失败（实际 ${elapsed}ms）`)
+  } finally {
+    mute.closeAllConnections?.()
+    await new Promise<void>((resolve) => mute.close(() => resolve()))
   }
 })
 

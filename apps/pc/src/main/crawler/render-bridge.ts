@@ -34,6 +34,8 @@ export interface RenderBridge {
 const LOOPBACK = '127.0.0.1'
 /** 单页上限 20s（S-32） */
 const DEFAULT_PAGE_TIMEOUT_MS = 20000
+/** 整条分支（load + eval）的硬 deadline 余量：load 卡在 wait.timeoutMs 上时，eval 不再无限等 */
+const DEADLINE_MARGIN_MS = 1000
 
 type RenderFailureCode = 'E_RENDER_TIMEOUT' | 'E_RENDER_BLOCKED' | 'E_RENDER_FAILED'
 
@@ -229,32 +231,46 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
 
       // startedAt 取入队前，durationMs 里扣掉 queuedMs：排队时间不算渲染耗时
       const startedAt = Date.now()
+      // 一次卡死的 eval 会永久堵住串行队列与 sidecar 任务：整条分支（load + eval，dispose 前）再罩一层硬 deadline
+      const hardDeadlineMs = pageTimeoutMs + DEADLINE_MARGIN_MS
       const { queuedMs, value } = await enqueue(async () => {
-        let page: { finalUrl: string; title: string } | null = null
+        // 用 holder 记 page：赋值发生在 renderOnce 闭包里，局部变量会被控制流分析收成 null
+        const landed: { page: { finalUrl: string; title: string } | null } = { page: null }
         let outcome: RenderOutcome
         let disposeError: string | undefined
-        try {
-          page = await withTimeout(renderer.load(url, wait), wait.timeoutMs)
+        const renderOnce = async (): Promise<RenderOutcome> => {
+          landed.page = await withTimeout(renderer.load(url, wait), wait.timeoutMs)
+          const page = landed.page
           if (page === null) {
-            outcome = {
+            return {
               ok: false,
               code: 'E_RENDER_TIMEOUT',
               message: `等待 ${wait.selector} 超时（timeoutMs=${wait.timeoutMs}）`,
               finalUrl: '',
               title: '',
             }
-          } else if (isChallengeUrl(page.finalUrl)) {
-            outcome = {
+          }
+          if (isChallengeUrl(page.finalUrl)) {
+            return {
               ok: false,
               code: 'E_RENDER_BLOCKED',
               message: '站点要求人工验证，已停止该任务',
               finalUrl: page.finalUrl,
               title: page.title,
             }
-          } else {
-            outcome = { ok: true, result: await renderer.eval(script), finalUrl: page.finalUrl, title: page.title }
+          }
+          return { ok: true, result: await renderer.eval(script), finalUrl: page.finalUrl, title: page.title }
+        }
+        try {
+          outcome = (await withTimeout(renderOnce(), hardDeadlineMs)) ?? {
+            ok: false,
+            code: 'E_RENDER_TIMEOUT',
+            message: `整页处理超过硬上限（${hardDeadlineMs}ms）`,
+            finalUrl: '',
+            title: '',
           }
         } catch (err) {
+          const page = landed.page
           outcome = {
             ok: false,
             code: 'E_RENDER_FAILED',

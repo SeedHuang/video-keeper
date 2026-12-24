@@ -63,6 +63,12 @@ export type RenderOutcome =
   | { ok: true; raw: Record<string, unknown>; finalUrl: string; durationMs: number; queuedMs?: number }
   | { ok: false; code: string; message: string }
 
+/** `AbortSignal` 到点抛的 DOMException 不是 `Error` 子类：只按 `name` 判，不看 instanceof */
+function abortNameOf(err: unknown): string {
+  const name = typeof err === 'object' && err !== null ? String((err as { name?: unknown }).name ?? '') : ''
+  return name === 'AbortError' || name === 'TimeoutError' ? name : ''
+}
+
 export async function runBrowser(deps: BrowserEngineDeps, url: string, recipe: RecipeV2, timeoutMs: number): Promise<RenderOutcome> {
   if (recipe.engine.type !== 'browser') return { ok: false, code: 'E_RENDER_FAILED', message: '配方不是 browser 引擎' }
   const at = Date.now()
@@ -74,7 +80,9 @@ export async function runBrowser(deps: BrowserEngineDeps, url: string, recipe: R
       body: JSON.stringify({ url, wait: recipe.engine.wait, script: compileRecipeScript(recipe) }),
     })
   } catch (err) {
-    const code = Date.now() - at >= timeoutMs ? 'E_RENDER_TIMEOUT' : 'E_RENDER_FAILED'
+    // 出网口到点掐断：`AbortSignal.timeout` 抛 TimeoutError、手动 abort 抛 AbortError，两者都算超时
+    const aborted = abortNameOf(err) !== ''
+    const code = aborted || Date.now() - at >= timeoutMs ? 'E_RENDER_TIMEOUT' : 'E_RENDER_FAILED'
     return { ok: false, code, message: (err as Error).message }
   }
   const text = await res.text()

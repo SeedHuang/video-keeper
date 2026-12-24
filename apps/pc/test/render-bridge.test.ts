@@ -287,6 +287,32 @@ test('P5.1 TC-B1-03 timeout code', async () => {
   }
 })
 
+test('P5.1 TC-B1-03 hung eval still times out', async () => {
+  // eval 永不 settle：整条分支要有硬 deadline，否则一次卡死的脚本会永久堵住串行队列与 sidecar 任务
+  const renderer = fakeRenderer()
+  renderer.eval = () => new Promise<never>(() => {})
+  const bridge = await createRenderBridge({ renderer, pageTimeoutMs: 100 })
+  try {
+    const at = Date.now()
+    const res = await post(bridge.endpoint, { ...sample, wait: { selector: '#info', timeoutMs: 50 } }, bridge.token)
+    const elapsed = Date.now() - at
+    assert.equal(res.status, 200)
+    assert.equal(res.body.ok, false, 'hung eval still times out')
+    assert.equal(res.body.code, 'E_RENDER_TIMEOUT')
+    assert.deepEqual(
+      Object.keys(res.body).sort(),
+      ['code', 'finalUrl', 'message', 'ok', 'queuedMs', 'title'],
+      '超时体键集与既有失败体一致',
+    )
+    assert.equal(res.body.finalUrl, '')
+    assert.equal(res.body.title, '')
+    assert.equal(renderer.disposed, 1, 'dispose called exactly once')
+    assert.ok(elapsed < 3000, `必须在硬 deadline 内回包（实际 ${elapsed}ms）`)
+  } finally {
+    await bridge.close()
+  }
+})
+
 test('P5.1 TC-B1-04 queue continues after timeout', async () => {
   const { fake } = scriptedRenderer(['timeout', 'ok'])
   const bridge = await createRenderBridge({ renderer: fake })

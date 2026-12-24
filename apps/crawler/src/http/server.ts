@@ -92,11 +92,35 @@ const defaultFetch: FetchLike = async (url) => {
   return { status: res.status, text: () => res.text() }
 }
 
-/** 打渲染桥的默认出网点：只注入进 `engine.render`，测试换成 fake 便不出网 */
-const defaultFetchJson: BrowserEngineDeps['fetchJson'] = async (url, init) => {
-  const res = await fetch(url, init)
-  return { status: res.status, text: () => res.text() }
+/** 打渲染桥的出网点也必须有上限：一次不回收的渲染会把 sidecar 的任务与队列一起挂住 */
+export const RENDER_FETCH_MARGIN_MS = 5000
+/** 请求体里取不到 `wait.timeoutMs` 时的默认上限（20s 单页 + 余量） */
+export const DEFAULT_RENDER_FETCH_TIMEOUT_MS = 25000
+
+/** 从发往桥的请求体里取「请求预算」：拿不到就返回 null，由调用方退回默认上限 */
+function renderBudgetOf(body: string): number | null {
+  try {
+    const parsed = JSON.parse(body) as { wait?: { timeoutMs?: unknown } }
+    const wait = parsed.wait
+    const timeoutMs = typeof wait === 'object' && wait !== null ? wait.timeoutMs : undefined
+    return typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : null
+  } catch {
+    return null
+  }
 }
+
+/** 默认出网点的构造函数：`marginMs` 只给用例缩短等待，生产恒用 `RENDER_FETCH_MARGIN_MS` */
+export function createRenderFetchJson(marginMs = RENDER_FETCH_MARGIN_MS): BrowserEngineDeps['fetchJson'] {
+  return async (url, init) => {
+    const budget = renderBudgetOf(init.body)
+    const timeoutMs = budget === null ? DEFAULT_RENDER_FETCH_TIMEOUT_MS : budget + marginMs
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
+    return { status: res.status, text: () => res.text() }
+  }
+}
+
+/** 打渲染桥的默认出网点：只注入进 `engine.render`，测试换成 fake 便不出网 */
+const defaultFetchJson = createRenderFetchJson()
 
 /** 起一个只绑 loopback 的 sidecar；端口由系统分配（`port: 0`） */
 export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
