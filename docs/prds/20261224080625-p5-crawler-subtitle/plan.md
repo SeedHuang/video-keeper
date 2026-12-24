@@ -195,10 +195,10 @@
 ## Task 15: 打分 / 落盘 / ZIP / 物料（B3）
 
 **目的**：40/30/50 三档判绑定，落盘先 `.part` 后 `rename`，物料与绑定形态可机判。**文件**：`apps/crawler/src/subtitle/{score,store,zip,material}.ts`、`apps/crawler/test/{subtitle-score,subtitle-bind}.test.ts`（建）
-- [ ] `score.ts` 三档相加，`≥60` 绑定、`40–59` 候选、`<40` 丢弃；59.5 按 `<60` 归候选；`bound` 落盘 1 次、`candidate` 落盘 0 次（S-49）
-- [ ] `store.ts` 写 `<target>.part` 再 `rename`、路径 `media/subtitles/<ipId>/<lang>.<ext>`、`ipId` 白名单 `^[A-Za-z0-9_-]{1,64}$`；下载中途失败不留 0 字节文件；同语种默认不覆盖（S-50、S-52）
-- [ ] `zip.ts` 只读中央目录、支持 stored/deflate（`zlib.inflateRawSync`），多字幕取与视频同名者，含 `../` 或绝对路径一律拒绝；`lang` 未知按 `und` 兜底或 `no_match`；`material.ts` 写 `library_file`（`kind='subtitle'`、`state='usable'`、`lang` 有值）与 `library_binding(role='subtitle')`，单事务 + `busy_timeout`，`SQLITE_BUSY` 退避 3 次（100ms 起）后才判失败（S-50、S-51）
-- [ ] 断言名 `score seventy binds once` / `score fifty stays candidate` / `score boundaries` / `subtitle path layout` / `archive picks same name only` / `no overwrite same language`
+- [x] `score.ts` 三档相加，`≥60` 绑定、`40–59` 候选、`<40` 丢弃；59.5 按 `<60` 归候选；`bound` 落盘 1 次、`candidate` 落盘 0 次（S-49）
+- [x] `store.ts` 写 `<target>.part` 再 `rename`、路径 `media/subtitles/<ipId>/<lang>.<ext>`、`ipId` 白名单 `^[A-Za-z0-9_-]{1,64}$`；下载中途失败不留 0 字节文件；同语种默认不覆盖（S-50、S-52）
+- [x] `zip.ts` 只读中央目录、支持 stored/deflate（`zlib.inflateRawSync`），多字幕取与视频同名者，含 `../` 或绝对路径一律拒绝；`lang` 未知按 `und` 兜底或 `no_match`；`material.ts` 写 `library_file`（`kind='subtitle'`、`state='usable'`、`lang` 有值）与 `library_binding(role='subtitle')`，单事务 + `busy_timeout`，`SQLITE_BUSY` 退避 3 次（100ms 起）后才判失败（S-50、S-51）
+- [x] 断言名 `score seventy binds once` / `score fifty stays candidate` / `score boundaries` / `subtitle path layout` / `archive picks same name only` / `no overwrite same language`
 
 **验收**：`cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE` → `0`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B3-11 / TC-B3-12 / TC-B3-13 / TC-B3-14 / TC-B3-15 / TC-B3-16；**回滚**：回到「只下载不绑定」，已绑定物料保留
@@ -279,7 +279,7 @@
 | B2 | Task 12 `/api/crawler/*` 转发 | 已完成 | `Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` → 不含 `DatabaseSync(` |
 | B3 | Task 13 provider + assrt | 已完成 | `cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` |
 | B3 | Task 14 入队 / 缓存 / 令牌桶 | 已完成 | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE`；`node --test test/quota.test.ts; $LASTEXITCODE` |
-| B3 | Task 15 打分 / 落盘 / ZIP / 物料 | 待做 | `cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` |
+| B3 | Task 15 打分 / 落盘 / ZIP / 物料 | 已完成 | `cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` |
 | B3 | Task 16 失败分类与重试 | 待做 | `cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` |
 | B3 | Task 17 token 与禁用态 | 待做 | `cd apps\crawler; node --test test/quota.test.ts; $LASTEXITCODE` |
 | B4 | Task 18 抓取页四 Tab | 待做 | `cd apps\pc; node --test test/crawler-pages.test.ts; $LASTEXITCODE` |
