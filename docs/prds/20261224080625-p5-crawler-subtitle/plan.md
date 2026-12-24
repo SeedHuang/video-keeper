@@ -146,10 +146,10 @@
 ## Task 10: 待确认 / 批量确认（B2）
 
 **目的**：单条确认进 `confirmed`、忽略进 `rejected`、批量低置信整批 `422`、确认不动 `library_ip`。**文件**：`apps/crawler/src/http/routes/results.ts`、`apps/crawler/test/confirm.test.ts`（建）
-- [ ] `POST /results/:id/confirm|reject` 只改 `match_status` 与 `matched_ip_id`（忽略时清空），重复确认幂等；确认前后 `library_ip` 的 `(id,title,year,updated_at)` 与 `dataVersion:library` 全等（S-35）
-- [ ] `POST /results/confirm` 接口层校验：任一条 `confidence` 为空或 `< 0.8` 即整批 `422` 且零写入；全 0.80 通过（S-36）
-- [ ] `GET /results` 默认只返 `pending + matched`；详情「将覆盖字段」只含 `title` 与 `year`，不出现「简介」（S-37）
-- [ ] `confirm.test.ts` 断言名 `single confirm sets confirmed` / `batch rejects low confidence` / `batch all above threshold` / `confirm does not touch library_ip`
+- [x] `POST /results/:id/confirm|reject` 只改 `match_status` 与 `matched_ip_id`（忽略时清空），重复确认幂等；确认前后 `library_ip` 的 `(id,title,year,updated_at)` 与 `dataVersion:library` 全等（S-35）
+- [x] `POST /results/confirm` 接口层校验：任一条 `confidence` 为空或 `< 0.8` 即整批 `422` 且零写入；全 0.80 通过（S-36）
+- [x] `GET /results` 默认只返 `pending + matched`；详情「将覆盖字段」只含 `title` 与 `year`，不出现「简介」（S-37）
+- [x] `confirm.test.ts` 断言名 `single confirm sets confirmed` / `batch rejects low confidence` / `batch all above threshold` / `confirm does not touch library_ip`
 
 **验收**：`cd apps\crawler; node --test test/confirm.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B2-04 / TC-B2-05 / TC-B2-06 / TC-B2-07；**回滚**：结果只回 `pending`（`revert`），不删行
@@ -274,7 +274,7 @@
 | B1 | Task 7 任务创建与执行 | 已完成 | `cd apps\crawler; node --test test/jobs-create.test.ts; $LASTEXITCODE`；`node --test test/jobs-run.test.ts; $LASTEXITCODE` |
 | B1 | Task 8 控制 + supervisor | 已完成 | `cd apps\crawler; node --test test/jobs-control.test.ts; $LASTEXITCODE` |
 | B2 | Task 9 匹配与置信度 | 已完成 | `cd apps\crawler; node --test test/match.test.ts; $LASTEXITCODE` |
-| B2 | Task 10 待确认 / 批量确认 | 待做 | `cd apps\crawler; node --test test/confirm.test.ts; $LASTEXITCODE` |
+| B2 | Task 10 待确认 / 批量确认 | 已完成 | `cd apps\crawler; node --test test/confirm.test.ts; $LASTEXITCODE` |
 | B2 | Task 11 合并进 `ipinfo` | 待做 | `cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` |
 | B2 | Task 12 `/api/crawler/*` 转发 | 待做 | `Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` → 不含 `DatabaseSync(` |
 | B3 | Task 13 provider + assrt | 待做 | `cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` |

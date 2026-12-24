@@ -5,6 +5,7 @@ import { createLogger, createToken, isAuthorized } from './auth.ts'
 import { healthRoute } from './routes/health.ts'
 import { shutdownRoute } from './routes/shutdown.ts'
 import { jobRoutes } from './routes/jobs.ts'
+import { resultRoutes } from './routes/results.ts'
 import { sourceRoutes } from './routes/sources.ts'
 import { validateRoute } from './routes/validate.ts'
 import type { Ctx, EngineDeps, HttpReply, Route, SidecarLogger } from './types.ts'
@@ -145,6 +146,7 @@ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
     ...sourceRoutes(),
     validateRoute(engine),
     ...jobRoutes(engine),
+    ...resultRoutes(),
     healthRoute(opts.version ?? SIDECAR_VERSION),
     shutdownRoute(() => void stop()),
   ]
