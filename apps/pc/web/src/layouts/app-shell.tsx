@@ -2,14 +2,23 @@ import { Outlet, useLocation, useNavigate } from '@umijs/max'
 import { Layout, Menu } from 'antd'
 import { NAV_GROUPS, navGroupOf } from './menu'
 
+const SHELL_PAGES = new Set(['overview', 'library', 'crawler', 'recipes', 'sync'])
+
+/** R-21：旧页共有的 sidebar / topbar-meta 由壳层按当前路由输出 */
+function pageOf(pathname: string): string | null {
+  const seg = pathname.split('/')[1] ?? ''
+  return SHELL_PAGES.has(seg) ? seg : null
+}
+
 export default function AppShell() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const active = navGroupOf(pathname)
+  const page = pageOf(pathname)
 
   return (
     <Layout data-testid="app-shell" className="shell">
-      <Layout.Sider className="sidebar" width={208}>
+      <Layout.Sider className="sidebar" width={208} data-testid={page ? `${page}.sidebar` : undefined}>
         <div className="brand"><b>守藏</b></div>
         <Menu
           mode="inline"
@@ -27,7 +36,7 @@ export default function AppShell() {
         />
       </Layout.Sider>
       <Layout>
-        <Layout.Header className="topbar" />
+        <Layout.Header className="topbar" data-testid={page ? `${page}.topbar-meta` : undefined} />
         <Layout.Content className="main">
           <Outlet />
         </Layout.Content>

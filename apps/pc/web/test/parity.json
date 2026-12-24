@@ -1,0 +1,1112 @@
+[
+  {
+    "page": "crawler",
+    "oldId": "sidebar",
+    "kind": "container",
+    "testid": "crawler.sidebar"
+  },
+  {
+    "page": "crawler",
+    "oldId": "main",
+    "kind": "container",
+    "testid": "crawler.main"
+  },
+  {
+    "page": "crawler",
+    "oldId": "topbar-meta",
+    "kind": "container",
+    "testid": "crawler.topbar-meta"
+  },
+  {
+    "page": "crawler",
+    "oldId": "bulk-action",
+    "kind": "control",
+    "testid": "crawler.bulk-action",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "bulk-confirm",
+    "kind": "control",
+    "testid": "crawler.bulk-confirm",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "bulk-delete",
+    "kind": "control",
+    "testid": "crawler.bulk-delete",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "subtitle-bulk",
+    "kind": "control",
+    "testid": "crawler.subtitle-bulk",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "subtitle-retry",
+    "kind": "control",
+    "testid": "crawler.subtitle-retry",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "refresh",
+    "kind": "control",
+    "testid": "crawler.refresh",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "new-job",
+    "kind": "control",
+    "testid": "crawler.new-job",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "sidecar-down",
+    "kind": "copy",
+    "testid": "crawler.sidecar-down"
+  },
+  {
+    "page": "crawler",
+    "oldId": "tabs",
+    "kind": "container",
+    "testid": "crawler.tabs"
+  },
+  {
+    "page": "crawler",
+    "oldId": "quota-bar",
+    "kind": "container",
+    "testid": "crawler.quota-bar"
+  },
+  {
+    "page": "crawler",
+    "oldId": "quota-remaining",
+    "kind": "container",
+    "testid": "crawler.quota-remaining"
+  },
+  {
+    "page": "crawler",
+    "oldId": "quota-limit",
+    "kind": "container",
+    "testid": "crawler.quota-limit"
+  },
+  {
+    "page": "crawler",
+    "oldId": "quota-text",
+    "kind": "copy",
+    "testid": "crawler.quota-text"
+  },
+  {
+    "page": "crawler",
+    "oldId": "panel-jobs",
+    "kind": "container",
+    "testid": "crawler.panel-jobs"
+  },
+  {
+    "page": "crawler",
+    "oldId": "jobs-skeleton",
+    "kind": "copy",
+    "testid": "crawler.jobs-skeleton"
+  },
+  {
+    "page": "crawler",
+    "oldId": "jobs-error",
+    "kind": "container",
+    "testid": "crawler.jobs-error"
+  },
+  {
+    "page": "crawler",
+    "oldId": "jobs-retry",
+    "kind": "control",
+    "testid": "crawler.jobs-retry",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "table-jobs",
+    "kind": "container",
+    "testid": "crawler.table-jobs"
+  },
+  {
+    "page": "crawler",
+    "oldId": "pager-jobs",
+    "kind": "container",
+    "testid": "crawler.pager-jobs"
+  },
+  {
+    "page": "crawler",
+    "oldId": "panel-pending",
+    "kind": "container",
+    "testid": "crawler.panel-pending"
+  },
+  {
+    "page": "crawler",
+    "oldId": "table-pending",
+    "kind": "container",
+    "testid": "crawler.table-pending"
+  },
+  {
+    "page": "crawler",
+    "oldId": "pager-pending",
+    "kind": "container",
+    "testid": "crawler.pager-pending"
+  },
+  {
+    "page": "crawler",
+    "oldId": "panel-subtitles",
+    "kind": "container",
+    "testid": "crawler.panel-subtitles"
+  },
+  {
+    "page": "crawler",
+    "oldId": "subtitle-blocked",
+    "kind": "container",
+    "testid": "crawler.subtitle-blocked"
+  },
+  {
+    "page": "crawler",
+    "oldId": "go-settings",
+    "kind": "control",
+    "testid": "crawler.go-settings",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "skip-subtitles",
+    "kind": "control",
+    "testid": "crawler.skip-subtitles",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "subtitle-content",
+    "kind": "container",
+    "testid": "crawler.subtitle-content"
+  },
+  {
+    "page": "crawler",
+    "oldId": "table-subtitles",
+    "kind": "container",
+    "testid": "crawler.table-subtitles"
+  },
+  {
+    "page": "crawler",
+    "oldId": "pager-subtitles",
+    "kind": "container",
+    "testid": "crawler.pager-subtitles"
+  },
+  {
+    "page": "crawler",
+    "oldId": "panel-sources",
+    "kind": "container",
+    "testid": "crawler.panel-sources"
+  },
+  {
+    "page": "crawler",
+    "oldId": "table-sources",
+    "kind": "container",
+    "testid": "crawler.table-sources"
+  },
+  {
+    "page": "crawler",
+    "oldId": "pager-sources",
+    "kind": "container",
+    "testid": "crawler.pager-sources"
+  },
+  {
+    "page": "crawler",
+    "oldId": "job-drawer",
+    "kind": "container",
+    "testid": "crawler.job-drawer"
+  },
+  {
+    "page": "crawler",
+    "oldId": "fields-job",
+    "kind": "container",
+    "testid": "crawler.fields-job"
+  },
+  {
+    "page": "crawler",
+    "oldId": "job-dry",
+    "kind": "control",
+    "testid": "crawler.job-dry",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "job-result",
+    "kind": "container",
+    "testid": "crawler.job-result"
+  },
+  {
+    "page": "crawler",
+    "oldId": "job-error",
+    "kind": "copy",
+    "testid": "crawler.job-error"
+  },
+  {
+    "page": "crawler",
+    "oldId": "job-submit",
+    "kind": "control",
+    "testid": "crawler.job-submit",
+    "action": "click"
+  },
+  {
+    "page": "crawler",
+    "oldId": "job-cancel",
+    "kind": "control",
+    "testid": "crawler.job-cancel",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "sidebar",
+    "kind": "container",
+    "testid": "library.sidebar"
+  },
+  {
+    "page": "library",
+    "oldId": "main",
+    "kind": "container",
+    "testid": "library.main"
+  },
+  {
+    "page": "library",
+    "oldId": "topbar-meta",
+    "kind": "container",
+    "testid": "library.topbar-meta"
+  },
+  {
+    "page": "library",
+    "oldId": "rebuild",
+    "kind": "control",
+    "testid": "library.rebuild",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "add-file",
+    "kind": "control",
+    "testid": "library.add-file",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "notice",
+    "kind": "copy",
+    "testid": "library.notice"
+  },
+  {
+    "page": "library",
+    "oldId": "imports",
+    "kind": "container",
+    "testid": "library.imports"
+  },
+  {
+    "page": "library",
+    "oldId": "imports-list",
+    "kind": "container",
+    "testid": "library.imports-list"
+  },
+  {
+    "page": "library",
+    "oldId": "stats-library",
+    "kind": "container",
+    "testid": "library.stats-library"
+  },
+  {
+    "page": "library",
+    "oldId": "search",
+    "kind": "control",
+    "testid": "library.search",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "kind-chips",
+    "kind": "container",
+    "testid": "library.kind-chips"
+  },
+  {
+    "page": "library",
+    "oldId": "view-chips",
+    "kind": "container",
+    "testid": "library.view-chips"
+  },
+  {
+    "page": "library",
+    "oldId": "role-bar",
+    "kind": "container",
+    "testid": "library.role-bar"
+  },
+  {
+    "page": "library",
+    "oldId": "role-chips",
+    "kind": "container",
+    "testid": "library.role-chips"
+  },
+  {
+    "page": "library",
+    "oldId": "table-library",
+    "kind": "container",
+    "testid": "library.table-library"
+  },
+  {
+    "page": "library",
+    "oldId": "empty",
+    "kind": "copy",
+    "testid": "library.empty"
+  },
+  {
+    "page": "library",
+    "oldId": "selection",
+    "kind": "container",
+    "testid": "library.selection"
+  },
+  {
+    "page": "library",
+    "oldId": "selection-text",
+    "kind": "copy",
+    "testid": "library.selection-text"
+  },
+  {
+    "page": "library",
+    "oldId": "open-dir",
+    "kind": "control",
+    "testid": "library.open-dir",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "delete",
+    "kind": "control",
+    "testid": "library.delete",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "clear",
+    "kind": "control",
+    "testid": "library.clear",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "drawer",
+    "kind": "container",
+    "testid": "library.drawer"
+  },
+  {
+    "page": "library",
+    "oldId": "drawer-meta",
+    "kind": "copy",
+    "testid": "library.drawer-meta"
+  },
+  {
+    "page": "library",
+    "oldId": "sec-credits",
+    "kind": "container",
+    "testid": "library.sec-credits"
+  },
+  {
+    "page": "library",
+    "oldId": "drawer-credits",
+    "kind": "container",
+    "testid": "library.drawer-credits"
+  },
+  {
+    "page": "library",
+    "oldId": "add-credit",
+    "kind": "control",
+    "testid": "library.add-credit",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "sec-materials",
+    "kind": "container",
+    "testid": "library.sec-materials"
+  },
+  {
+    "page": "library",
+    "oldId": "drawer-materials",
+    "kind": "container",
+    "testid": "library.drawer-materials"
+  },
+  {
+    "page": "library",
+    "oldId": "sec-works",
+    "kind": "container",
+    "testid": "library.sec-works"
+  },
+  {
+    "page": "library",
+    "oldId": "drawer-works",
+    "kind": "container",
+    "testid": "library.drawer-works"
+  },
+  {
+    "page": "library",
+    "oldId": "sec-actions",
+    "kind": "container",
+    "testid": "library.sec-actions"
+  },
+  {
+    "page": "library",
+    "oldId": "drawer-open",
+    "kind": "control",
+    "testid": "library.drawer-open",
+    "action": "click"
+  },
+  {
+    "page": "library",
+    "oldId": "drawer-remove",
+    "kind": "control",
+    "testid": "library.drawer-remove",
+    "action": "click"
+  },
+  {
+    "page": "recipes",
+    "oldId": "sidebar",
+    "kind": "container",
+    "testid": "recipes.sidebar"
+  },
+  {
+    "page": "recipes",
+    "oldId": "main",
+    "kind": "container",
+    "testid": "recipes.main"
+  },
+  {
+    "page": "recipes",
+    "oldId": "topbar-meta",
+    "kind": "container",
+    "testid": "recipes.topbar-meta"
+  },
+  {
+    "page": "recipes",
+    "oldId": "import",
+    "kind": "control",
+    "testid": "recipes.import",
+    "action": "click"
+  },
+  {
+    "page": "recipes",
+    "oldId": "new",
+    "kind": "control",
+    "testid": "recipes.new",
+    "action": "click"
+  },
+  {
+    "page": "recipes",
+    "oldId": "search",
+    "kind": "control",
+    "testid": "recipes.search",
+    "action": "click"
+  },
+  {
+    "page": "recipes",
+    "oldId": "import-hint",
+    "kind": "copy",
+    "testid": "recipes.import-hint"
+  },
+  {
+    "page": "recipes",
+    "oldId": "table-recipes",
+    "kind": "container",
+    "testid": "recipes.table-recipes"
+  },
+  {
+    "page": "recipes",
+    "oldId": "pager-recipes",
+    "kind": "container",
+    "testid": "recipes.pager-recipes"
+  },
+  {
+    "page": "recipes",
+    "oldId": "drawer",
+    "kind": "container",
+    "testid": "recipes.drawer"
+  },
+  {
+    "page": "recipes",
+    "oldId": "fields-recipe",
+    "kind": "container",
+    "testid": "recipes.fields-recipe"
+  },
+  {
+    "page": "recipes",
+    "oldId": "gutter",
+    "kind": "container",
+    "testid": "recipes.gutter"
+  },
+  {
+    "page": "recipes",
+    "oldId": "yaml",
+    "kind": "control",
+    "testid": "recipes.yaml",
+    "action": "click"
+  },
+  {
+    "page": "recipes",
+    "oldId": "parse-status",
+    "kind": "copy",
+    "testid": "recipes.parse-status"
+  },
+  {
+    "page": "recipes",
+    "oldId": "parse-errors",
+    "kind": "container",
+    "testid": "recipes.parse-errors"
+  },
+  {
+    "page": "recipes",
+    "oldId": "parse-samples",
+    "kind": "copy",
+    "testid": "recipes.parse-samples"
+  },
+  {
+    "page": "recipes",
+    "oldId": "trial",
+    "kind": "container",
+    "testid": "recipes.trial"
+  },
+  {
+    "page": "recipes",
+    "oldId": "trial-url-hint",
+    "kind": "copy",
+    "testid": "recipes.trial-url-hint"
+  },
+  {
+    "page": "recipes",
+    "oldId": "trial-url",
+    "kind": "control",
+    "testid": "recipes.trial-url",
+    "action": "click"
+  },
+  {
+    "page": "recipes",
+    "oldId": "trial-run",
+    "kind": "control",
+    "testid": "recipes.trial-run",
+    "action": "click"
+  },
+  {
+    "page": "recipes",
+    "oldId": "trial-error",
+    "kind": "copy",
+    "testid": "recipes.trial-error"
+  },
+  {
+    "page": "recipes",
+    "oldId": "fields-panel",
+    "kind": "container",
+    "testid": "recipes.fields-panel"
+  },
+  {
+    "page": "recipes",
+    "oldId": "fields-body",
+    "kind": "container",
+    "testid": "recipes.fields-body"
+  },
+  {
+    "page": "recipes",
+    "oldId": "fields-error",
+    "kind": "copy",
+    "testid": "recipes.fields-error"
+  },
+  {
+    "page": "recipes",
+    "oldId": "trial-samples",
+    "kind": "container",
+    "testid": "recipes.trial-samples"
+  },
+  {
+    "page": "recipes",
+    "oldId": "drawer-error",
+    "kind": "copy",
+    "testid": "recipes.drawer-error"
+  },
+  {
+    "page": "recipes",
+    "oldId": "foot-note",
+    "kind": "copy",
+    "testid": "recipes.foot-note"
+  },
+  {
+    "page": "recipes",
+    "oldId": "save",
+    "kind": "control",
+    "testid": "recipes.save",
+    "action": "click"
+  },
+  {
+    "page": "recipes",
+    "oldId": "cancel",
+    "kind": "control",
+    "testid": "recipes.cancel",
+    "action": "click"
+  },
+  {
+    "page": "overview",
+    "oldId": "sidebar",
+    "kind": "container",
+    "testid": "overview.sidebar"
+  },
+  {
+    "page": "overview",
+    "oldId": "topbar-meta",
+    "kind": "container",
+    "testid": "overview.topbar-meta"
+  },
+  {
+    "page": "overview",
+    "oldId": "refresh",
+    "kind": "control",
+    "testid": "overview.refresh",
+    "action": "click"
+  },
+  {
+    "page": "overview",
+    "oldId": "add-file",
+    "kind": "control",
+    "testid": "overview.add-file",
+    "action": "click"
+  },
+  {
+    "page": "overview",
+    "oldId": "guide",
+    "kind": "container",
+    "testid": "overview.guide"
+  },
+  {
+    "page": "overview",
+    "oldId": "pick-dir",
+    "kind": "control",
+    "testid": "overview.pick-dir",
+    "action": "click"
+  },
+  {
+    "page": "overview",
+    "oldId": "new-dir",
+    "kind": "control",
+    "testid": "overview.new-dir",
+    "action": "click"
+  },
+  {
+    "page": "overview",
+    "oldId": "guide-err",
+    "kind": "copy",
+    "testid": "overview.guide-err"
+  },
+  {
+    "page": "overview",
+    "oldId": "content",
+    "kind": "container",
+    "testid": "overview.content"
+  },
+  {
+    "page": "overview",
+    "oldId": "cards",
+    "kind": "container",
+    "testid": "overview.cards"
+  },
+  {
+    "page": "overview",
+    "oldId": "body",
+    "kind": "container",
+    "testid": "overview.body"
+  },
+  {
+    "page": "overview",
+    "oldId": "head-recent",
+    "kind": "container",
+    "testid": "overview.head-recent"
+  },
+  {
+    "page": "overview",
+    "oldId": "recent-err",
+    "kind": "copy",
+    "testid": "overview.recent-err"
+  },
+  {
+    "page": "overview",
+    "oldId": "table-recent",
+    "kind": "container",
+    "testid": "overview.table-recent"
+  },
+  {
+    "page": "overview",
+    "oldId": "recent-empty",
+    "kind": "copy",
+    "testid": "overview.recent-empty"
+  },
+  {
+    "page": "overview",
+    "oldId": "recent-empty-link",
+    "kind": "container",
+    "testid": "overview.recent-empty-link"
+  },
+  {
+    "page": "overview",
+    "oldId": "head-tasks",
+    "kind": "container",
+    "testid": "overview.head-tasks"
+  },
+  {
+    "page": "overview",
+    "oldId": "tasks",
+    "kind": "copy",
+    "testid": "overview.tasks"
+  },
+  {
+    "page": "overview",
+    "oldId": "head-sync",
+    "kind": "container",
+    "testid": "overview.head-sync"
+  },
+  {
+    "page": "overview",
+    "oldId": "sync",
+    "kind": "copy",
+    "testid": "overview.sync"
+  },
+  {
+    "page": "overview",
+    "oldId": "head-storage",
+    "kind": "container",
+    "testid": "overview.head-storage"
+  },
+  {
+    "page": "overview",
+    "oldId": "storage",
+    "kind": "copy",
+    "testid": "overview.storage"
+  },
+  {
+    "page": "overview",
+    "oldId": "head-quick",
+    "kind": "container",
+    "testid": "overview.head-quick"
+  },
+  {
+    "page": "overview",
+    "oldId": "quick-add",
+    "kind": "control",
+    "testid": "overview.quick-add",
+    "action": "click"
+  },
+  {
+    "page": "overview",
+    "oldId": "quick-open",
+    "kind": "control",
+    "testid": "overview.quick-open",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "ob-title",
+    "kind": "copy",
+    "testid": "onboarding.ob-title"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "ob-lead",
+    "kind": "copy",
+    "testid": "onboarding.ob-lead"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "steps",
+    "kind": "container",
+    "testid": "onboarding.steps"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "step-label",
+    "kind": "container",
+    "testid": "onboarding.step-label"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "fields-root",
+    "kind": "container",
+    "testid": "onboarding.fields-root"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "err-1",
+    "kind": "container",
+    "testid": "onboarding.err-1"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "err-1-text",
+    "kind": "copy",
+    "testid": "onboarding.err-1-text"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "next-1",
+    "kind": "control",
+    "testid": "onboarding.next-1",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "fields-account",
+    "kind": "container",
+    "testid": "onboarding.fields-account"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "err-2",
+    "kind": "container",
+    "testid": "onboarding.err-2"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "err-2-text",
+    "kind": "copy",
+    "testid": "onboarding.err-2-text"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "back-2",
+    "kind": "control",
+    "testid": "onboarding.back-2",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "next-2",
+    "kind": "control",
+    "testid": "onboarding.next-2",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "fields-pair",
+    "kind": "container",
+    "testid": "onboarding.fields-pair"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "pair-qr",
+    "kind": "container",
+    "testid": "onboarding.pair-qr"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "pair-check",
+    "kind": "copy",
+    "testid": "onboarding.pair-check"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "pair-refresh",
+    "kind": "control",
+    "testid": "onboarding.pair-refresh",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "back-3",
+    "kind": "control",
+    "testid": "onboarding.back-3",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "skip-3",
+    "kind": "control",
+    "testid": "onboarding.skip-3",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "next-3",
+    "kind": "control",
+    "testid": "onboarding.next-3",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "sum-root",
+    "kind": "copy",
+    "testid": "onboarding.sum-root"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "sum-user",
+    "kind": "copy",
+    "testid": "onboarding.sum-user"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "sum-pair",
+    "kind": "copy",
+    "testid": "onboarding.sum-pair"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "back-4",
+    "kind": "control",
+    "testid": "onboarding.back-4",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "finish",
+    "kind": "control",
+    "testid": "onboarding.finish",
+    "action": "click"
+  },
+  {
+    "page": "onboarding",
+    "oldId": "toast",
+    "kind": "container",
+    "testid": "onboarding.toast"
+  },
+  {
+    "page": "sync",
+    "oldId": "sidebar",
+    "kind": "container",
+    "testid": "sync.sidebar"
+  },
+  {
+    "page": "sync",
+    "oldId": "notice",
+    "kind": "copy",
+    "testid": "sync.notice"
+  },
+  {
+    "page": "sync",
+    "oldId": "stats-sync",
+    "kind": "container",
+    "testid": "sync.stats-sync"
+  },
+  {
+    "page": "sync",
+    "oldId": "head-devices",
+    "kind": "container",
+    "testid": "sync.head-devices"
+  },
+  {
+    "page": "sync",
+    "oldId": "table-devices",
+    "kind": "container",
+    "testid": "sync.table-devices"
+  },
+  {
+    "page": "sync",
+    "oldId": "devices-empty",
+    "kind": "copy",
+    "testid": "sync.devices-empty"
+  },
+  {
+    "page": "sync",
+    "oldId": "head-rejected",
+    "kind": "container",
+    "testid": "sync.head-rejected"
+  },
+  {
+    "page": "sync",
+    "oldId": "table-rejected",
+    "kind": "container",
+    "testid": "sync.table-rejected"
+  },
+  {
+    "page": "sync",
+    "oldId": "rejected-empty",
+    "kind": "copy",
+    "testid": "sync.rejected-empty"
+  },
+  {
+    "page": "sync",
+    "oldId": "head-pair",
+    "kind": "container",
+    "testid": "sync.head-pair"
+  },
+  {
+    "page": "sync",
+    "oldId": "pair-qr",
+    "kind": "container",
+    "testid": "sync.pair-qr"
+  },
+  {
+    "page": "sync",
+    "oldId": "pair-check",
+    "kind": "copy",
+    "testid": "sync.pair-check"
+  },
+  {
+    "page": "sync",
+    "oldId": "pair-code",
+    "kind": "container",
+    "testid": "sync.pair-code"
+  },
+  {
+    "page": "sync",
+    "oldId": "pair",
+    "kind": "control",
+    "testid": "sync.pair",
+    "action": "click"
+  },
+  {
+    "page": "sync",
+    "oldId": "pair-result",
+    "kind": "copy",
+    "testid": "sync.pair-result"
+  },
+  {
+    "page": "login",
+    "oldId": "lock-hint",
+    "kind": "copy",
+    "testid": "login.lock-hint"
+  },
+  {
+    "page": "login",
+    "oldId": "fields-login",
+    "kind": "container",
+    "testid": "login.fields-login"
+  },
+  {
+    "page": "login",
+    "oldId": "submit",
+    "kind": "control",
+    "testid": "login.submit",
+    "action": "click"
+  },
+  {
+    "page": "login",
+    "oldId": "error",
+    "kind": "copy",
+    "testid": "login.error"
+  },
+  {
+    "page": "login",
+    "oldId": "qr",
+    "kind": "container",
+    "testid": "login.qr"
+  },
+  {
+    "page": "login",
+    "oldId": "check-code",
+    "kind": "copy",
+    "testid": "login.check-code"
+  },
+  {
+    "page": "login",
+    "oldId": "qr-refresh",
+    "kind": "control",
+    "testid": "login.qr-refresh",
+    "action": "click"
+  }
+]
