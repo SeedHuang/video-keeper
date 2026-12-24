@@ -105,24 +105,28 @@ export default function Login() {
   return (
     <div className="login card" data-testid="page.login">
       <h1>守藏</h1>
-      <Form onFinish={submit} autoComplete="off">
-        <Form.Item name="username">
-          <Input data-testid="login.username" placeholder="用户名" autoComplete="username" disabled={locked} />
-        </Form.Item>
-        <Form.Item name="password">
-          <Input.Password data-testid="login.password" placeholder="密码" autoComplete="current-password" disabled={locked} />
-        </Form.Item>
-        <div data-testid="login.error" className="err">{error.startsWith('已锁定') ? '' : error}</div>
-        <div data-testid="login.lock-hint" className="lock">{locked ? formatLock(lockLeft) : ''}</div>
-        <Button htmlType="submit" data-testid="login.submit" disabled={locked || busy} block>
-          {busy ? '登录中…' : '登录'}
-        </Button>
-      </Form>
+      <div data-testid="login.fields-login">
+        <Form onFinish={submit} autoComplete="off">
+          <Form.Item name="username">
+            <Input data-testid="login.username" placeholder="用户名" autoComplete="username" disabled={locked} />
+          </Form.Item>
+          <Form.Item name="password">
+            <Input.Password data-testid="login.password" placeholder="密码" autoComplete="current-password" disabled={locked} />
+          </Form.Item>
+          <div data-testid="login.error" className="err">{error.startsWith('已锁定') ? '' : error}</div>
+          <div data-testid="login.lock-hint" className="lock">{locked ? formatLock(lockLeft) : ''}</div>
+          <Button htmlType="submit" data-testid="login.submit" disabled={locked || busy} block>
+            {busy ? '登录中…' : '登录'}
+          </Button>
+        </Form>
+      </div>
       <div className="qr-box" data-testid="login.qr" data-expired={qrExpired ? 'true' : 'false'}>
         {qrHtml ? <span dangerouslySetInnerHTML={{ __html: qrHtml }} /> : <span className="placeholder">二维码生成失败</span>}
-        <div className="qr-code">{qrExpired ? '二维码已过期，请重新生成' : checkCode}</div>
+        <div className="qr-code" data-testid="login.check-code">{qrExpired ? '二维码已过期，请重新生成' : checkCode}</div>
       </div>
-      <Button data-testid="login.refresh" disabled={locked} onClick={() => void refreshQr()}>重新生成</Button>
+      <div data-testid="login.qr-refresh">
+        <Button data-testid="login.refresh" disabled={locked} onClick={() => void refreshQr()}>重新生成</Button>
+      </div>
     </div>
   )
 }
