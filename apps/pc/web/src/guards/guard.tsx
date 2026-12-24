@@ -2,10 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from '@umijs/max'
 import { Button, Result } from 'antd'
 import { decideGuard } from './decide'
-import { getJson, getToken, setUnauthorizedHandler } from '@/services/api'
+import { api, clearToken, getToken, setUnauthorizedHandler } from '@/services/api'
 
 interface StateResp {
   completed?: boolean
+}
+
+let refreshHandler: (() => void) | null = null
+
+/** 引导完成后由页面调用：让守卫重新拉一次 state（布局路由不会因 hash 变化重建） */
+export function refreshGuard(): void {
+  refreshHandler?.()
 }
 
 export default function Guard() {
@@ -14,6 +21,7 @@ export default function Guard() {
   const [completed, setCompleted] = useState<boolean | null>(null)
   const [failed, setFailed] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [tick, setTick] = useState(0)
   const alive = useRef(true)
 
   const load = useCallback(async () => {
@@ -21,14 +29,22 @@ export default function Guard() {
     setFailed(false)
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const res = await getJson<StateResp | null>('/api/onboarding/state', null)
+        const res = await api('/api/onboarding/state')
         if (!alive.current) return
-        if (res === null) throw new Error('state unavailable')
-        setCompleted(Boolean(res.completed))
+        if (res.status === 401) {
+          // 会话失效：按「引导已完成、需要重新登录」处理，交给判定去 /login
+          clearToken()
+          setCompleted(true)
+          setLoading(false)
+          return
+        }
+        if (!res.ok) throw new Error(`state ${res.status}`)
+        const data = (await res.json()) as StateResp
+        setCompleted(Boolean(data.completed))
         setLoading(false)
         return
       } catch {
-        // 一次重试，仍失败则进可读错误态（不重定向、不白屏）
+        // 一次重试，仍失败则进可读错误态
       }
     }
     if (!alive.current) return
@@ -37,10 +53,15 @@ export default function Guard() {
   }, [])
 
   useEffect(() => {
+    refreshHandler = () => setTick((t) => t + 1)
+    return () => { refreshHandler = null }
+  }, [])
+
+  useEffect(() => {
     alive.current = true
     void load()
     return () => { alive.current = false }
-  }, [load])
+  }, [load, tick])
 
   useEffect(() => {
     setUnauthorizedHandler(() => navigate('/login', { replace: true }))

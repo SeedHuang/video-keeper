@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { useEffect } from 'react'
 import { api, getJson, getToken, setUnauthorizedHandler, setToken } from './services/api'
 import { usePolling } from './hooks/usePolling'
-import Guard from './guards/guard'
+import Guard, { refreshGuard } from './guards/guard'
 import { decideGuard } from './guards/decide'
 
 function LibraryStub() {
@@ -222,11 +223,41 @@ describe('TC-018 未完成引导跳 #/onboarding 且裸布局', () => {
   })
 })
 
+describe('TC-018b 引导完成后守卫可刷新状态', () => {
+  it('refreshGuard 后从 /onboarding 放到 /overview', async () => {
+    setToken('t0ken')
+    let completed = false
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/onboarding/state')) return jsonResponse({ completed })
+      return jsonResponse({})
+    }))
+    renderGuard('#/onboarding')
+    await waitFor(() => expect(window.location.hash).toBe('#/onboarding'))
+    completed = true
+    act(() => refreshGuard())
+    await waitFor(() => expect(window.location.hash).toBe('#/overview'))
+  })
+})
+
 describe('TC-019 已完成 + 无 token 落 #/login（不是 onboarding）', () => {
   it('引导完成不误判为未登录', async () => {
     vi.stubGlobal('fetch', stateMock({ completed: true }))
     renderGuard('#/overview')
     await waitFor(() => expect(window.location.hash).toBe('#/login'))
+  })
+})
+
+describe('TC-019b state 返回 401 时去登录而不是错误页', () => {
+  it('401 → #/login 且不进 guard.error', async () => {
+    setToken('bad-token')
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/api/onboarding/state')) return jsonResponse({}, 401)
+      return jsonResponse({})
+    }))
+    renderGuard('#/overview')
+    await waitFor(() => expect(window.location.hash).toBe('#/login'))
+    expect(screen.queryByTestId('guard.error')).toBeNull()
   })
 })
 
@@ -240,5 +271,24 @@ describe('TC-020 state 失败停在可读错误态', () => {
     expect(screen.getByTestId('guard.error').textContent).toMatch(/失败|重试|不可用/)
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2))
     expect(window.location.hash).toBe('#/overview')
+  })
+
+  it('点重试后能恢复到允许态', async () => {
+    setToken('t0ken')
+    let fail = true
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/onboarding/state')) {
+        if (fail) throw new Error('offline')
+        return jsonResponse({ completed: true })
+      }
+      return jsonResponse({})
+    }))
+    renderGuard('#/overview')
+    await screen.findByTestId('guard.error')
+    fail = false
+    const user = userEvent.setup()
+    await user.click(screen.getByTestId('guard.retry'))
+    await waitFor(() => expect(screen.queryByTestId('guard.error')).toBeNull())
   })
 })

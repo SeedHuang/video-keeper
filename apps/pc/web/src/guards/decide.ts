@@ -7,8 +7,6 @@ export interface GuardInput {
   stateFailed: boolean
 }
 
-export const GUARD_WHITELIST: readonly string[] = ['/login', '/onboarding']
-
 /**
  * 顺序固定：state 失败 > onboarding 未完成 > 无 token > 引导已完成仍停在 /onboarding。
  * 白名单页不重定向，避免自循环。
