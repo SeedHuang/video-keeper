@@ -25,7 +25,7 @@ export function mountChips(host, { items = [], value, onChange } = {}) {
       .map((item) => {
         const active = item.value === current ? ' active' : ''
         const count = item.count === undefined ? '' : ` <b>${Number(item.count) || 0}</b>`
-        return `<button class="chip${active}" data-value="${escapeHtml(item.value)}">${escapeHtml(item.label)}${count}</button>`
+        return `<button class="chip${active}" data-value="${escapeHtml(item.value)}" aria-pressed="${item.value === current}">${escapeHtml(item.label)}${count}</button>`
       })
       .join('')
   }

@@ -1,4 +1,4 @@
-import { alertDialog, api, confirmDialog, debounce, el, escapeHtml, fmtBytes, formDialog, getJson, setNotice } from '../../ui/ui.js'
+import { alertDialog, api, confirmDialog, debounce, el, escapeHtml, fmtBytes, formDialog, getJson, setNotice, toast } from '../../ui/ui.js'
 import { badge } from '../../ui/badge.js'
 import { btn } from '../../ui/button.js'
 import { mountChips } from '../../ui/chip.js'
@@ -25,7 +25,10 @@ const ROLE_LABEL = { actor: '演员', director: '导演', character: '角色', a
 const VIEWS = ['byIp', 'byPerson', 'byFile']
 
 function initialView() {
-  const view = new URLSearchParams(location.search).get('view')
+  const params = new URLSearchParams(location.search)
+  // 概览「最近入库」点进来带 ?path=：必须落到按文件视图才能定位那一行
+  if (params.get('path') !== null) return 'byFile'
+  const view = params.get('view')
   return VIEWS.includes(view ?? '') ? view : 'byIp'
 }
 
@@ -34,6 +37,7 @@ const state = {
   kind: 'all',
   role: 'all',
   view: initialView(),
+  pendingPath: new URLSearchParams(location.search).get('path'),
   page: 1,
   root: null,
   rootLost: false,
@@ -61,6 +65,10 @@ function clearSelection() {
 function applyViewChrome() {
   el('kind-chips').hidden = state.view === 'byPerson'
   el('role-bar').hidden = state.view !== 'byPerson'
+  // 按作品 / 按人物没有单一文件路径，打开所在目录只在按文件时可用
+  const openDir = el('open-dir')
+  openDir.disabled = state.view !== 'byFile'
+  openDir.title = state.view === 'byFile' ? '' : '切到「按文件」后才能打开所在目录'
 }
 
 function setEmpty() {
@@ -271,7 +279,7 @@ function renderCredits(credits) {
       : credits
           .map((c) =>
             listRow(
-              `${badge(ROLE_LABEL[c.role] ?? c.role)}<span>${escapeHtml(c.name)}</span><button class="linkbtn danger" data-remove-credit="${escapeHtml(c.person_id)}" data-role="${escapeHtml(c.role)}">移除</button>`,
+              `${badge(ROLE_LABEL[c.role] ?? c.role)}<span>${escapeHtml(c.name)}</span><button class="linkbtn danger" data-remove-credit="${escapeHtml(c.person_id)}" data-role="${escapeHtml(c.role)}" data-credit-name="${escapeHtml(c.name)}">移除</button>`,
             ),
           )
           .join('')
@@ -373,6 +381,12 @@ async function load() {
   } catch {
     setNotice('notice', '目录丢失或不可读，请重新选择目录')
     state.rootLost = true
+    // 目录不可用时不能继续展示上一轮的行，否则等于把失效数据当真
+    state.rows = []
+    state.ips = []
+    state.people = []
+    renderView()
+    return
   }
 
   if (state.view === 'byPerson') {
@@ -411,6 +425,17 @@ async function load() {
   renderChipCounts(list.counts ?? {})
   renderView()
   clearSelection()
+  openPendingPath()
+}
+
+/** 从概览「最近入库」带 ?path= 进来：定位到那一行并开抽屉；找不到就给可读提示 */
+function openPendingPath() {
+  if (state.pendingPath === null) return
+  const wanted = state.pendingPath
+  state.pendingPath = null
+  const row = state.rows.find((item) => item.path === wanted)
+  if (row) openDrawer(row)
+  else setNotice('notice', `文件不在索引里（可能已移出或改名）：${wanted}`, 'warn')
 }
 
 el('search').addEventListener(
@@ -445,9 +470,14 @@ el('delete').addEventListener('click', async () => {
     })
     if (!ok) return
     const res = await api('/api/library/delete', { method: 'POST', body: JSON.stringify({ paths }) })
+    if (!res.ok) {
+      await alertDialog({ title: '删除失败', message: '删除请求没有成功，磁盘文件未改动，请稍后重试。' })
+      return
+    }
     const body = await res.json()
     await load()
     if (body.failures?.length) await alertDialog({ title: '删除未完成', message: `有 ${body.failures.length} 项删除失败，可重试` })
+    else toast(`已删除 ${paths.length} 个文件`)
     return
   }
 
@@ -466,9 +496,14 @@ el('delete').addEventListener('click', async () => {
     method: 'POST',
     body: JSON.stringify({ paths: rows.map((r) => r.path) }),
   })
+  if (!res.ok) {
+    await alertDialog({ title: '删除失败', message: '删除请求没有成功，磁盘文件未改动，请稍后重试。' })
+    return
+  }
   const body = await res.json()
   await load()
   if (body.failures?.length) await alertDialog({ title: '删除未完成', message: `有 ${body.failures.length} 项删除失败，可重试` })
+  else toast(`已删除 ${rows.length} 项 · ${fmtBytes(bytes)}`)
 })
 
 el('clear').addEventListener('click', () => clearSelection())
@@ -512,7 +547,27 @@ el('open-dir').addEventListener('click', () => {
 })
 
 el('rebuild').addEventListener('click', async () => {
-  await api('/api/library/rebuild-shards', { method: 'POST', body: '{}' })
+  const ok = await confirmDialog({
+    title: '重建索引',
+    message: '会重新探测全部文件，期间统计与列表可能短暂变化。继续？',
+    okText: '重建',
+  })
+  if (!ok) return
+  const button = el('rebuild')
+  const label = button.textContent
+  button.disabled = true
+  button.textContent = '重建中…'
+  try {
+    const res = await api('/api/library/rebuild-shards', { method: 'POST', body: '{}' })
+    if (!res.ok) {
+      await alertDialog({ title: '重建失败', message: '索引没有重建，请稍后重试。' })
+      return
+    }
+    toast('索引已重建')
+  } finally {
+    button.disabled = false
+    button.textContent = label
+  }
   await load()
 })
 
@@ -565,10 +620,24 @@ el('drawer-credits').addEventListener('click', async (event) => {
   if (!(target instanceof HTMLElement)) return
   const personId = target.dataset.removeCredit
   if (!personId || state.drawerIpId === null) return
-  await api(
+  const name = target.dataset.creditName ?? '这条人物关系'
+  const ok = await confirmDialog({
+    title: '移除人物',
+    message: `把「${name}」从这个作品里移除？只删这段关系，不影响资源文件。`,
+    okText: '移除',
+    danger: true,
+  })
+  if (!ok) return
+  const res = await api(
     `/api/library/credits?ipId=${encodeURIComponent(state.drawerIpId)}&personId=${encodeURIComponent(personId)}&role=${encodeURIComponent(target.dataset.role ?? '')}`,
     { method: 'DELETE' },
   )
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    await alertDialog({ title: '移除失败', message: body.message ?? '关系可能已不存在，请重开抽屉后再试。' })
+    return
+  }
+  toast('已移除')
   if (state.drawerIp !== null) await openIpDrawer(state.drawerIp)
 })
 
@@ -635,10 +704,27 @@ window.keeper?.library?.onDrop?.(() => {
   void refreshImports()
 })
 
-// Esc：抽屉开着时由抽屉组件接管（先清勾选、再关抽屉）；抽屉关着时只清勾选
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || drawerPane.isOpen()) return
-  if (libraryTable.selectedKeys().length > 0) clearSelection()
+// 键盘：Ctrl/Cmd+F 聚焦搜索；Esc 先清勾选，再清搜索词（抽屉开着时交给抽屉组件）
+document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    const search = el('search')
+    search.focus()
+    search.select()
+    return
+  }
+  if (event.key !== 'Escape' || drawerPane.isOpen()) return
+  if (libraryTable.selectedKeys().length > 0) {
+    clearSelection()
+    return
+  }
+  if (el('search').value !== '') {
+    el('search').value = ''
+    state.keyword = ''
+    state.page = 1
+    void load()
+    el('search').blur()
+  }
 })
 
 void load()

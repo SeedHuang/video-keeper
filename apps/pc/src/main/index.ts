@@ -5,6 +5,7 @@ import { hasActiveSession } from './auth/session.ts'
 import { systemClock } from './clock.ts'
 import { ConfigError, createConfigService } from './config/settings.ts'
 import { CrawlerSecrets } from './crawler/secrets.ts'
+import { importRecipeFile } from './crawler/recipe-file.ts'
 import { CrawlerSupervisor } from './crawler/supervisor.ts'
 import { AUDIO_EXTS, ImportService, SUBTITLE_EXTS, VIDEO_EXTS } from './library/import.ts'
 import { bindAll } from './library/bind.ts'
@@ -35,6 +36,16 @@ function registerIpc(): void {
   ipcMain.handle('file:pickRecipeFile', async () => {
     const r = await dialog.showOpenDialog({ properties: ['openFile'] })
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
+  })
+  // 配方导入：选文件 + 读内容一次完成，渲染层拿不到任意路径读文件的能力
+  ipcMain.handle('recipe:import', async () => {
+    const r = await dialog.showOpenDialog({ properties: ['openFile'] })
+    if (r.canceled || r.filePaths.length === 0) return null
+    try {
+      return importRecipeFile({ path: r.filePaths[0] })
+    } catch {
+      return { ok: false, code: 'E_RECIPE_READ', reason: '文件读不出来，可能被占用或没有权限' }
+    }
   })
   // 引导第 1 步：用系统目录选择器，不再手输路径
   ipcMain.handle('file:pickFolder', async () => {

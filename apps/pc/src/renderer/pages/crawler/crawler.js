@@ -1,4 +1,4 @@
-import { alertDialog, api, confirmDialog, el, escapeHtml, setError } from '../../ui/ui.js'
+import { alertDialog, api, confirmDialog, el, escapeHtml, promptDialog, setError, toast } from '../../ui/ui.js'
 import { badge } from '../../ui/badge.js'
 import { btn } from '../../ui/button.js'
 import { mountDrawer } from '../../ui/drawer.js'
@@ -32,12 +32,20 @@ mountFields('fields-job', [
 ])
 
 const PAGE_SIZE = 20
+const TABS = ['jobs', 'pending', 'subtitles', 'sources']
+
+/** 概览页的「待确认」卡会带 ?tab=pending 进来；非法值一律落任务 Tab */
+function initialTab() {
+  const tab = new URLSearchParams(location.search).get('tab')
+  return TABS.includes(tab ?? '') ? tab : 'jobs'
+}
 
 const state = {
-  activeTab: 'jobs',
+  activeTab: initialTab(),
   overview: null,
   sidecarDown: false,
   tokenMissing: true,
+  quotaEmpty: false,
   loaded: new Set(),
   jobs: [],
   jobsPage: 1,
@@ -72,7 +80,7 @@ const tabs = mountTabs('tabs', {
     { value: 'subtitles', label: '字幕' },
     { value: 'sources', label: '配方库' },
   ],
-  value: 'jobs',
+  value: state.activeTab,
   onChange: (tab) => switchTab(tab),
 })
 
@@ -91,7 +99,8 @@ function renderCounts(overview) {
   setCount('pending', overview.pendingResults ?? 0)
   setCount('subtitles', overview.subtitleJobs ?? 0)
   setCount('sources', overview.sources ?? 0)
-  renderBadge(counts)
+  // 徽标 = 待确认结果数 + 失败任务数：pending 不在 jobs.counts 里，单独从 overview 取
+  renderBadge({ pending: overview.pendingResults ?? 0, failed: counts.failed ?? 0 })
 }
 
 function renderQuota(quota) {
@@ -112,10 +121,9 @@ function renderQuota(quota) {
   } else {
     bar.hidden = true
   }
-  // 余量为 0 时置灰，不弹错误
-  const remaining = quota?.remaining ?? 0
-  el('subtitle-retry').disabled = remaining === 0
-  el('subtitle-bulk').disabled = remaining === 0
+  // 余量为 0 时置灰，不弹错误；两个字幕按钮还要叠加「有没有勾选」
+  state.quotaEmpty = (quota?.remaining ?? 0) === 0
+  syncSubtitleBulk()
 }
 
 function applyTokenState(missing) {
@@ -209,38 +217,31 @@ function confidenceCell(row) {
   return row.confidence === null || row.confidence === undefined ? '—' : `${Math.round(row.confidence * 100)}%`
 }
 
-/** 待确认行的操作：确认（需先匹配到作品）+ 删除（物理删，已确认的不可删） */
+/** 待确认行的操作：确认（需先匹配到作品）+ 忽略 + 删除（物理删，已确认的不可删） */
 function pendingAction(row) {
   if (row.failed) return `<span class="muted">抓取失败：${escapeHtml(row.error ?? '')}</span>`
-  const confirm = btn({ label: '确认', attrs: `data-confirm="${escapeHtml(row.id)}"` })
-  const remove = btn({ label: '删除', attrs: `data-delete-result="${escapeHtml(row.id)}"` })
-  return confirm + remove
+  const id = escapeHtml(row.id)
+  return (
+    btn({ label: '确认', attrs: `data-confirm="${id}"` }) +
+    btn({ label: '忽略', attrs: `data-reject="${id}"` }) +
+    btn({ label: '删除', kind: 'danger', attrs: `data-delete-result="${id}"` })
+  )
 }
 
-const jobsTable = mountTable('table-jobs', {
-  empty: '还没有抓取任务',
-  selectable: true,
-  columns: [
-    { title: '任务', cell: (job) => escapeHtml(job.id) },
-    { title: '来源', cell: (job) => escapeHtml(job.source_id) },
-    { title: '状态', cell: jobStatusCell },
-    { title: '进度', num: true, cell: (job) => `${job.done_items ?? 0}/${job.total_items ?? '—'}` },
-    {
-      title: '更新时间',
-      cell: (job) => escapeHtml(job.finished_at ? new Date(job.finished_at).toLocaleString() : '—'),
-    },
-  ],
-  onSelectionChange: () => syncJobsBulk(),
-})
+const MATCH_LABEL = { pending: '待确认', matched: '已匹配', confirmed: '已确认', rejected: '已忽略' }
 
 const pendingTable = mountTable('table-pending', {
   empty: '没有待确认的结果',
   selectable: true,
   columns: [
-    { title: '标题', cell: (row) => escapeHtml(row.title || '—') },
-    { title: '年份', cell: (row) => escapeHtml(row.year ?? '—') },
+    {
+      title: '标题',
+      cell: (row) => nameCell({ title: row.title || '—', year: row.year, meta: row.sourceUrl ?? '' }),
+    },
+    { title: '匹配作品', cell: (row) => escapeHtml(row.matchedIpId ?? '—') },
     { title: '导演 / 演员', cell: (row) => peopleCell(row) },
     { title: '置信度', num: true, cell: confidenceCell },
+    { title: '状态', cell: (row) => escapeHtml(MATCH_LABEL[row.matchStatus] ?? row.matchStatus ?? '—') },
     { title: '操作', cell: pendingAction },
   ],
   onSelectionChange: () => syncPendingBulk(),
@@ -248,12 +249,59 @@ const pendingTable = mountTable('table-pending', {
 
 const subtitlesTable = mountTable('table-subtitles', {
   empty: '还没有字幕任务',
+  selectable: true,
   columns: [
     { title: '作品', cell: (row) => escapeHtml(row.ip_id) },
     { title: '状态', cell: (row) => escapeHtml(row.state) },
     { title: '尝试', num: true, cell: (row) => `${row.attempts ?? 0}` },
-    { title: '操作', cell: (row) => escapeHtml(row.error ?? '') },
+    { title: '原因', cell: (row) => escapeHtml(row.error ?? '—') },
+    {
+      title: '操作',
+      cell: (row) => {
+        const retryable = row.state === 'failed' || row.state === 'no_match'
+        return retryable
+          ? btn({ label: '重试', attrs: `data-subtitle-retry="${escapeHtml(row.id)}"` })
+          : '<span class="muted">—</span>'
+      },
+    },
   ],
+  onSelectionChange: () => syncSubtitleBulk(),
+})
+
+/** 任务行操作：运行/排队可暂停与取消，暂停可继续，失败/中断可重试（契约三·操作列） */
+function jobActionCell(job) {
+  const id = escapeHtml(job.id)
+  const parts = []
+  if (job.state === 'running' || job.state === 'queued') {
+    parts.push(btn({ label: '暂停', attrs: `data-job-action="pause" data-job-id="${id}"` }))
+  }
+  if (job.state === 'paused') {
+    parts.push(btn({ label: '继续', attrs: `data-job-action="resume" data-job-id="${id}"` }))
+  }
+  if (job.state === 'failed' || job.state === 'interrupted') {
+    parts.push(btn({ label: '重试', attrs: `data-job-action="retry" data-job-id="${id}"` }))
+  }
+  if (job.state === 'running' || job.state === 'queued' || job.state === 'paused') {
+    parts.push(btn({ label: '取消', kind: 'danger', attrs: `data-job-action="cancel" data-job-id="${id}"` }))
+  }
+  return parts.length === 0 ? '<span class="muted">—</span>' : parts.join('')
+}
+
+const jobsTable = mountTable('table-jobs', {
+  empty: '还没有抓取任务',
+  selectable: true,
+  columns: [
+    { title: '任务', cell: (job) => escapeHtml(job.id) },
+    { title: '来源', cell: (job) => escapeHtml(job.sourceId ?? '—') },
+    { title: '状态', cell: jobStatusCell },
+    { title: '进度', num: true, cell: (job) => `${job.doneItems ?? 0}/${job.totalItems ?? '—'}` },
+    {
+      title: '创建时间',
+      cell: (job) => escapeHtml(job.createdAt ? new Date(job.createdAt).toLocaleString() : '—'),
+    },
+    { title: '操作', cell: jobActionCell },
+  ],
+  onSelectionChange: () => syncJobsBulk(),
 })
 
 const sourcesTable = mountTable('table-sources', {
@@ -321,6 +369,7 @@ function syncBulkButtons() {
   }
   syncJobsBulk()
   syncPendingBulk()
+  syncSubtitleBulk()
 }
 
 /** 顶部「删除选中（N）」只服务任务列表：有选中才出现 */
@@ -331,11 +380,24 @@ function syncJobsBulk() {
   button.textContent = `删除选中（${count}）`
 }
 
-/** 待确认：没有勾选时两个批量按钮置灰 */
+/** 批量确认要先匹配到作品：选中项里有低置信度就不放行，逐条确认仍可用 */
+const CONFIDENCE_MIN = 0.8
+
 function syncPendingBulk() {
-  const picked = pendingTable.selectedKeys().length
-  el('bulk-confirm').disabled = picked === 0
+  const rows = pendingTable.selectedRows()
+  const picked = rows.length
+  const low = rows.filter((row) => row.confidence === null || row.confidence === undefined || row.confidence < CONFIDENCE_MIN)
+  const confirm = el('bulk-confirm')
+  confirm.disabled = picked === 0 || low.length > 0
+  confirm.title = low.length > 0 ? `有 ${low.length} 条置信度低于 80%，请先逐条看` : ''
   el('bulk-delete').disabled = picked === 0
+}
+
+/** 字幕批量按钮：按选中数置灰，配额为 0 时由 renderQuota 再压一层 */
+function syncSubtitleBulk() {
+  const picked = subtitlesTable.selectedKeys().length
+  el('subtitle-bulk').disabled = picked === 0 || state.quotaEmpty
+  el('subtitle-retry').disabled = picked === 0 || state.quotaEmpty
 }
 
 async function loadJobs(force = false) {
@@ -408,6 +470,7 @@ async function loadSubtitles(force = false) {
   }
   subtitlesTable.setRows(items)
   state.subsPage = pagerSubtitles.update(state.subsPage, state.subsTotal)
+  syncSubtitleBulk()
 }
 
 async function loadSources(force = false) {
@@ -451,7 +514,11 @@ async function deleteSelectedJobs() {
   })
   if (!ok) return
   const res = await api('/api/crawler/jobs', { method: 'DELETE', body: JSON.stringify({ ids }) })
-  const body = res.ok ? await res.json() : { deleted: 0, skipped: [] }
+  if (!res.ok) {
+    await alertDialog({ title: '删除失败', message: '任务可能已变化，请刷新后重试。' })
+    return
+  }
+  const body = await res.json()
   const skipped = body.skipped ?? []
   jobsTable.clearSelection()
   state.loaded.delete('jobs')
@@ -473,7 +540,11 @@ async function deleteOneResult(id) {
   })
   if (!ok) return
   // fastify 对带 content-type: json 的空体直接 400，DELETE 也要带一个空对象体
-  await api(`/api/crawler/results/${id}`, { method: 'DELETE', body: '{}' })
+  const res = await api(`/api/crawler/results/${id}`, { method: 'DELETE', body: '{}' })
+  if (!res.ok) {
+    await alertDialog({ title: '删除失败', message: '结果可能已确认或已不存在，请刷新后重试。' })
+    return
+  }
   pendingTable.unselect(id)
   state.loaded.delete('pending')
   await loadPending(true)
@@ -504,7 +575,11 @@ async function deleteSelectedPending() {
   })
   if (!ok) return
   const res = await api('/api/crawler/results', { method: 'DELETE', body: JSON.stringify({ ids }) })
-  const body = res.ok ? await res.json() : { deleted: 0, skipped: [] }
+  if (!res.ok) {
+    await alertDialog({ title: '删除失败', message: '结果可能已变化，请刷新后重试。' })
+    return
+  }
+  const body = await res.json()
   const skipped = body.skipped ?? []
   pendingTable.clearSelection()
   state.loaded.delete('pending')
@@ -541,6 +616,10 @@ let jobDraftId = null
 const jobDrawer = mountDrawer('job-drawer', { title: '新建抓取', subtitle: '选配方 → 填入口 → 干跑 → 提交' })
 
 async function openJobDrawer() {
+  if (state.sidecarDown) {
+    await alertDialog({ title: '抓取服务未启动', message: '等服务恢复后再新建任务；可先点「刷新」重试。' })
+    return
+  }
   jobDraftId = null
   jobDrawer.open()
   setError('job-error', '')
@@ -640,6 +719,125 @@ async function submitJob() {
   switchTab('jobs')
 }
 
+// ---------- 行操作：任务暂停/继续/重试/取消，结果忽略，字幕重试/批量补 ----------
+
+/** 参数一改，上一次干跑结论立即作废：清结果、禁提交，避免拿旧 draftId 提交新参数 */
+function invalidateDraft(message) {
+  if (jobDraftId === null) return
+  jobDraftId = null
+  el('job-submit').disabled = true
+  el('job-result').className = 'vbox'
+  el('job-result').textContent = ''
+  setError('job-error', message)
+}
+
+async function actOnJob(id, action) {
+  if (action === 'cancel') {
+    const ok = await confirmDialog({
+      title: '停止任务',
+      message: '已抓到的结果会保留，未完成的页面不再继续。',
+      okText: '停止',
+      danger: true,
+    })
+    if (!ok) return
+  }
+  const res = await api(`/api/crawler/jobs/${encodeURIComponent(id)}/${action}`, { method: 'POST' })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    await alertDialog({ title: '操作失败', message: body.message ?? '任务状态可能已变化，请刷新后重试。' })
+    return
+  }
+  toast(action === 'cancel' ? '任务已停止' : '任务状态已更新')
+  state.loaded.delete('jobs')
+  await loadJobs(true)
+  void loadOverview()
+}
+
+async function rejectOneResult(id) {
+  const res = await api(`/api/crawler/results/${encodeURIComponent(id)}/reject`, { method: 'POST' })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    await alertDialog({ title: '忽略失败', message: body.message ?? '结果可能已确认或已不存在。' })
+    return
+  }
+  pendingTable.unselect(id)
+  state.loaded.delete('pending')
+  await loadPending(true)
+}
+
+async function retrySubtitle(id) {
+  const res = await api(`/api/crawler/subtitle-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    await alertDialog({ title: '重试失败', message: body.message ?? '任务状态不符或配额不足。' })
+    return
+  }
+  toast('已重新排队')
+  state.loaded.delete('subtitles')
+  await loadSubtitles(true)
+  void loadOverview()
+}
+
+async function bulkRetrySubtitles() {
+  const ids = subtitlesTable.selectedKeys()
+  if (ids.length === 0) return
+  let failed = 0
+  for (const id of ids) {
+    const res = await api(`/api/crawler/subtitle-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' })
+    if (!res.ok) failed += 1
+  }
+  subtitlesTable.clearSelection()
+  state.loaded.delete('subtitles')
+  await loadSubtitles(true)
+  void loadOverview()
+  if (failed > 0) {
+    await alertDialog({ title: '部分任务未重试', message: `${failed} 条状态不符或配额不足，已跳过。` })
+  } else {
+    toast('已重新排队')
+  }
+}
+
+/** 批量补：按勾选的 ip_id 去重后一次入队，token 与资源目录由主进程补 */
+async function bulkAddSubtitles() {
+  const rows = subtitlesTable.selectedRows()
+  const ipIds = [...new Set(rows.map((row) => row.ip_id).filter(Boolean))]
+  if (ipIds.length === 0) return
+  const res = await api('/api/crawler/subtitle-jobs', { method: 'POST', body: JSON.stringify({ ipIds }) })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    await alertDialog({ title: '批量补字幕失败', message: body.message ?? '请检查配额与 token 后重试。' })
+    return
+  }
+  subtitlesTable.clearSelection()
+  state.loaded.delete('subtitles')
+  await loadSubtitles(true)
+  void loadOverview()
+  toast(`已为 ${ipIds.length} 个作品排队补字幕`)
+}
+
+/** 设置页尚未实装：先在原位填 token，存进主进程 safeStorage，再重拉 overview 看禁用态 */
+async function configureToken() {
+  const token = await promptDialog({
+    title: '配置字幕 token',
+    message: '设置页还没实装，这里先把 token 存进本机（safeStorage）。',
+    placeholder: 'assrt token',
+    okText: '保存',
+  })
+  if (token === null || token === '') return
+  const saved = window.keeper?.crawler?.saveToken ? await window.keeper.crawler.saveToken(token) : false
+  if (!saved) {
+    const res = await api('/api/crawler/subtitle-token', { method: 'POST', body: JSON.stringify({ token }) })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      await alertDialog({ title: '保存失败', message: body.message ?? 'token 没有保存，请稍后重试。' })
+      return
+    }
+  }
+  toast('token 已保存')
+  await loadOverview()
+  if (state.activeTab === 'subtitles') void loadSubtitles(true)
+}
+
 function bind() {
   el('new-job').addEventListener('click', () => void openJobDrawer())
   el('job-cancel').addEventListener('click', () => jobDrawer.close())
@@ -650,20 +848,25 @@ function bind() {
     void loadOverview().then(() => switchTab(state.activeTab))
   })
   el('jobs-retry').addEventListener('click', () => {
+    // 服务恢复后要连列表一起重拉，只刷 overview 会留下错误条与空表
     state.loaded.clear()
-    void loadOverview()
+    void loadOverview().then(() => switchTab(state.activeTab))
   })
-  el('go-settings').addEventListener('click', () => {
-    location.href = '../login/index.html'
-  })
+  el('go-settings').addEventListener('click', () => void configureToken())
   el('skip-subtitles').addEventListener('click', () => switchTab('jobs'))
 
   // 批量按钮：任务那条在标题条，待确认的两个在标题条按选中数置灰
   el('bulk-action').addEventListener('click', () => void deleteSelectedJobs())
   el('bulk-confirm').addEventListener('click', () => void confirmSelectedPending())
   el('bulk-delete').addEventListener('click', () => void deleteSelectedPending())
+  el('subtitle-bulk').addEventListener('click', () => void bulkAddSubtitles())
+  el('subtitle-retry').addEventListener('click', () => void bulkRetrySubtitles())
 
-  // 行内操作走事件委托：确认 / 删除由表格组件回传的行 id 决定
+  // 改参数即作废干跑结论：入口输入、配方切换都要重新干跑
+  el('job-url').addEventListener('input', () => invalidateDraft('入口已改，需重新干跑'))
+  el('job-source').addEventListener('change', () => invalidateDraft('配方已改，需重新干跑'))
+
+  // 行内操作走事件委托：确认 / 忽略 / 删除由表格组件回传的行 id 决定
   el('table-pending').addEventListener('click', (event) => {
     const target = event.target
     if (!(target instanceof HTMLElement)) return
@@ -672,10 +875,30 @@ function bind() {
       void deleteOneResult(deleteId)
       return
     }
+    const rejectId = target.dataset.reject
+    if (rejectId !== undefined) {
+      void rejectOneResult(rejectId)
+      return
+    }
     const confirmId = target.dataset.confirm
     if (confirmId !== undefined) void confirmOneResult(confirmId)
+  })
+
+  el('table-jobs').addEventListener('click', (event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement)) return
+    const action = target.dataset.jobAction
+    const id = target.dataset.jobId
+    if (action !== undefined && id !== undefined) void actOnJob(id, action)
+  })
+
+  el('table-subtitles').addEventListener('click', (event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement)) return
+    const id = target.dataset.subtitleRetry
+    if (id !== undefined) void retrySubtitle(id)
   })
 }
 
 bind()
-void loadOverview().then(() => switchTab('jobs'))
+void loadOverview().then(() => switchTab(state.activeTab))

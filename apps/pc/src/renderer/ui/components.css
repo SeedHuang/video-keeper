@@ -1735,6 +1735,8 @@ tbody tr.sel {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  max-height: 260px;
+  overflow: auto;
 }
 
 .import-card {

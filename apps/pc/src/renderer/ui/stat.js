@@ -16,8 +16,9 @@ export function mountStats(host, items = []) {
       const tone = item.tone === undefined ? '' : ` ${item.tone}`
       const goto = item.goto === undefined ? '' : ` data-goto="${escapeHtml(item.goto)}"`
       const hintId = item.hintId === undefined ? '' : ` id="${item.hintId}"`
+      const role = item.goto === undefined ? '' : ' role="link" tabindex="0"'
       return (
-        `<div class="stat${tone}"${goto}>` +
+        `<div class="stat${tone}"${goto}${role}>` +
         `<div class="label">${escapeHtml(item.label)}</div>` +
         `<div class="value" id="${item.id}">${escapeHtml(item.value ?? '0')}</div>` +
         `<div class="hint"${hintId}>${item.hint ?? ''}</div>` +

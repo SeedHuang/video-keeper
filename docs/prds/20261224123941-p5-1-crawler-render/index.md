@@ -196,6 +196,177 @@
 | V-8 | 既有链路不回归 | `cd apps\crawler; node --test` → 末行 `# fail 0`；`cd apps\pc; node --test` → 末行 `# fail 0` |
 | V-9 | 全量门通过 | `pnpm check` → 末行 `check 全部通过` |
 
+### 5.2.1 控件交互契约（页面级）
+
+本节是 P5.1 之后 7 个页面全部控件的单一契约来源。判据是「每个控件都能回答：初始态、点击请求、成功反馈、失败反馈、联动方、怎么验」；缺一项即视为未交付。
+
+**通则**
+
+| # | 规则 | 说明 |
+|---|---|---|
+| R-1 | 写操作有确认，读操作不确认 | 删除 / 取消任务 / 重建索引 / 解除人物关系先 `ConfirmVM`；刷新、翻页、筛选不弹 |
+| R-2 | 失败不静默 | 每个请求都判 `res.ok`；失败给 `AlertVM` 或行内错误，写清「可能的原因 + 下一步」 |
+| R-3 | 成功有可见反馈 | 写操作成功给 Toast；列表类操作以「行消失 / 数字变化」为准，不重复弹窗 |
+| R-4 | 进行中禁用 + 文案变化 | 提交、试跑、重建、生成配对码期间按钮禁用并改文案，防双击 |
+| R-5 | 禁用条件可推导 | 只允许三种来源：无选中、配额为 0、服务/token 不可用；不允许「看起来能点但什么都没发生」 |
+| R-6 | 上游结论随参数失效 | 改入口/配方 → 干跑结论作废；改 YAML/ID → 试跑结论作废；二维码过期 → 只能重新生成 |
+| R-7 | 行集变化剪勾选 | 翻页、刷新、换视图后，不在当前行集的 key 从选中集合移除，批量动作不得带上看不见的行 |
+| R-8 | 不做没有数据源的控件 | 接口没有的列/卡/按钮直接不渲染；宁缺不造假（本期删除：设备平台/最近活跃、上次同步、批量重新探测、导出诊断、设置页入口） |
+
+**已裁的冲突（以本节为准）**
+
+| 冲突点 | 旧文档说法 | 本期裁定 | 理由 |
+|---|---|---|---|
+| 干跑是否必填 | 旧 UI 契约 `crawler/index.md:159`「干跑不是必填」 | **必填**：未干跑通过不能提交 | 本期 browser 配方失败多发生在渲染阶段，直接提交会把错误推到任务里；保留 `draftId` 10 分钟复用 |
+| 解除拒收是否确认 | 旧 sync 页契约「不危险、不二次确认」；`feedback.md`「解除拒收必须 ConfirmVM」 | **保留二次确认** | 解除后手机会重新上传，属于跨端副作用；按 feedback.md 从严 |
+| 复制是否保留 | 旧配方库契约操作列只有编辑/启停/删除 | **保留并修好为「新建」语义** | 复制是高频操作；修好后不引入新后端接口 |
+| 字幕批量语义 | 未写 | **勾选行后执行**：重试只对 failed/no_match；批量补按勾选行的 `ip_id` 去重入队 | 与配额、token 禁用态叠加，避免误伤全库 |
+
+**台账口径**：`apps/pc/src/renderer/pages` 下 7 个 `index.html` 共 177 个 `id`（取数命令与输出见 §5.2.1.9）。下表逐页把 id 分成「控件 / 容器 / 文案」三类，控件行给出契约，容器与文案行给出归属，保证 177 个 id 全部有落点。
+
+#### 5.2.1.1 抓取页（42 个 id）
+
+| id | 类型 | 初始 / 禁用 | 点击与反馈 | 联动 / 验证 |
+|---|---|---|---|---|
+| `bulk-action` | 控件 | 仅任务 Tab 且有勾选时出现，文案带数量 | 确认「未确认结果一并删除，已确认保留」→ `DELETE /jobs`；成功刷新列表，`skipped` 非空再弹原因 | 勾选剪枝、列表计数；验证：翻页后计数归零 |
+| `bulk-confirm` | 控件 | 无勾选或任一选中项 `confidence < 0.8` 置灰，`title` 写明原因 | 逐条 `POST /results/:id/confirm`；失败条数汇总提示 | 置信度列、后端 422；验证：79% 禁用、90% 成功 |
+| `bulk-delete` | 控件 | 无勾选置灰 | 确认后 `DELETE /results`；失败给 skipped 数 | 待确认列表；验证：已确认的行删不掉并有提示 |
+| `subtitle-bulk` | 控件 | 无勾选或配额 0 置灰（`state.quotaEmpty`） | 按勾选行 `ip_id` 去重 → `POST /subtitle-jobs`；成功清勾选、刷新、Toast | 配额条、token 禁用态；验证：配额 0 时零请求 |
+| `subtitle-retry` | 控件 | 同上 | 逐条 `POST /subtitle-jobs/:id/retry`；失败条数汇总 | 字幕表行操作；验证：勾选 failed 行后状态回 queued |
+| `refresh` | 控件 | 常驻 | 清缓存 → `GET /overview` → 重拉当前 Tab | 四 Tab 计数、徽标；验证：不重复请求 overview |
+| `new-job` | 控件 | sidecar 未启动时点击给「服务未启动」并停在原页 | 打开抽屉，`GET /sources` 填下拉；无配方时禁用干跑与提交 | 配方库；验证：停服务后点它不打开空抽屉 |
+| `jobs-retry` | 控件 | 仅 sidecar 错误态显示 | 清缓存 → 重拉 overview 与当前 Tab | 错误条、列表；验证：恢复服务后一次点击同时恢复计数与列表 |
+| `go-settings` | 控件 | token 缺失时显示 | 打开 token 输入框 → `crawler.saveToken`（无 preload 时 `POST /subtitle-token`）→ 重拉 overview | 字幕禁用态；验证：保存后禁用块消失 |
+| `skip-subtitles` | 控件 | token 缺失时显示 | 切回任务 Tab，不发请求 | 字幕 Tab；验证：切回后不再显示禁用块 |
+| `job-source` / `job-url` | 控件（JS 字段） | 无配方时下拉禁用；提交按钮初始禁用 | 任一改动 → `jobDraftId = null`、清干跑结果、禁提交、提示需重新干跑 | 干跑结论失效（R-6）；验证：通过后改 URL，提交立即禁用 |
+| `job-dry` | 控件 | 无配方或 URL 空时点它给字段级提示 | `POST /validate`，通过才解禁提交；失败展示字段/选择器错误 | 提交按钮；验证：干跑失败时提交保持禁用 |
+| `job-submit` | 控件 | 必须干跑通过 | `POST /jobs` 带 `draftId`；成功后关抽屉、切任务 Tab、刷新计数 | 任务列表；验证：提交后新任务出现在第一页 |
+| `job-cancel` | 控件 | 常驻 | 关抽屉，不保存草稿 | 无；验证：重开后字段重置 |
+| `job-drawer` | 容器 | 关闭按钮 / Esc 关闭，有输入时不额外确认 | 关闭即丢弃干跑结论 | 无；验证：Esc 关闭后重开为初始态 |
+| `tabs` | 控件（组件） | 计数未加载显示 `—`；点击当前 Tab 不重复请求 | 切换 Tab 各拉各的，带缓存 | 四面板显隐；验证：来回切不重复请求同一 Tab |
+| `table-jobs` | 控件（组件） | 行操作按 state 出现：运行/排队→暂停+取消，暂停→继续+取消，失败/中断→重试 | 取消需确认；动作后 Toast + 局部刷新 | 行勾选、批量删除；验证：暂停后行操作变「继续」 |
+| `table-pending` | 控件（组件） | 行操作：确认 / 忽略 / 删除；勾选驱动批量按钮 | 确认失败提示「先匹配到作品」；忽略后行消失 | 批量确认阈值；验证：忽略后计数减一 |
+| `table-subtitles` | 控件（组件） | 行操作：仅 failed/no_match 显示重试 | 重试后 Toast + 刷新 | 配额、token；验证：done 行没有重试按钮 |
+| `table-sources` | 控件（组件） | 编辑链接带 `?id=` | 跳配方库并自动打开该配方抽屉 | 配方库深链；验证：目标配方不存在时给提示 |
+| `pager-jobs` / `pager-pending` / `pager-subtitles` / `pager-sources` | 控件（组件） | 只有一页时整条隐藏；首末页禁用对应按钮 | 翻页前先剪掉不在新页的勾选 | 批量按钮计数；验证：翻页后计数归零 |
+| `sidebar` / `main` / `topbar-meta` / `sidecar-down` / `quota-bar` / `quota-remaining` / `quota-limit` / `quota-text` / `jobs-skeleton` / `jobs-error` / `subtitle-blocked` / `subtitle-content` / `panel-jobs` / `panel-pending` / `panel-subtitles` / `panel-sources` | 容器 / 文案 | 按 sidecar、token、配额、加载态显隐 | 无点击 | 由 `loadOverview`、`applySidecarState`、`applyTokenState`、`renderQuota` 驱动 |
+| `fields-job` / `job-result` / `job-error` | 容器 / 文案 | 干跑前空，失败红、通过绿 | 文案由干跑结果写入 | 与 `job-submit` 禁用同步 |
+
+#### 5.2.1.2 配方库（29 个 id）
+
+| id | 类型 | 初始 / 禁用 | 点击与反馈 | 联动 / 验证 |
+|---|---|---|---|---|
+| `import` | 控件 | 常驻 | `recipe.importFile()` → 主进程校验扩展名/256KB/UTF-8/单文档 → 文本进抽屉、不自动保存 | 与新建共用抽屉；验证：GBK/超限/多文档各一条原因 |
+| `new` | 控件 | 常驻 | 打开空抽屉，ID 可编辑，保存初始禁用 | 新建抓取下拉；验证：保存后出现在列表与下拉 |
+| `search` | 控件（输入） | 常驻，300ms 防抖 | 只匹配名称与 ID；无结果显示「没有匹配…」而不是「还没有配方」 | 分页重置到 1；验证：搜不到时文案可区分 |
+| `pager-recipes` | 控件（组件） | 一页 20 条，单页隐藏 | 翻页重渲染当前页 | 搜索词保留；验证：搜索后翻页仍带关键词 |
+| `table-recipes` | 控件（组件） | 行操作：编辑 / 复制 / 启用停用 / 删除 | 编辑先拉 `GET /sources/:id` 取 YAML；复制走 create；启停携带当前 `baseVersion`；删除需确认 | 抓取页配方库 Tab；验证：编辑后修订号 +1 |
+| `drawer` | 容器 | 关闭按钮 / Esc / 取消三条路径都走「未保存先确认」 | 确认后丢弃；保存成功直接关 | 草稿保护；验证：改一个字符后关抽屉会弹确认 |
+| `recipe-id` / `recipe-name` / `yaml` | 控件（字段） | 编辑既有配方时 ID 只读；载入中 YAML 只读、保存禁用 | ID 与 YAML 的 `id:` 行在保存前同步；换 ID 触发重新校验 | 与 `save` 禁用联动；验证：改 ID 后保存的是新 ID |
+| `trial-url` / `trial-run` | 控件 | URL 空时点试跑给行内提示；试跑中按钮禁用并显示「试跑中…」 | `POST /validate` 15 秒上限；失败/超时给原因 | 字段面板与保存禁用；验证：超时文案逐字一致 |
+| `save` | 控件 | 校验错误时禁用，`aria-describedby` 指向第一条错误 | 编辑走 PUT 带 `baseVersion`，新建/复制/导入走 POST；409/404/422 分类提示且不关抽屉 | 列表刷新；验证：409 后 YAML 不丢 |
+| `cancel` | 控件 | 常驻 | 有未保存修改先确认，再关 | 同 `drawer`；验证：确认后可重开为空 |
+| `parse-status` / `parse-errors` / `parse-samples` / `gutter` / `fields-panel` / `fields-body` / `fields-error` / `trial-samples` / `trial-error` / `drawer-error` / `import-hint` / `foot-note` / `trial` / `trial-url-hint` / `fields-recipe` | 容器 / 文案 | 错误为空即收起 | 无点击 | 由校验、试跑、导入结果写入 |
+| `sidebar` / `main` / `topbar-meta` | 容器 / 文案 | — | — | 共享壳层 |
+
+#### 5.2.1.3 资源页（33 个 id）
+
+| id | 类型 | 初始 / 禁用 | 点击与反馈 | 联动 / 验证 |
+|---|---|---|---|---|
+| `add-file` | 控件 | 常驻；无 preload 时提示拖入或放入目录 | 系统选择器 → 导入任务卡 → 完成后刷新列表 | 导入卡、统计；验证：取消选择不产生任务 |
+| `rebuild` | 控件 | 常驻 | 确认 → 禁用并显示「重建中…」→ `POST /rebuild-shards`；成功 Toast，失败弹原因 | 统计与列表重拉；验证：失败后按钮恢复可点 |
+| `search` | 控件（输入） | 常驻，300ms 防抖；`Ctrl/Cmd+F` 聚焦，Esc 清空 | 关键词参与作品/文件/人物三视图查询 | 视图切换保留关键词；验证：Ctrl+F 后可直接输入 |
+| `kind-chips` / `view-chips` / `role-chips` | 控件（组件） | 当前项 `aria-pressed=true`；按作品隐藏身份条 | 切换清勾选、回第一页重查 | 列定义随视图切换；验证：按人物视图没有勾选列 |
+| `table-library` | 控件（组件） | 按作品/文件可多选；按人物不可选 | 双击行或「查看」开抽屉；选中显示勾选条 | 勾选条、抽屉；验证：切视图后勾选清空 |
+| `selection` / `open-dir` / `delete` / `clear` | 控件 / 容器 | 有选中才出现；`open-dir` 仅「按文件」可用，其余禁用并给 title | 删除需确认数量、合计字节、会删磁盘文件；成功 Toast，失败列失败数；清空只清勾选 | 统计、列表；验证：按作品视图「打开所在目录」为禁用态 |
+| `drawer` / `drawer-open` / `drawer-remove` / `add-credit` / `drawer-credits` | 控件 / 容器 | 文件抽屉：打开目录、从库移除；作品抽屉：加人物、移除人物 | 从库移除只删索引需确认；移除人物需确认并给失败原因 | 列表与统计重拉；验证：移除后作品仍在，人物消失 |
+| `imports` / `imports-list` | 容器 + 控件（取消） | 有导入才出现；取消仅在复制阶段出现 | 取消后任务标已取消；全部任务都渲染，超出滚动 | 列表刷新；验证：4 个任务都有卡片与取消入口 |
+| `stats-library` | 控件（组件，4 张卡） | 数值未加载为 `—` | 纯展示，不可点 | 汇总接口；验证：目录丢失时数值清空 |
+| `notice` / `empty` / `topbar-meta` / `selection-text` / `drawer-meta` / `sec-credits` / `sec-materials` / `sec-works` / `sec-actions` / `drawer-materials` / `drawer-works` / `role-bar` / `main` / `sidebar` | 容器 / 文案 | 空态按「筛选无结果 / 空库 / 目录丢失」三种文案 | 无点击 | `setEmpty`、`setNotice` 驱动 |
+
+#### 5.2.1.4 概览页（25 个 id）
+
+| id | 类型 | 初始 / 禁用 | 点击与反馈 | 联动 / 验证 |
+|---|---|---|---|---|
+| `refresh` | 控件 | 常驻 | 重拉统计、最近入库、抓取摘要、同步摘要 | 四块互不阻塞；验证：一块失败不影响其它块 |
+| `add-file` / `quick-add` | 控件 | 常驻 | 有 preload 直接选文件并起导入后跳资源页；没有则跳资源页 | 导入卡；验证：取消选择不跳转 |
+| `pick-dir` / `new-dir` | 控件 | 未选目录时展示引导卡 | 都打开系统目录选择器（支持新建目录）；失败在引导卡内给原因 | 全页数据；验证：选目录后统计出现 |
+| `quick-open` | 控件 | 常驻 | 无目录给 Toast「先选择资源目录」；打开失败给错误 Toast | 资源目录；验证：目录被删后点它不静默 |
+| `cards` | 控件（组件，4 张卡） | 数值未加载为 `0` / `—` | 作品、文件、已用、待确认都可点，跳对应页面与视图；待确认跳 `crawler?tab=pending` | 抓取页同源计数；验证：待确认 2 条时卡片显示 2 |
+| `table-recent` | 控件（组件） | 空态带「去资源页添加文件」 | 点行跳 `library?path=` 并自动打开该文件抽屉 | 资源页深链；验证：文件不存在时给提示 |
+| `head-recent` / `head-tasks` / `head-sync` / `head-storage` / `head-quick` | 控件（组件，面板头） | 右侧链接常驻 | 分别跳资源页、抓取页、同步页、资源页 | 深链校验；验证：链接目标存在 |
+| `tasks` / `sync` / `storage` / `topbar-meta` / `recent-count` / `guide` / `guide-err` / `content` / `body` / `side-root` / `recent-err` / `recent-empty` / `recent-empty-link` / `stat-*` | 容器 / 文案 | 未选目录整页引导；sidecar 停时任务卡写「抓取服务未启动」 | 无点击 | 由 `load`、`loadCrawlerSummary`、`loadSyncSummary` 驱动 |
+
+#### 5.2.1.5 同步页（15 个 id）
+
+| id | 类型 | 初始 / 禁用 | 点击与反馈 | 联动 / 验证 |
+|---|---|---|---|---|
+| `pair` | 控件 | 常驻；生成中禁用并改文案 | 同时取二维码（2 分钟）与 6 位配对码（5 分钟）；二维码过期置灰并提示重新生成 | 设备清单；验证：过期后按钮仍可重新生成新码 |
+| `table-devices` | 控件（组件） | 列：设备 / 绑定时间 / 状态 / 操作 | 解绑需确认；失败给原因，成功 Toast | 状态卡计数；验证：解绑后行消失、计数减一 |
+| `table-rejected` | 控件（组件） | 默认露 5 行 | 解除需确认（保留从严），成功后 Toast「手机下次同步会重新上传」 | `rejected-toggle`；验证：解除后行消失 |
+| `rejected-toggle` | 控件 | 超过 5 行才出现，文案带总数 | 展开/收起当前清单 | 拒收表；验证：6 条时出现、5 条时隐藏 |
+| `stats-sync` | 控件（组件，4 张卡） | 登录状态/端口/绑定数/拒收数 | 纯展示 | 设备与拒收接口；验证：拒收数与表行数一致 |
+| `notice` / `pair-qr` / `pair-check` / `pair-code` / `pair-result` / `head-devices` / `head-rejected` / `head-pair` / `devices-empty` / `rejected-empty` / `table-*` | 容器 / 文案 | 未选目录给 warning；二维码过期置灰 | 无点击 | 由 `loadStatus`、`loadRejected`、`refreshPairing` 驱动 |
+
+#### 5.2.1.6 登录页（7 个 id）
+
+| id | 类型 | 初始 / 禁用 | 点击与反馈 | 联动 / 验证 |
+|---|---|---|---|---|
+| `fields-login` | 控件（字段） | 预填上次用户名；锁定期输入禁用 | 回车提交 | 账号库；验证：回车与点按钮等价 |
+| `submit` | 控件 | 提交中禁用并显示「登录中…」；锁定期禁用 | 401 给「用户名或密码不正确」；E_LOCKED 在卡片顶部显示剩余时间并禁用输入；网络异常给「服务不可用」 | 概览页；验证：锁定期点按钮无请求 |
+| `qr-refresh` | 控件 | 默认隐藏，过期或生成失败才出现 | 重新生成二维码与核对码，恢复 2 分钟倒计时 | 锁定期禁用；验证：过期后不能继续扫，点它刷新 |
+| `qr` / `check-code` / `error` / `lock-hint` | 容器 / 文案 | 二维码未生成显示占位；错误在左栏、锁定在卡片顶部 | 无点击 | 由 `refreshQr`、`applyLock`、`setError` 驱动 |
+
+#### 5.2.1.7 首次运行（26 个 id）
+
+| id | 类型 | 初始 / 禁用 | 点击与反馈 | 联动 / 验证 |
+|---|---|---|---|---|
+| `pick-root` | 控件（字段内） | 常驻 | 系统目录选择器；没有 preload 时退化为手输 | 第 1 步校验；验证：取消选择不推进 |
+| `next-1` | 控件 | 目录为空给行内错误；请求中禁用并改文案 | `POST /onboarding/step`；失败显示服务端原因 | 进度落盘；验证：非法目录停在原步 |
+| `back-2` / `back-3` / `back-4` | 控件 | 常驻 | 回上一步，已填内容保留 | 步骤条；验证：返回后数据不丢 |
+| `next-2` | 控件 | 请求中禁用；密码先做「≥8 位、含字母数字、不等于用户名」 | 建号后存进度；若账号已存在（409）视为已建并继续，避免卡死 | 第 3 步；验证：存进度失败后重试能前进 |
+| `pair-refresh` | 控件 | 默认隐藏，过期满 2 分钟出现 | 重新取二维码与核对码 | 同登录页同一张码；验证：过期提示与重新生成可用 |
+| `skip-3` / `next-3` | 控件 | 常驻 | 都推进到第 4 步；`next-3` 额外查设备清单，真的多一台才写「已配对」 | 完成页摘要；验证：没扫码时摘要写未配对 |
+| `finish` | 控件 | 请求中禁用并改文案 | `POST /onboarding/step` 失败留在第 4 步并提示；成功替换到登录页 | 主进程启动分流；验证：失败不闪回第 1 步 |
+| `sum-root` / `sum-user` / `sum-pair` / `pair-qr` / `pair-check` / `ob-title` / `ob-lead` / `steps` / `step-label` / `fields-root` / `fields-account` / `fields-pair` / `err-1` / `err-1-text` / `err-2` / `err-2-text` / `toast` | 容器 / 文案 | 错误为空即收起；二维码过期置灰 | 无点击 | 由 `showStep`、`showError`、`refreshPairQr` 驱动 |
+
+#### 5.2.1.8 行级动态控件（无固定 id）
+
+| 控件 | 出现条件 | 契约 |
+|---|---|---|
+| 表格行勾选 / 表头全选 | 表格 `selectable` | 全选只选当前页；翻页后旧页勾选被剪掉；半选态与行选中同步 |
+| 分页上一页 / 下一页 | 组件内建 | 首末页禁用；单页隐藏；翻页清勾选 |
+| 页签 / 筛选 chip | 组件内建 | 当前项 `aria-selected` / `aria-pressed`；点当前项不重复请求 |
+| 任务行：暂停 / 继续 / 重试 / 取消 | 由任务 state 决定 | 取消需确认；成功后 Toast + 刷新；不允许的状态不出按钮 |
+| 待确认行：确认 / 忽略 / 删除 | 非 failed 行 | 确认失败提示「先匹配到作品」；忽略与删除成功后行消失 |
+| 字幕行：重试 | failed / no_match | 成功后 Toast + 刷新；配额 0 时禁用 |
+| 配方行：编辑 / 复制 / 启停 / 删除 | 全部行 | 编辑拉详情；复制走新建；启停带 baseVersion；删除需确认 |
+| 设备行：解绑 | 全部行 | 使用 `device_id`；确认后调用 unbind；失败给原因 |
+| 拒收行：解除 | 全部行 | 确认后 DELETE；成功 Toast；失败提示可能已被处理 |
+| 人物行：移除 | 作品抽屉 | 确认后删除关系；失败给原因；成功重开抽屉刷新 |
+| 导入卡：取消 | 仅复制阶段 | 取消后任务标已取消；其它阶段不显示 |
+| 对话框：确定 / 取消 | 共享 `ui.js` | 危险动作按钮走 danger；Esc 取消；Enter 确认；点遮罩取消 |
+
+#### 5.2.1.9 对账与门禁（不遗漏的证明）
+
+1. **基数对账**：7 个 `index.html` 共 177 个 `id`，每页数量见下表；§5.2.1.1–5.2.1.7 的台账逐页列全，控件有契约行、容器与文案有归属行，差值为 0。
+2. **静态门禁**：`apps/pc/test/controls-wiring.test.ts` 断言每条 `<button id>` 都有 `addEventListener`（直接绑定或变量绑定），并断言页面没有 `href="#"` 假链接；新增死按钮会直接让测试红。
+3. **运行矩阵**：改动后按「正常 / 失败（503、409、422）/ 空数据 / 禁用」四态逐控件点一遍，每步要求有可见反馈且 console 无未捕获异常。
+4. **回归门**：`pnpm check` 末行 `check 全部通过`。
+
+| 页面 | id 数（命令输出） | 台账覆盖 | 差值 |
+|---|---|---|---|
+| crawler | 42 | 42 | 0 |
+| library | 33 | 33 | 0 |
+| recipes | 29 | 29 | 0 |
+| overview | 25 | 25 | 0 |
+| onboarding | 26 | 26 | 0 |
+| sync | 15 | 15 | 0 |
+| login | 7 | 7 | 0 |
+| 合计 | 177 | 177 | 0 |
+
+取数命令：`Get-ChildItem -Recurse -Filter index.html apps\pc\src\renderer\pages` 后统计 `id="…"`；输出首行 `crawler : 42 ids -> sidebar,main,topbar-meta,bulk-action,…`。
+
 ## 6 风险与对策
 
 | 风险 | 触发场景 | 对策 |

@@ -112,10 +112,23 @@ export function mountTable(host, options = {}) {
     return `<tr data-row-id="${escapeHtml(key)}">${cells.join('')}</tr>`
   }
 
+  /** 行集变了就把不在当前行集里的 key 从选中里摘掉，避免翻页后批量动作带上看不见的行 */
+  function pruneSelection() {
+    const keys = new Set(rows.map((row) => String(rowKey(row))))
+    let removed = false
+    for (const key of [...selected.keys()]) {
+      if (keys.has(key)) continue
+      selected.delete(key)
+      removed = true
+    }
+    if (removed) notify()
+  }
+
   function setRows(next) {
     rows = next ?? []
     body.innerHTML = rows.map(rowHtml).join('')
     if (emptyNode !== null) emptyNode.hidden = rows.length > 0
+    pruneSelection()
     syncSelectAll()
   }
 

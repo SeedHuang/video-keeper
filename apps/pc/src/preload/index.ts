@@ -19,8 +19,17 @@ export interface ImportTaskLike {
   probeError?: string | null
 }
 
+export interface RecipeImportLike {
+  ok: boolean
+  code?: string
+  reason?: string
+  text?: string
+  sizeBytes?: number
+}
+
 export interface KeeperApi {
   file: { pickRecipeFile(): Promise<string | null>; pickFolder(): Promise<string | null>; pickFiles(): Promise<string[]> }
+  recipe: { importFile(): Promise<RecipeImportLike | null> }
   window: { hide(): Promise<void>; show(): Promise<void> }
   notify: { send(payload: { title: string; body: string }): Promise<boolean> }
   shell: { openPath(path: string): Promise<boolean> }
@@ -63,6 +72,9 @@ export function createKeeperApi(invoke: Invoke): KeeperApi {
         const picked = await safe<unknown>(() => invoke('file:pickFiles'), [])
         return Array.isArray(picked) ? picked.filter((p): p is string => typeof p === 'string') : []
       },
+    },
+    recipe: {
+      importFile: () => safe<RecipeImportLike | null>(() => invoke('recipe:import'), null),
     },
     window: {
       hide: () => safe<void>(() => invoke('window:hide'), undefined as void),

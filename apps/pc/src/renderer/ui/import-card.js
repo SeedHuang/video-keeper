@@ -27,7 +27,6 @@ export function renderImportCards(host, tasks = []) {
   const root = hostOf(host)
   if (root === null) throw new Error(`import cards host not found: ${host}`)
   root.innerHTML = tasks
-    .slice(0, 3)
     .map((task) => {
       const percent = percentOf(task)
       const files = task.files

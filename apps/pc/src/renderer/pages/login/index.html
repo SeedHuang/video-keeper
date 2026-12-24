@@ -11,6 +11,9 @@
       .col { flex: 1; min-width: 0; }
       .divider { width: 1px; align-self: stretch; background: var(--line); }
       .qr { width: 128px; height: 128px; margin: 0 auto; border: 0; }
+      .qr.expired { opacity: 0.35; }
+      #qr-refresh { margin: 6px auto 0; display: block; }
+      #qr-refresh[hidden] { display: none; }
       .qr .placeholder { color: var(--text-3); font-size: 11px; }
     </style>
   </head>
@@ -19,6 +22,7 @@
       <div class="auth-brand">KEEPER <b>· PC</b></div>
       <h2>登 录</h2>
       <p class="lead">账号权威在这台 PC：用本机账号登录，或用手机扫码授权。</p>
+      <p class="error" id="lock-hint" hidden></p>
 
       <div class="grid">
         <section class="col">
@@ -32,8 +36,8 @@
         <section class="qr-col">
           <div class="qr" id="qr"><span class="placeholder">二维码</span></div>
           <p class="cc" id="check-code"></p>
+          <button class="btn sm ghost" id="qr-refresh" hidden>重新生成二维码</button>
           <p class="t">用守藏手机应用扫码授权；二维码 2 分钟内有效，只用于本次授权。</p>
-          <p class="error" id="lock-hint"></p>
         </section>
       </div>
     </main>

@@ -95,8 +95,8 @@ test('P5 TC-B4-04b 新建抓取：选配方 → 干跑 → 提交，不内联编
 
 test('P5 TC-B4-04 zero quota greys buttons, sidecar down hides zero count', () => {
   assert.match(js, /remaining === 0/, 'zero quota greys buttons：余量 0 置灰')
-  assert.match(js, /subtitle-retry'\)\.disabled = remaining === 0/)
-  assert.match(js, /subtitle-bulk'\)\.disabled = remaining === 0/)
+  assert.match(js, /state\.quotaEmpty/, '余量 0 记进 quotaEmpty，与勾选数叠加')
+  assert.match(js, /syncSubtitleBulk/, '字幕两个批量按钮统一由 syncSubtitleBulk 控禁用')
   assert.equal(/alert\(/.test(js), false, '余量 0 不弹错误')
 
   assert.ok(html.includes('id="sidecar-down"'), '缺 sidecar danger 提示条')

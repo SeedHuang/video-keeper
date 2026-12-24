@@ -1,4 +1,4 @@
-import { api, el, escapeHtml, fmtBytes, getJson, promptDialog, setError } from '../../ui/ui.js'
+import { api, el, escapeHtml, fmtBytes, getJson, promptDialog, setError, toast } from '../../ui/ui.js'
 import { badge } from '../../ui/badge.js'
 import { mountPanelHead } from '../../ui/panel.js'
 import { mountSidebar } from '../../ui/shell.js'
@@ -11,7 +11,7 @@ mountStats('cards', [
   { id: 'stat-ip', label: '作品', hint: '按作品归并的物料组', tone: 'cyan', goto: '../library/index.html?view=byIp' },
   { id: 'stat-file', label: '文件', hint: '视频 / 音频 / 字幕 / 歌词', goto: '../library/index.html?view=byFile' },
   { id: 'stat-used', label: '已用', value: '0 B', hint: '磁盘占用', hintId: 'stat-used-hint', goto: '../library/index.html' },
-  { id: 'stat-pending', label: '待确认', hint: '抓取结果待确认', tone: 'yellow' },
+  { id: 'stat-pending', label: '待确认', hint: '抓取结果待确认', tone: 'yellow', goto: '../crawler/index.html?tab=pending' },
 ])
 
 mountPanelHead('head-recent', {
@@ -66,13 +66,14 @@ async function load() {
   el('cards').hidden = false
   el('body').hidden = false
   stamp()
+  // 每次刷新先清旧错误，避免上次失败的红字一直挂着
+  setError('recent-err', '')
 
   try {
     const summary = (await getJson('/api/library/summary', {})) ?? {}
     setText('stat-ip', String(summary.ipCount ?? 0))
     setText('stat-file', String(summary.fileCount ?? 0))
     setText('stat-used', fmtBytes(summary.usedBytes ?? 0))
-    setText('stat-pending', String(summary.pendingResults ?? 0))
     setText(
       'stat-used-hint',
       summary.diskTotalBytes ? `磁盘 ${fmtBytes(summary.diskTotalBytes)}` : '磁盘占用',
@@ -93,6 +94,38 @@ async function load() {
   } catch {
     setError('recent-err', '最近入库加载失败')
   }
+
+  // 任务卡与待确认卡和抓取页同源：都看 crawler overview，不再读恒为 0 的 library summary
+  void loadCrawlerSummary()
+  void loadSyncSummary()
+}
+
+async function loadCrawlerSummary() {
+  const res = await api('/api/crawler/overview')
+  if (res.status === 503) {
+    setText('stat-pending', '—')
+    setText('tasks', '抓取服务未启动')
+    return
+  }
+  if (!res.ok) {
+    setText('stat-pending', '—')
+    setText('tasks', '抓取摘要加载失败')
+    return
+  }
+  const body = await res.json()
+  const counts = body.jobs ?? {}
+  setText('stat-pending', String(body.pendingResults ?? 0))
+  setText(
+    'tasks',
+    `运行 ${counts.running ?? 0} · 排队 ${counts.queued ?? 0} · 待确认 ${body.pendingResults ?? 0} · 失败 ${counts.failed ?? 0}`,
+  )
+}
+
+async function loadSyncSummary() {
+  const session = (await getJson('/api/auth/session', {})) ?? {}
+  const body = (await getJson('/api/devices', {})) ?? {}
+  const devices = body.devices ?? body.items ?? []
+  setText('sync', `${devices.length} 台已绑定 · ${session.authenticated === true ? '本机已登录' : '未登录'}`)
 }
 
 // 从资源页导入后切回概览：聚焦即重载，不用手动刷新
@@ -101,26 +134,45 @@ window.addEventListener('focus', () => {
 })
 
 el('refresh').addEventListener('click', () => void load())
-el('add-file').addEventListener('click', () => {
+
+/** 添加文件：有 preload 直接选文件并起导入，再跳资源页看进度；没有就退回资源页手动加 */
+async function addFiles() {
+  const pick = window.keeper?.file?.pickFiles
+  if (!pick) {
+    location.href = '../library/index.html'
+    return
+  }
+  const paths = await pick()
+  if (paths.length === 0) return
+  const task = await window.keeper?.library?.importFiles(paths)
+  if (task === null || task === undefined) {
+    toast('导入服务没有响应，请到资源页重试', 'error')
+    return
+  }
   location.href = '../library/index.html'
-})
+}
+
+el('add-file').addEventListener('click', () => void addFiles())
 // 统计卡即入口：作品 → 资源页按作品，文件 → 按文件（ui/pc/pages/overview/index.md 三、统计卡）
 for (const card of document.querySelectorAll('.stat[data-goto]')) {
   card.addEventListener('click', () => {
     location.href = card.dataset.goto
   })
 }
-el('quick-add').addEventListener('click', () => {
-  location.href = '../library/index.html'
-})
+el('quick-add').addEventListener('click', () => void addFiles())
 el('quick-open').addEventListener('click', async () => {
   const cfg = (await getJson('/api/config', {})) ?? {}
   const root = cfg.resourceRoot ?? cfg.settings?.resourcePath
-  if (!root) return
-  if (window.keeper?.shell?.openPath) await window.keeper.shell.openPath(root)
+  if (!root) {
+    toast('先选择资源目录', 'warn')
+    return
+  }
+  const opened = window.keeper?.shell?.openPath ? await window.keeper.shell.openPath(root) : false
+  if (!opened) toast('没能打开资源目录，请检查路径是否还存在', 'error')
 })
-el('pick-dir').addEventListener('click', async () => {
-  // 优先系统目录选择器；没有 preload 时才退回页内输入框，不用原生 prompt
+
+/** 选择目录与新建目录走同一个系统选择器：pickFolder 本身就带创建目录能力 */
+async function chooseRoot() {
   const picked = window.keeper?.file?.pickFolder
     ? await window.keeper.file.pickFolder()
     : await promptDialog({
@@ -134,15 +186,31 @@ el('pick-dir').addEventListener('click', async () => {
     method: 'POST',
     body: JSON.stringify({ path: picked }),
   })
-  const body = await res.json()
+  const body = await res.json().catch(() => ({}))
   if (!res.ok) {
     setError('guide-err', body.message ?? '目录不可用')
     return
   }
   location.reload()
-})
-el('new-dir').addEventListener('click', () => {
-  setError('guide-err', '请在系统对话框里新建目录后回到这里选择')
+}
+
+el('pick-dir').addEventListener('click', () => void chooseRoot())
+el('new-dir').addEventListener('click', () => void chooseRoot())
+
+// 统计卡是链接语义：键盘回车 / 空格也能进
+for (const card of document.querySelectorAll('.stat[data-goto]')) {
+  card.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    card.click()
+  })
+}
+
+// Ctrl/Cmd+R 刷新全部块，阻止浏览器刷新语义
+document.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'r') return
+  event.preventDefault()
+  void load()
 })
 
 void load()

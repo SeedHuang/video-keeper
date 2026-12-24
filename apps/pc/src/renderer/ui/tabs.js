@@ -22,7 +22,7 @@ export function mountTabs(host, { items = [], value, onChange } = {}) {
       .map((item) => {
         const active = item.value === current ? ' active' : ''
         const count = counts.get(item.value) ?? '—'
-        return `<button class="tab${active}" role="tab" data-tab="${escapeHtml(item.value)}">${escapeHtml(item.label)} <span class="count" data-count="${escapeHtml(count)}">${escapeHtml(count)}</span></button>`
+        return `<button class="tab${active}" role="tab" aria-selected="${item.value === current}" tabindex="${item.value === current ? '0' : '-1'}" data-tab="${escapeHtml(item.value)}">${escapeHtml(item.label)} <span class="count" data-count="${escapeHtml(count)}">${escapeHtml(count)}</span></button>`
       })
       .join('')
   }

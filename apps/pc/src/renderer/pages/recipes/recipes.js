@@ -1,4 +1,4 @@
-import { alertDialog, api, confirmDialog, el, escapeHtml, setError } from '../../ui/ui.js'
+import { alertDialog, api, confirmDialog, el, escapeHtml, getJson, setError, toast } from '../../ui/ui.js'
 import { badge } from '../../ui/badge.js'
 import { btn } from '../../ui/button.js'
 import { mountDrawer } from '../../ui/drawer.js'
@@ -27,10 +27,14 @@ const state = {
   keyword: '',
   page: 1,
   items: [],
+  /** create | edit：复制与导入都走 create，绝不能进 PUT 分支 */
+  mode: 'create',
   editing: null,
   draftId: null,
   errors: [],
   trialTimer: null,
+  snapshot: null,
+  deepLink: new URLSearchParams(location.search).get('id'),
 }
 
 /** 一页 20 条、按更新时间倒序，搜索只匹配名称与 id */
@@ -47,8 +51,12 @@ function currentPage() {
   return all.slice(start, start + PAGE_SIZE)
 }
 
+/** 空态分两种：库真的空 vs 搜索没命中；文案由 renderList 按 keyword 切换 */
+const emptyNode = document.createElement('p')
+emptyNode.className = 'empty'
+
 const table = mountTable('table-recipes', {
-  empty: '还没有配方，先新建或导入一个',
+  empty: emptyNode,
   columns: [
     {
       title: '名称 / ID',
@@ -67,14 +75,16 @@ const table = mountTable('table-recipes', {
       cell: (item) =>
         btn({ label: '编辑', attrs: `data-edit="${escapeHtml(item.id)}"` }) +
         btn({ label: '复制', attrs: `data-copy="${escapeHtml(item.id)}"` }) +
-        btn({ label: '删除', attrs: `data-delete="${escapeHtml(item.id)}"` }),
+        btn({ label: item.enabled ? '停用' : '启用', attrs: `data-toggle="${escapeHtml(item.id)}"` }) +
+        btn({ label: '删除', kind: 'danger', attrs: `data-delete="${escapeHtml(item.id)}"` }),
     },
   ],
   onRowClick: (item, event) => {
     const target = event.target
     if (!(target instanceof HTMLElement)) return
-    if ('edit' in target.dataset) openDrawer(item)
+    if ('edit' in target.dataset) void openRecipe(item)
     else if ('copy' in target.dataset) void duplicate(item)
+    else if ('toggle' in target.dataset) void toggleRecipe(item)
     else if ('delete' in target.dataset) void removeRecipe(item)
   },
 })
@@ -87,12 +97,20 @@ const pager = mountPager('pager-recipes', {
   },
 })
 
-const drawer = mountDrawer('drawer', { title: '配方', subtitle: 'YAML 源' })
+const drawer = mountDrawer('drawer', {
+  title: '配方',
+  subtitle: 'YAML 源',
+  // 抽屉右上角 ×、Esc 与「取消」共用同一条关闭路径：有未保存修改先确认
+  onBeforeClose: () => confirmClose(),
+})
 
 function renderList() {
   const all = visibleItems()
   state.page = pager.update(state.page, all.length)
   table.setRows(currentPage())
+  const keyword = state.keyword.trim()
+  emptyNode.textContent =
+    keyword === '' ? '还没有配方，先新建或导入一个' : `没有匹配「${keyword}」的配方，换个关键词或清空搜索`
 }
 
 /** 删除配方要走后端 DELETE /sources/:id；删完刷新列表 */
@@ -110,14 +128,33 @@ async function removeRecipe(item) {
     await alertDialog({ title: '删除失败', message: '配方可能已被删除，请刷新后重试。' })
     return
   }
+  toast('配方已删除')
   await loadList()
 }
 
 async function loadList() {
   const res = await api('/api/crawler/sources')
-  const body = res.ok ? await res.json() : { items: [] }
+  if (!res.ok) {
+    state.items = []
+    renderList()
+    el('import-hint').hidden = false
+    el('import-hint').textContent = '配方清单加载失败：抓取服务可能未启动，恢复后点刷新'
+    return
+  }
+  const body = await res.json()
   state.items = body.items ?? []
   renderList()
+  // 抓取页配方库 Tab 的「编辑」会带 ?id= 进来：命中就打开抽屉，没命中给可读提示
+  if (state.deepLink !== null) {
+    const wanted = state.deepLink
+    state.deepLink = null
+    const item = state.items.find((row) => String(row.id) === wanted)
+    if (item) void openRecipe(item)
+    else {
+      el('import-hint').hidden = false
+      el('import-hint').textContent = `要编辑的配方「${wanted}」不存在或已被删除`
+    }
+  }
 }
 
 function setSaveState(errors) {
@@ -141,30 +178,96 @@ function renderGutter() {
   el('gutter').textContent = Array.from({ length: lines }, (_, i) => String(i + 1)).join('\n')
 }
 
-function openDrawer(item) {
-  state.editing = item
+/** ID 字段与 YAML 里的 id 行保持同一份：保存前用字段值改写 YAML，避免两处不一致 */
+function applyRecipeId(text, id) {
+  if (id === '') return text
+  return /^id\s*:/m.test(text) ? text.replace(/^id\s*:.*$/m, `id: ${id}`) : text
+}
+
+/** 导入时先把 id / name 从 YAML 顶部读出来填进字段，省得用户再抄一遍 */
+function peekRecipeField(text, key) {
+  const match = new RegExp(`^${key}\\s*:\\s*"?([^"\\n]+)"?\\s*$`, 'm').exec(text)
+  return match === null ? '' : match[1].trim()
+}
+
+function snapshotOf() {
+  return { id: el('recipe-id').value, name: el('recipe-name').value, yaml: el('yaml').value }
+}
+
+function hasUnsaved() {
+  if (state.snapshot === null || !drawer.isOpen()) return false
+  const now = snapshotOf()
+  return now.id !== state.snapshot.id || now.name !== state.snapshot.name || now.yaml !== state.snapshot.yaml
+}
+
+/** 返回 true 表示可以关；有改动时先弹确认，确认后异步关 */
+function confirmClose() {
+  if (!hasUnsaved()) return true
+  void confirmDialog({
+    title: '有未保存的修改',
+    message: '关掉抽屉会丢掉这次的改动，确定关闭？',
+    okText: '丢弃修改',
+    danger: true,
+  }).then((ok) => {
+    if (ok) closeDrawer()
+  })
+  return false
+}
+
+async function openDrawer(item, mode) {
+  const nextMode = mode ?? (item === null ? 'create' : 'edit')
+  state.mode = nextMode
+  state.editing = nextMode === 'edit' ? item : null
   state.draftId = null
-  drawer.open({ title: item ? '编辑配方' : '新建配方', subtitle: 'YAML 源' })
+  state.snapshot = null
+  drawer.open({ title: nextMode === 'edit' ? '编辑配方' : '新建配方', subtitle: 'YAML 源' })
   setError('drawer-error', '')
+  el('import-hint').hidden = true
   el('recipe-id').value = item?.id ?? ''
-  // 编辑已有配方时 id 只读
-  el('recipe-id').readOnly = item !== null
+  // 编辑已有配方时 id 只读（复制走 create，id 必须可改）
+  el('recipe-id').readOnly = item !== null && nextMode === 'edit'
   el('recipe-name').value = item?.name ?? ''
   el('yaml').value = item?.yaml ?? ''
+  el('yaml').disabled = false
   renderGutter()
-  setSaveState(item === null ? ['先填写配方并试跑'] : [])
+  setSaveState(nextMode === 'edit' ? [] : ['先填写配方并试跑'])
   // 换配方先清掉上一条的字段面板与样本，避免把上一条的导演/演员展示到这条上
   resetTrial()
+
+  // 列表 VM 不带 yaml：编辑必须先拉详情，否则编辑器永远空白、保存必 422
+  if (nextMode === 'edit' && item !== null) {
+    el('save').disabled = true
+    el('yaml').disabled = true
+    const detail = await getJson(`/api/crawler/sources/${encodeURIComponent(item.id)}`, null)
+    el('yaml').disabled = false
+    if (detail === null) {
+      setError('drawer-error', '配方不存在或已被删除，关掉抽屉后刷新列表')
+      state.snapshot = snapshotOf()
+      return
+    }
+    state.editing = { ...item, yaml: detail.yaml, version: detail.version, enabled: detail.enabled }
+    el('yaml').value = detail.yaml
+    el('recipe-name').value = detail.name ?? item.name
+    renderGutter()
+    setSaveState([])
+  }
+  state.snapshot = snapshotOf()
+}
+
+async function openRecipe(item) {
+  await openDrawer(item, 'edit')
 }
 
 function closeDrawer() {
+  state.snapshot = null
   drawer.close()
   state.editing = null
+  state.mode = 'create'
   state.draftId = null
 }
 
 async function parseRecipe() {
-  const yaml = el('yaml').value
+  const yaml = applyRecipeId(el('yaml').value, el('recipe-id').value)
   const sourceId = el('recipe-id').value
   const errors = []
   if (yaml.trim() === '') errors.push('配方内容为空')
@@ -239,13 +342,22 @@ function resetTrial() {
 }
 
 async function runTrial() {
+  const url = el('trial-url').value.trim()
+  if (url === '') {
+    el('trial-error').hidden = false
+    el('trial-error').textContent = '先填入口地址，再试跑'
+    return
+  }
   el('trial-error').hidden = true
+  const button = el('trial-run')
+  button.disabled = true
+  button.textContent = '试跑中…'
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TRIAL_TIMEOUT_MS)
   try {
     const res = await api('/api/crawler/validate', {
       method: 'POST',
-      body: JSON.stringify({ yaml: el('yaml').value, url: el('trial-url').value }),
+      body: JSON.stringify({ yaml: applyRecipeId(el('yaml').value, el('recipe-id').value), url }),
       signal: controller.signal,
     })
     if (!res.ok) throw new Error('trial failed')
@@ -265,55 +377,128 @@ async function runTrial() {
     el('trial-error').textContent = TRIAL_TIMEOUT_MESSAGE
   } finally {
     clearTimeout(timer)
+    button.disabled = false
+    button.textContent = '开始试跑'
   }
 }
 
 async function saveRecipe() {
   if (state.errors.length > 0) return
+  const yaml = applyRecipeId(el('yaml').value, el('recipe-id').value)
   const payload = {
-    yaml: el('yaml').value,
+    yaml,
     name: el('recipe-name').value,
-    baseVersion: state.editing?.version,
     draftId: state.draftId,
   }
-  const res = state.editing
-    ? await api(`/api/crawler/sources/${state.editing.id}`, { method: 'PUT', body: JSON.stringify(payload) })
+  const editing = state.mode === 'edit' && state.editing !== null
+  if (editing) payload.baseVersion = state.editing.version
+  const res = editing
+    ? await api(`/api/crawler/sources/${encodeURIComponent(state.editing.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      })
     : await api('/api/crawler/sources', { method: 'POST', body: JSON.stringify(payload) })
   if (res.status === 409) {
     // 版本冲突：抽屉不关、YAML 不丢，只回显原因
-    const body = await res.json()
+    const body = await res.json().catch(() => ({}))
     setError('drawer-error', body.message ?? '配方已被改动，请刷新后重试')
     return
   }
-  if (!res.ok) {
-    setError('drawer-error', '保存失败，请稍后重试')
+  if (res.status === 404) {
+    setError('drawer-error', '配方不存在，可能已被删除；关掉抽屉后刷新列表')
     return
   }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    setError('drawer-error', body.message ?? '保存失败，请稍后重试')
+    return
+  }
+  toast(editing ? '配方已保存' : '配方已创建')
   closeDrawer()
   await loadList()
 }
 
-/** id 冲突只试一次 `-copy`；再冲突就报 E_SOURCE_EXISTS 要求手改 */
-async function duplicate(item) {
-  const res = await api('/api/crawler/sources')
-  const body = res.ok ? await res.json() : { items: [] }
-  const exists = new Set((body.items ?? []).map((row) => row.id))
-  const copyId = `${item.id}-copy`
-  if (exists.has(copyId)) {
+/** 启用/停用：读详情拿 YAML 与修订号，再带 enabled 走 PUT，避免覆盖别人的改动 */
+async function toggleRecipe(item) {
+  const detail = await getJson(`/api/crawler/sources/${encodeURIComponent(item.id)}`, null)
+  if (detail === null) {
+    await alertDialog({ title: '操作失败', message: '配方不存在或已被删除，请刷新列表。' })
+    return
+  }
+  const res = await api(`/api/crawler/sources/${encodeURIComponent(item.id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      yaml: detail.yaml,
+      name: detail.name,
+      baseVersion: detail.version,
+      enabled: detail.enabled !== true,
+    }),
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    await alertDialog({ title: '操作失败', message: body.message ?? '配方可能已被改动，请刷新后重试。' })
+    return
+  }
+  toast(detail.enabled === true ? '配方已停用' : '配方已启用')
+  await loadList()
+}
+
+/** 导入 YAML：原生选择器 + 主进程做扩展名/大小/编码/多文档校验，文本只进抽屉，不自动保存 */
+async function importRecipe() {
+  const picker = window.keeper?.recipe?.importFile
+  if (!picker) {
     el('import-hint').hidden = false
-    el('import-hint').textContent = 'ID 已被占用，-copy 也已存在，请手动改名（E_SOURCE_EXISTS）'
+    el('import-hint').textContent = '当前环境不支持文件导入，可直接把 YAML 粘贴到新建抽屉'
+    return
+  }
+  const result = await picker()
+  if (result === null) return
+  if (result.ok !== true) {
+    el('import-hint').hidden = false
+    el('import-hint').textContent = result.reason ?? '导入失败，请检查文件后重试'
     return
   }
   el('import-hint').hidden = true
-  const copy = { ...item, id: copyId, name: `${item.name}（副本）` }
-  // 副本按新建处理：不带基版本，保存时走 POST
-  delete copy.version
-  openDrawer(copy)
+  const text = result.text ?? ''
+  await openDrawer(
+    { id: peekRecipeField(text, 'id'), name: peekRecipeField(text, 'name'), yaml: text },
+    'create',
+  )
+  void parseRecipe()
+}
+
+/** 复制 = 新建：拉原配方详情，把 id 行改成 -copy，抽屉按 create 打开且 id 可改 */
+async function duplicate(item) {
+  const listRes = await api('/api/crawler/sources')
+  const body = listRes.ok ? await listRes.json() : { items: [] }
+  const exists = new Set((body.items ?? []).map((row) => String(row.id).toLowerCase()))
+  const copyId = `${item.id}-copy`
+  const conflict = exists.has(copyId.toLowerCase())
+  const detail = await getJson(`/api/crawler/sources/${encodeURIComponent(item.id)}`, null)
+  if (detail === null) {
+    await alertDialog({ title: '复制失败', message: '原配方不存在或已被删除，请刷新列表。' })
+    return
+  }
+  const nextId = conflict ? item.id : copyId
+  await openDrawer(
+    { id: nextId, name: `${item.name}（副本）`, yaml: applyRecipeId(detail.yaml, nextId) },
+    'create',
+  )
+  if (conflict) {
+    setError('drawer-error', 'ID 已被占用，-copy 也已存在，请手动改名（E_SOURCE_EXISTS）')
+    return
+  }
+  el('import-hint').hidden = true
+  void parseRecipe()
 }
 
 function bind() {
-  el('new').addEventListener('click', () => openDrawer(null))
-  el('cancel').addEventListener('click', closeDrawer)
+  el('new').addEventListener('click', () => void openDrawer(null))
+  el('import').addEventListener('click', () => void importRecipe())
+  el('cancel').addEventListener('click', () => {
+    if (confirmClose()) closeDrawer()
+  })
+  el('recipe-id').addEventListener('input', () => scheduleParse())
   el('yaml').addEventListener('input', () => {
     renderGutter()
     scheduleParse()

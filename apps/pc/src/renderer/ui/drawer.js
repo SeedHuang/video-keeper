@@ -13,10 +13,11 @@ import { btnNode } from './button.js'
 
 const hostOf = (host) => (typeof host === 'string' ? document.getElementById(host) : host)
 
-export function mountDrawer(host, { title = '', subtitle = '', closeText = '关闭', onEsc } = {}) {
+export function mountDrawer(host, { title = '', subtitle = '', closeText = '关闭', onEsc, onBeforeClose, onClose } = {}) {
   const root = hostOf(host)
   if (root === null) throw new Error(`drawer host not found: ${host}`)
 
+  let lastFocus = null
   const body = root.querySelector('.drawer-body')
   const foot = root.querySelector('.drawer-foot')
 
@@ -51,10 +52,19 @@ export function mountDrawer(host, { title = '', subtitle = '', closeText = '关�
 
   const isOpen = () => root.classList.contains('on')
   const close = () => {
+    if (!isOpen()) return
     root.classList.remove('on')
     root.setAttribute('aria-hidden', 'true')
+    if (lastFocus instanceof HTMLElement) lastFocus.focus()
+    if (typeof onClose === 'function') onClose()
+  }
+  /** 关闭请求：页面可先用 onBeforeClose 拦下（如「有未保存修改」），返回 false 即不关 */
+  const requestClose = () => {
+    if (typeof onBeforeClose === 'function' && onBeforeClose() === false) return
+    close()
   }
   const open = ({ title: nextTitle, subtitle: nextSubtitle } = {}) => {
+    lastFocus = document.activeElement
     if (nextTitle !== undefined) titleNode.textContent = nextTitle
     if (nextSubtitle !== undefined) setSubtitle(nextSubtitle)
     root.classList.add('on')
@@ -63,12 +73,12 @@ export function mountDrawer(host, { title = '', subtitle = '', closeText = '关�
     if (target instanceof HTMLElement) target.focus()
   }
 
-  closeNode.addEventListener('click', close)
+  closeNode.addEventListener('click', requestClose)
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !isOpen()) return
     if (typeof onEsc === 'function' && onEsc() === false) return
-    close()
+    requestClose()
   })
 
-  return { root, open, close, isOpen, setSubtitle }
+  return { root, open, close, requestClose, isOpen, setSubtitle }
 }

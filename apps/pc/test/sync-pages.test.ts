@@ -11,15 +11,16 @@ test('TC-B4-01 PC 同步页：五项状态卡 + 无「开始同步」+ 不显示
   const js = read('sync/sync.js')
   assert.ok(html.includes('id="stats-sync"'), '缺状态卡容器')
   assert.ok(js.includes("mountStats('stats-sync'"), '状态卡走共享组件')
-  for (const id of ['st-conn', 'st-port', 'st-devices', 'st-rejected', 'st-last']) {
+  for (const id of ['st-conn', 'st-port', 'st-devices', 'st-rejected']) {
     assert.ok(js.includes(`id: '${id}'`), `缺状态卡 ${id}`)
   }
+  assert.equal(js.includes("id: 'st-last'"), false, '没有数据源的「上次同步」不再占位')
   assert.ok(!html.includes('>开始同步<'), 'PC 不提供「开始同步」按钮')
   assert.match(html, /不显示手机侧任务进度/)
   assert.ok(!html.includes('<progress'), '不画手机侧进度条')
 })
 
-test('TC-B4-02 设备表五列与拒收区五列', () => {
+test('TC-B4-02 设备表四列与拒收区五列', () => {
   const html = read('sync/index.html')
   const js = read('sync/sync.js')
   // 列定义交给 ui/table.js 渲染：列名在页面脚本的列模型里
@@ -28,7 +29,10 @@ test('TC-B4-02 设备表五列与拒收区五列', () => {
   assert.ok(html.includes('id="table-devices"'), '设备表缺挂载点')
   assert.ok(html.includes('id="table-rejected"'), '拒收表缺挂载点')
   const devHead = js.slice(js.indexOf("mountTable('table-devices'"), js.indexOf("mountTable('table-rejected'"))
-  for (const col of ['设备', '平台', '绑定时间', '最近活跃', '操作']) assert.ok(devHead.includes(`title: '${col}'`), `设备表缺列 ${col}`)
+  for (const col of ['设备', '绑定时间', '状态', '操作']) assert.ok(devHead.includes(`title: '${col}'`), `设备表缺列 ${col}`)
+  // 接口只回 device_id / device_name / bound_at / paused：不再摆「平台 / 最近活跃」这种没有数据源的列
+  assert.equal(devHead.includes("title: '平台'"), false, '没有数据源的平台列已移除')
+  assert.equal(devHead.includes("title: '最近活跃'"), false, '没有数据源的最近活跃列已移除')
 
   const rejHead = js.slice(js.indexOf("mountTable('table-rejected'"))
   for (const col of ['路径', '大小', '来源手机', '时间', '操作']) assert.ok(rejHead.includes(`title: '${col}'`), `拒收表缺列 ${col}`)

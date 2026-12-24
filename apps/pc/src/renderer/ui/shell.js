@@ -30,6 +30,5 @@ export function mountSidebar(host, { active = '', badge = false, foot = '' } = {
   root.innerHTML =
     '<div class="brand">守<b>藏</b></div>' +
     links +
-    '<a class="nav" href="#" aria-disabled="true"><span class="ic">⚙</span><span>设置</span></a>' +
     (foot === '' ? '' : `<div class="side-foot">${foot}</div>`)
 }

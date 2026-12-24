@@ -14,8 +14,10 @@ test('TC-B3-01/03 概览页：四张统计卡、降级卡、引导态', () => {
   for (const id of ['stat-ip', 'stat-file', 'stat-used', 'stat-pending']) {
     assert.ok(js.includes(`id: '${id}'`), `缺统计卡 ${id}`)
   }
-  assert.match(html, /未启用（P4 \/ P5）/)
-  assert.match(html, /选择目录/)
+  assert.equal(html.includes('未启用'), false, '任务卡与同步卡已接真实摘要，不再写「未启用」')
+  assert.match(js, /loadCrawlerSummary/, '待确认与任务摘要读抓取服务')
+  assert.match(js, /loadSyncSummary/, '同步卡读设备与登录态')
+  assert.match(js, /选择目录/)
   assert.ok(!html.includes('<video'), '概览不内嵌播放器')
 })
 
