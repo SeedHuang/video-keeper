@@ -253,7 +253,7 @@ async function openJobDrawer() {
   for (const row of items) {
     const option = document.createElement('option')
     option.value = row.id
-    option.textContent = `${row.name}（v${row.version}）${row.enabled ? '' : ' · 停用'}`
+    option.textContent = `${row.name}（${row.form ?? 'v1'} · 修订 ${row.version}）${row.enabled ? '' : ' · 停用'}`
     select.append(option)
   }
   el('job-source-hint').hidden = items.length > 0

@@ -10,7 +10,7 @@ import {
 } from '../../db/sources.ts'
 import { E_RECIPE_INVALID } from '../../recipe/errors.ts'
 import { canonicalRecipeJson, checkRecipeObject, checkRecipeText, renderRecipeYaml } from '../../recipe/validate.ts'
-import type { Recipe, RecipeV2 } from '../../recipe/schema.ts'
+import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
 import { errorReply, type HttpReply, type Route } from '../types.ts'
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -73,6 +73,7 @@ export function sourceRoutes(): Route[] {
             id: row.id,
             name: row.name,
             engine: engineNameOf(recipe),
+            form: isRecipeV2(recipe) ? 'v2' : 'v1',
             enabled: row.enabled === 1,
             match: recipe.match ?? null,
             version: row.version,

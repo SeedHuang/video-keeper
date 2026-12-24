@@ -36,7 +36,7 @@ function renderList() {
   el('rows').innerHTML = rows
     .map(
       (item) =>
-        `<tr data-source="${escapeHtml(item.id)}"><td><div class="name">${escapeHtml(item.name)}</div><div class="meta">${escapeHtml(item.id)}</div></td><td>${escapeHtml(item.engine)}</td><td>${escapeHtml(item.match)}</td><td>${item.enabled ? '<span class="badge green">启用</span>' : '<span class="badge">停用</span>'}</td><td>v${escapeHtml(item.version)}</td><td>${new Date(item.updatedAt).toLocaleString()}</td><td><div class="ops"><button class="btn sm ghost" data-edit="${escapeHtml(item.id)}">编辑</button><button class="btn sm ghost" data-copy="${escapeHtml(item.id)}">复制</button><button class="btn sm ghost" data-delete="${escapeHtml(item.id)}">删除</button></div></td></tr>`,
+        `<tr data-source="${escapeHtml(item.id)}"><td><div class="name">${escapeHtml(item.name)}</div><div class="meta">${escapeHtml(item.id)}</div></td><td>${escapeHtml(item.engine)}</td><td>${escapeHtml(item.match)}</td><td>${item.enabled ? '<span class="badge green">启用</span>' : '<span class="badge">停用</span>'}</td><td>${escapeHtml(item.form ?? 'v1')} · 修订 ${escapeHtml(item.version)}</td><td>${new Date(item.updatedAt ?? 0).toLocaleString()}</td><td><div class="ops"><button class="btn sm ghost" data-edit="${escapeHtml(item.id)}">编辑</button><button class="btn sm ghost" data-copy="${escapeHtml(item.id)}">复制</button><button class="btn sm ghost" data-delete="${escapeHtml(item.id)}">删除</button></div></td></tr>`,
     )
     .join('')
   el('page-info').textContent = `第 ${state.page} 页 · 共 ${all.length} 条`

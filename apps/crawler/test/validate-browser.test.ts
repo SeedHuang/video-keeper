@@ -159,8 +159,11 @@ test('P5.1 TC-B2-02 source engine is browser string for v2 recipe', async () => 
     const list = await post('GET', '/sources')
     const row = (list.body.items as Record<string, unknown>[]).find((item) => item.id === 'douban-subject')
     assert.equal(row?.engine, 'browser', 'GET /sources: source engine is browser string')
+    assert.equal(row?.form, 'v2', 'GET /sources: 配方形态是 v2（与修订号 version 区分）')
+    assert.equal(typeof row?.updatedAt, 'number', 'GET /sources: 带 updatedAt，列表时间列不再是 Invalid Date')
     const one = await post('GET', '/sources/douban-subject')
     assert.equal(one.body.engine, 'browser', 'GET /sources/:id: source engine is browser string')
+    assert.equal(one.body.form, 'v2', 'GET /sources/:id: 配方形态是 v2')
     assert.equal(typeof one.body.engine, 'string', 'engine 不能是对象（否则渲染层显示 [object Object]）')
   } finally {
     await h.close()

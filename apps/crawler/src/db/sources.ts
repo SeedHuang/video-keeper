@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Recipe, RecipeV2 } from '../recipe/schema.ts'
+import { isRecipeV2, type Recipe, type RecipeV2 } from '../recipe/schema.ts'
 
 export interface CrawlSourceRow {
   id: string
@@ -14,9 +14,12 @@ export interface CrawlSourceVM {
   id: string
   name: string
   engine: string
+  /** 配方结构版本：v2 带 `entry`，v1 是列表配方；与「修订号 `version`」不是一回事 */
+  form: 'v1' | 'v2'
   enabled: boolean
   match: string | null
   version: number
+  updatedAt: number
 }
 
 export function getSourceRow(db: DatabaseSync, id: string): CrawlSourceRow | null {
@@ -47,14 +50,25 @@ export function engineNameOf(recipe: Recipe | RecipeV2): string {
 export function toSourceVM(row: CrawlSourceRow): CrawlSourceVM {
   let engine = 'http'
   let match: string | null = null
+  let form: 'v1' | 'v2' = 'v1'
   try {
     const recipe = parseRecipeRow(row)
     engine = engineNameOf(recipe)
     match = recipe.match ?? null
+    form = isRecipeV2(recipe) ? 'v2' : 'v1'
   } catch {
     /* 坏行按默认值展示，不阻塞清单 */
   }
-  return { id: row.id, name: row.name, engine, enabled: row.enabled === 1, match, version: row.version }
+  return {
+    id: row.id,
+    name: row.name,
+    engine,
+    form,
+    enabled: row.enabled === 1,
+    match,
+    version: row.version,
+    updatedAt: row.updated_at,
+  }
 }
 
 export function listSources(db: DatabaseSync, opts: { enabledOnly?: boolean } = {}): CrawlSourceVM[] {
