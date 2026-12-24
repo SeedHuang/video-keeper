@@ -143,6 +143,16 @@ function renderJobs() {
     .join('')
 }
 
+/** 待确认行把导演与演员拼成一格：导演：…；演员：…，两段都空时给 — */
+function peopleCell(row) {
+  const directors = (row.directors ?? []).map((d) => d.name).filter(Boolean)
+  const cast = (row.cast ?? []).map((c) => (c.character ? `${c.actor} · ${c.character}` : c.actor)).filter(Boolean)
+  const parts = []
+  if (directors.length > 0) parts.push(`导演：${directors.join('、')}`)
+  if (cast.length > 0) parts.push(`演员：${cast.join('、')}`)
+  return parts.length === 0 ? '—' : parts.join('；')
+}
+
 async function loadPending() {
   if (state.sidecarDown) return
   if (state.loaded.has('pending')) return
@@ -152,10 +162,13 @@ async function loadPending() {
   const items = body.items ?? []
   el('pending-empty').hidden = items.length > 0
   el('pending-body').innerHTML = items
-    .map(
-      (row) =>
-        `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title ?? '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td class="num">${Math.round((row.confidence ?? 0) * 100)}%</td><td><button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button></td></tr>`,
-    )
+    .map((row) => {
+      // 失败占位行没有可确认的内容：只透出失败码，不给确认按钮
+      const action = row.failed
+        ? `<span class="muted">抓取失败：${escapeHtml(row.error ?? '')}</span>`
+        : `<button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button>`
+      return `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${Math.round((row.confidence ?? 0) * 100)}%</td><td>${action}</td></tr>`
+    })
     .join('')
 }
 
@@ -207,10 +220,119 @@ function switchTab(tab) {
   if (tab === 'sources') void loadSources()
 }
 
+// ---------- 新建抓取：选配方 → 填入口 → 干跑 → 提交 ----------
+
+let jobDraftId = null
+
+function showJobError(text) {
+  const node = el('job-error')
+  node.textContent = text
+  node.classList.toggle('show', text !== '')
+}
+
+async function openJobDrawer() {
+  jobDraftId = null
+  el('job-drawer').classList.add('show')
+  showJobError('')
+  el('job-result').className = 'vbox'
+  el('job-result').textContent = ''
+  el('job-submit').disabled = true
+  el('job-source-hint').hidden = true
+  const select = el('job-source')
+  select.innerHTML = ''
+  const res = await api('/api/crawler/sources')
+  const items = res.ok ? ((await res.json()).items ?? []) : []
+  for (const row of items) {
+    const option = document.createElement('option')
+    option.value = row.id
+    option.textContent = `${row.name}（v${row.version}）${row.enabled ? '' : ' · 停用'}`
+    select.append(option)
+  }
+  el('job-source-hint').hidden = items.length > 0
+  el('job-dry').disabled = items.length === 0
+}
+
+async function dryRunJob() {
+  const sourceId = el('job-source').value
+  const url = el('job-url').value.trim()
+  const box = el('job-result')
+  jobDraftId = null
+  el('job-submit').disabled = true
+  if (sourceId === '' || url === '') {
+    showJobError('先选配方并填入口地址')
+    return
+  }
+  showJobError('')
+  box.className = 'vbox show'
+  box.textContent = '正在干跑…'
+  const res = await api('/api/crawler/validate', {
+    method: 'POST',
+    body: JSON.stringify({ sourceId, url }),
+  })
+  if (!res.ok) {
+    box.classList.add('bad')
+    box.innerHTML = `<div class="vt">干跑失败</div><div>${
+      res.status === 415 ? '浏览器引擎尚未实装，换 http 配方' : '校验服务不可用，请稍后重试'
+    }</div>`
+    return
+  }
+  const body = await res.json()
+  const samples = body.samples ?? []
+  const errors = [...(body.recipeErrors ?? []), ...(body.fieldErrors ?? []), ...(body.selectorErrors ?? [])].map(
+    (error) => (typeof error === 'string' ? error : (error.message ?? '校验失败')),
+  )
+  if (body.ok) {
+    jobDraftId = body.draftId ?? null
+    box.classList.add('ok')
+    box.innerHTML =
+      `<div class="vt">干跑通过 · ${body.itemCount ?? samples.length} 条</div>` +
+      samples
+        .slice(0, 5)
+        .map((sample) => `<div>${escapeHtml(sample.title)} ${escapeHtml(sample.year ?? '')}</div>`)
+        .join('')
+    el('job-submit').disabled = false
+  } else {
+    box.classList.add('bad')
+    box.innerHTML =
+      '<div class="vt">干跑未通过</div>' +
+      (errors.length > 0
+        ? `<ul>${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join('')}</ul>`
+        : '<div>没有抓到条目，可换入口或检查选择器</div>')
+  }
+}
+
+async function submitJob() {
+  const sourceId = el('job-source').value
+  const url = el('job-url').value.trim()
+  if (sourceId === '' || url === '' || jobDraftId === null) return
+  const res = await api('/api/crawler/jobs', {
+    method: 'POST',
+    body: JSON.stringify({ sourceId, url, draftId: jobDraftId }),
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    showJobError(body.message ?? '提交失败，请重试')
+    return
+  }
+  el('job-drawer').classList.remove('show')
+  state.loaded.delete('jobs')
+  await loadOverview()
+  switchTab('jobs')
+}
+
 function bind() {
   for (const name of ['jobs', 'pending', 'subtitles', 'sources']) {
     el(`tab-${name}`).addEventListener('click', () => switchTab(name))
   }
+  el('new-job').addEventListener('click', () => void openJobDrawer())
+  el('job-close').addEventListener('click', () => el('job-drawer').classList.remove('show'))
+  el('job-cancel').addEventListener('click', () => el('job-drawer').classList.remove('show'))
+  el('job-dry').addEventListener('click', () => void dryRunJob())
+  el('job-submit').addEventListener('click', () => void submitJob())
+  el('refresh').addEventListener('click', () => {
+    state.loaded.clear()
+    void loadOverview().then(() => switchTab(state.activeTab))
+  })
   el('jobs-retry').addEventListener('click', () => {
     state.loaded.clear()
     void loadOverview()

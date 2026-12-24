@@ -35,6 +35,8 @@
               <div class="meta" id="topbar-meta">配方 · 任务 · 待确认 · 字幕</div>
             </div>
             <div class="top-actions">
+              <button class="btn ghost" id="refresh">刷新</button>
+              <button class="btn primary" id="new-job">新建抓取</button>
               <a class="btn ghost" href="../recipes/index.html">配方库</a>
             </div>
           </header>
@@ -69,7 +71,7 @@
           <section class="panel" id="panel-pending" hidden>
             <p class="empty" id="pending-empty" hidden>没有待确认的结果</p>
             <table>
-              <thead><tr><th>标题</th><th>年份</th><th class="num">置信度</th><th>操作</th></tr></thead>
+              <thead><tr><th>标题</th><th>年份</th><th>导演 / 演员</th><th class="num">置信度</th><th>操作</th></tr></thead>
               <tbody id="pending-body"></tbody>
             </table>
             <div class="panel-foot">
@@ -105,6 +107,37 @@
               <tbody id="sources-body"></tbody>
             </table>
           </section>
+
+          <aside class="drawer" id="job-drawer">
+            <div class="drawer-head">
+              <div>
+                <h3>新建抓取</h3>
+                <div class="s">选配方 → 填入口 → 干跑 → 提交</div>
+              </div>
+              <button class="btn sm ghost x" id="job-close">关闭</button>
+            </div>
+            <div class="drawer-body">
+              <div class="field">
+                <label for="job-source">配方</label>
+                <div class="inp"><select id="job-source"></select></div>
+                <p class="hintline" id="job-source-hint" hidden>还没有配方，先去配方库新建一个。</p>
+              </div>
+              <div class="field">
+                <label for="job-url">入口地址</label>
+                <div class="inp"><input id="job-url" placeholder="https://example.com/list?page=1" autocomplete="off" /></div>
+                <p class="hintline">干跑最多取 5 条样本，不落库；干跑通过才能提交。</p>
+              </div>
+              <div class="chips">
+                <button class="btn sm ghost" id="job-dry">干跑</button>
+              </div>
+              <div class="vbox" id="job-result"></div>
+              <p class="error" id="job-error"></p>
+            </div>
+            <div class="drawer-foot">
+              <button class="btn primary" id="job-submit" disabled>提交抓取</button>
+              <button class="btn ghost" id="job-cancel">取消</button>
+            </div>
+          </aside>
 
           <aside class="drawer" id="drawer">
             <div class="drawer-head">

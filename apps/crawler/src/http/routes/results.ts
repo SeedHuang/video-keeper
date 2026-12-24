@@ -28,8 +28,37 @@ function getResultRow(db: DatabaseSync, id: string): ResultRow | null {
   return row ?? null
 }
 
+function parseObject(raw: string): Record<string, unknown> {
+  try {
+    return asRecord(JSON.parse(raw) as unknown)
+  } catch {
+    return {}
+  }
+}
+
+/** 整份 normalized 里的两数组原样回，坏 JSON / 缺键都回空数组（旧 P5 结果不崩） */
+function payloadArrays(raw: string): { directors: unknown[]; cast: unknown[] } {
+  const obj = parseObject(raw)
+  return {
+    directors: Array.isArray(obj.directors) ? obj.directors : [],
+    cast: Array.isArray(obj.cast) ? obj.cast : [],
+  }
+}
+
+/** 失败占位行（S-21）带 `failed` 与失败码；非失败行三项一律 false / null */
+function payloadFailure(raw: string): { failed: boolean; error: string | null; message: string | null } {
+  const obj = parseObject(raw)
+  return {
+    failed: obj.failed === true,
+    error: typeof obj.error === 'string' ? obj.error : null,
+    message: typeof obj.message === 'string' ? obj.message : null,
+  }
+}
+
 function toResultVM(row: ResultRow): Record<string, unknown> {
   const payload = parsePayload(row.payload_json)
+  const arrays = payloadArrays(row.payload_json)
+  const failure = payloadFailure(row.payload_json)
   return {
     id: row.id,
     jobId: row.job_id,
@@ -41,6 +70,11 @@ function toResultVM(row: ResultRow): Record<string, unknown> {
     matchedIpId: row.matched_ip_id,
     createdAt: row.created_at,
     willOverwrite: [...OVERWRITE_FIELDS],
+    directors: arrays.directors,
+    cast: arrays.cast,
+    failed: failure.failed,
+    error: failure.error,
+    message: failure.message,
   }
 }
 

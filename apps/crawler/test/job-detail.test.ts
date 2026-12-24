@@ -38,6 +38,8 @@ const URL_FIVE = 'https://movie.douban.com/subject/1292063/'
 const URL_MIXED = 'https://movie.douban.com/subject/1295644/'
 const URL_BLOCKED = 'https://movie.douban.com/subject/1292001/'
 const URL_CANCEL = 'https://movie.douban.com/subject/1291843/'
+const URL_RESULTS_VM = 'https://movie.douban.com/subject/1291931/'
+const URL_FAILED_ROW = 'https://movie.douban.com/subject/1291932/'
 
 type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
 
@@ -382,6 +384,49 @@ test('P5.1 TC-B2-05 dry run surfaces render code', async () => {
     assert.equal(JSON.stringify(res.body).includes('E_RENDER_BLOCKED'), true, 'dry run surfaces render code')
     assert.equal(JSON.stringify(res.body).includes('E_UNSUPPORTED'), false)
     assert.equal((h.db.prepare('SELECT count(*) AS n FROM crawl_result').get() as { n: number }).n, before, 'dry run writes nothing on failure')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B3-02 results vm has directors and cast', async () => {
+  const h = await startHarness({
+    render: async () => ({ ok: true, raw: movieRaw, finalUrl: URL_RESULTS_VM, durationMs: 900 }),
+  })
+  try {
+    const post = client(h)
+    await newSource(post)
+    await createJob(h, post, URL_RESULTS_VM)
+
+    const res = await post('GET', '/results')
+    const item = (res.body.items as Record<string, unknown>[])[0]
+    assert.equal(Array.isArray(item.directors) && (item.directors as unknown[]).length, 1, 'results vm has directors and cast')
+    assert.equal((item.cast as unknown[]).length, 5)
+    assert.deepEqual(item.willOverwrite, ['title', 'year'])
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B3-05 failed result vm carries error and empty arrays', async () => {
+  const h = await startHarness({
+    render: async () => ({ ok: false as const, code: 'E_RENDER_TIMEOUT', message: '等待 #info 超时' }),
+  })
+  try {
+    const post = client(h)
+    await newSource(post)
+    const draftId = await dryRun(post, URL_FAILED_ROW)
+    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_FAILED_ROW, draftId })
+    const jobId = job.body.id as string
+    await settled(h, jobId)
+
+    const res = await post('GET', `/results?jobId=${jobId}`)
+    const item = (res.body.items as Record<string, unknown>[])[0]
+    assert.equal(item.failed, true, 'failed row is visible in default filter')
+    assert.equal(item.error, 'E_RENDER_TIMEOUT')
+    assert.equal(item.matchStatus, 'pending')
+    assert.deepEqual(item.directors, [], '失败行没有导演数组也回空数组')
+    assert.deepEqual(item.cast, [])
   } finally {
     await h.close()
   }
