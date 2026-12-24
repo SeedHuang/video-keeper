@@ -386,7 +386,8 @@ async function deleteOneResult(id) {
     danger: true,
   })
   if (!ok) return
-  await api(`/api/crawler/results/${id}`, { method: 'DELETE' })
+  // fastify 对带 content-type: json 的空体直接 400，DELETE 也要带一个空对象体
+  await api(`/api/crawler/results/${id}`, { method: 'DELETE', body: '{}' })
   state.selectedPending.delete(id)
   state.loaded.delete('pending')
   await loadPending(true)
