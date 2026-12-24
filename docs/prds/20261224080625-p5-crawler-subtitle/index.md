@@ -71,7 +71,7 @@
 | `ipinfo` 分片 | 已能整片原子写、`dataVersion` 只增、内容未变不涨版本 | `apps/pc/src/main/library/shards.ts:78`「整片写、原子替换、`dataVersion` 只增」 |
 | 分片内容 | `ip_node` 只取 `id, kind, title, year` | `apps/pc/src/main/library/shards.ts:44`「`SELECT id, kind, title, year FROM library_ip ORDER BY id`」 |
 | 设置项 | `PCSettings` 有 `notifyCrawl`，**无 token / provider 字段** | `apps/pc/src/main/config/settings.ts:8-15`「`export interface PCSettings {`」 |
-| 错误码 | `packages/protocol/src/errors.json` 只有会话 15 个 + 同步 3 个 + `E_INTERNAL`，**抓取 7 个码全部缺失** | 检索命令 `rg "E_SOURCE|E_CRAWL|E_SUB|E_JOB" packages/protocol/src` → 0 命中 |
+| 错误码 | `packages/protocol/src/errors.json` 只有会话 15 个 + 同步 3 个 + `E_INTERNAL`，**抓取 7 个码与 `E_UNSUPPORTED` 全部缺失** | 检索命令 `rg "E_SOURCE|E_CRAWL|E_SUB|E_JOB|E_UNSUPPORTED" packages/protocol/src` → 0 命中 |
 | 页面 | 只有 onboarding / login / overview / library / sync 五页，**无 crawler / recipes 页** | `Get-ChildItem apps\pc\src\renderer\pages` 五目录 |
 | supervisor | 主进程无 crawler 启动、握手、退出检查代码 | `Get-ChildItem apps\pc\src\main -Recurse` 无 `crawler` 目录 |
 
@@ -85,7 +85,7 @@
 
 1. 干跑是否强制：`roadmap.md:48` 与 `crawler/index.md:134` 冲突 → Q-1。
 2. 置信度刻度：`types/pc/index.md:148` 写 0–1，页面用百分比 → Q-5。
-3. 抓取错误码：`errors.md:43-55` 定义了 7 个码，但仓库 `packages/protocol/src/errors.json` 一个都没有 → 不落 Q，本 PRD 直接要求补进协议包（F-P5-01 之外的必做前置）。
+3. 抓取错误码：`errors.md:43-62` 定义了 7 个抓取码与 `E_UNSUPPORTED`，但仓库 `packages/protocol/src/errors.json` 一个都没有 → 不落 Q，本 PRD 直接要求补进协议包（8 个码，数值段见 §5.3）。
 4. 页面文档小节编号错乱：`ui/pc/pages/crawler/index.md:126` 写「九、新建抓取」，其下却是 `8.1` / `8.2` / `8.3`（`:130`、`:139`、`:163`）→ 按内容执行，不按编号引用。
 
 ## 2 目标与非目标
@@ -110,6 +110,8 @@
 - 不做海报下载与转码、不做简介/评分字段扩展（Q-3 选 A）。
 - 不做设置页七组与诊断包（P7），P5 只给字幕 token 的最小录入抽屉。
 - 不做多 PC 合并、不做 `/sync/offer`。
+- 不抓取完成通知、不做侧栏徽标与托盘的抓取状态（假设：这些归 P7 的托盘与诊断；P5 只把 `job.finished` 写成事件日志，供 P7 消费）。
+- 不做「直接开始抓取」旁路：Q-1 裁 A 后，缺 `draftId` 的提交一律 422，本节取代设计稿 `crawler/index.md:134` 与 `ui/pc/pages/crawler/index.md:159` 的「干跑不是必填」。
 
 ## 3 技术方案
 
@@ -152,6 +154,11 @@
 | `subtitle_job` 不引用 `crawl_job`，两条队列互不依赖 | `crawler/index.md:228`「字幕任务与元数据任务**互不依赖**」 |
 | 配额按窗口记账，重启接着算不开新窗 | `crawler/index.md:334`「重启后接着算，不重新开窗」 |
 | 干跑失败不是错误码，是 `ok:false` 正常响应 | `errors.md:56`「干跑失败不是错误码」 |
+| 试跑与干跑是同一接口（`POST /sources/validate`，带 `yaml` 或不带），共用同一个 10 分钟结论池；试跑通过后新建抓取可直接复用 `draftId` | `recipes/index.md:179`「服务端把草稿的解析结果作为一次「干跑结论」保留 10 分钟，新建抓取可直接复用」 |
+| `PUT /sources/:id` 缺 `baseVersion` 按 409 `E_SOURCE_STALE` 处理，与「落后」同一处置（重新载入） | `recipes/index.md:185`「编辑时带 `baseVersion`」；`errors.md:48` |
+| 孤儿引用：`matched_ip_id` / `subtitle_job.ip_id` 指向的 IP 已被 P3 删除时，确认仍可成功（只改状态），合并报「目标已删除」并把 `match_status` 回 `pending`；字幕任务转 `no_match` | `crawler/index.md:226`「`crawl_result.matched_ip_id` 是**逻辑引用**」 |
+| 确认弹窗只列 `title` / `year` 两个将被覆盖的字段，**不写简介**（`library_ip` 无该列） | Q-3 已裁；`apps/pc/src/main/db/migrations/library.ts:21-29` |
+| 「已有中文字幕」的语言标记集合取 `zh` / `chs` / `cht`（大小写不敏感），复用 P3 的语言后缀解析 | `apps/pc/src/main/library/identity.ts:36`「const LANG_TOKENS = ['zh', 'chs', 'cht', 'en', 'ja', 'und']」 |
 
 ## 4 落地顺序
 
@@ -174,7 +181,7 @@
 | F-P5-01 | `crawler.db` 六表迁移（`crawl_source` / `crawl_job` / `crawl_result` / `subtitle_job` / `subtitle_result` / `crawl_meta`） | V-2 | B0 |
 | F-P5-02 | sidecar 启动与握手：仅 `127.0.0.1`、每次启动新 token、`GET /health`、残留 `running` → `interrupted` | V-3 | B0 |
 | F-P5-03 | 配方 YAML 解析与结构校验（两层；行号 + 键路径；`rate` 上限） | V-4 | B0 |
-| F-P5-04 | 抓取错误码补进 `packages/protocol`（7 个，与 `errors.md` 同码同义） | V-1 | B0 |
+| F-P5-04 | 抓取错误码补进 `packages/protocol`（7 个抓取码 + `E_UNSUPPORTED`，共 8 个，数值段见 §5.3） | V-1 | B0 |
 | F-P5-05 | 配方 CRUD 与版本（重复 id 409、`baseVersion` 落后 409、保存 `version+1`、删除不级联） | V-5 | B1 |
 | F-P5-06 | 干跑 `POST /sources/validate`（不落库、样本 ≤5、字段/选择器错误分列、结论 10 分钟有效） | V-6 | B1 |
 | F-P5-07 | 任务创建（同 `sourceId+url` 幂等、写 `source_version` 快照、`draftId` 过期 422） | V-7 | B1 |
@@ -198,8 +205,8 @@
 
 | 编号 | 判据 | 机判方式 |
 |---|---|---|
-| V-1 | 七个 workspace 包全量类型检查通过，且协议包含 7 个抓取错误码 | `pnpm -r typecheck` → exit 0；`node -e "const e=require('./packages/protocol/src/errors.json');console.log(['E_SOURCE_EXISTS','E_SOURCE_STALE','E_RECIPE_INVALID','E_SIDECAR_DOWN','E_PROVIDER_AUTH','E_QUOTA_EXCEEDED','E_JOB_NOT_FOUND'].every(k=>k in e))"` → `true` |
-| V-2 | `crawler.db` 迁移到 v2，六表齐全，空库可建 | `cd apps\crawler; node --test test/db.test.ts` → `# fail 0`，断言含 `crawl_source crawl_job crawl_result subtitle_job subtitle_result crawl_meta` 与 `user_version = 2` |
+| V-1 | 七个 workspace 包全量类型检查通过，且协议包含 7 个抓取码与 `E_UNSUPPORTED`（共 8 个新键） | `pnpm -r typecheck` → exit 0；`node -e "const e=require('./packages/protocol/src/errors.json');console.log(['E_SOURCE_EXISTS','E_SOURCE_STALE','E_RECIPE_INVALID','E_SIDECAR_DOWN','E_PROVIDER_AUTH','E_QUOTA_EXCEEDED','E_JOB_NOT_FOUND','E_UNSUPPORTED'].every(k=>k in e))"` → `true` |
+| V-2 | `crawler.db` 迁移到 v2，六表齐全、含四条索引，空库可建 | `cd apps\crawler; node --test test/db.test.ts` → `# fail 0`，断言含 `crawl_source crawl_job crawl_result subtitle_job subtitle_result crawl_meta`、四条索引名与 `user_version = 2` |
 | V-3 | sidecar 只监听 `127.0.0.1`；无 token 401；启动把残留 `running` 置 `interrupted` | `cd apps\crawler; node --test test/sidecar.test.ts` → `# fail 0`，三条断言名 `binds loopback only` / `rejects missing token` / `resets running to interrupted` |
 | V-4 | 结构校验：缺 `normalize.target` 拒；`rate.concurrency=3` 拒；错误带键路径 | `cd apps\crawler; node --test test/recipe.test.ts` → `# fail 0`，断言含 `E_RECIPE_INVALID` 与 `fields.title.selector` |
 | V-5 | 配方版本：重复 id → 409；落后 `baseVersion` → 409；保存后 `version = 2`；删除不删结果 | `cd apps\crawler; node --test test/sources.test.ts` → `# fail 0`，断言含 `E_SOURCE_EXISTS`、`E_SOURCE_STALE` |
@@ -210,16 +217,31 @@
 | V-10 | 唯一命中 → `matched` 且 `0 ≤ confidence ≤ 1`；无命中 → `pending`；匹配阶段不写 `confirmed` | `cd apps\crawler; node --test test/match.test.ts` → `# fail 0` |
 | V-11 | 批量确认含 0.79 时整批拒绝（422）；全 ≥0.8 后全部 `confirmed`；确认不改 `library_ip` | `cd apps\crawler; node --test test/confirm.test.ts` → `# fail 0` |
 | V-12 | 合并后 `library_ip.title` 更新、`dataVersion:library` +1；同内容二次合并版本不涨；合并失败保持 `confirmed=0` 之外的 `pending` | `cd apps\pc; node --test test/crawler-merge.test.ts` → `# fail 0`，断言含 `dataVersion +1` 与 `idempotent merge keeps version` |
-| V-13 | 同目录已有 `.zh.srt` → `skipped` 且 0 次 provider 请求；已绑定字幕 → `skipped` | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts` → `# fail 0`，断言含 `skipped without provider call` |
+| V-13 | 同目录已有 `.zh.srt`（中文标记取 `zh` / `chs` / `cht`）→ `skipped` 且 0 次 provider 请求；已绑定字幕 → `skipped` | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts` → `# fail 0`，断言含 `skipped without provider call` |
 | V-14 | assrt 适配器实现 `search/detail/download` 三方法，token 只出现在请求头，上层无 provider 分支 | `cd apps\crawler; node --test test/assrt.test.ts` → `# fail 0` |
 | V-15 | 同窗口第 6 次请求 → `E_QUOTA_EXCEEDED`；`30900` 回 `queued` 且 `attempts` 不变；`resetAt` 后 `remaining` 回 5；空 token 不发请求 | `cd apps\crawler; node --test test/quota.test.ts` → `# fail 0` |
-| V-16 | 55 分 → `candidate` 且不落盘；65 分 → `bound` 且落盘一次 | `cd apps\crawler; node --test test/subtitle-score.test.ts` → `# fail 0` |
+| V-16 | 50 分（仅 hash 命中）→ `candidate` 且不落盘；70 分（片名+年份 40 + 文件名 30）→ `bound` 且落盘一次；30 分 → 丢弃 | `cd apps\crawler; node --test test/subtitle-score.test.ts` → `# fail 0`（打分项为 40 / 30 / 50 三档相加，合法和为 0/30/40/50/70/80/90/120，判据取 50 与 70） |
 | V-17 | 落盘路径匹配 `media/subtitles/<ipId>/<lang>.<ext>`；`material.lang` 有值且 `duration_ms` 为空；`material_binding.role = 'subtitle'` | `cd apps\crawler; node --test test/subtitle-bind.test.ts` → `# fail 0` |
 | V-18 | `no_match` 后手工重试才对；`failed` 重试 3 次后停；`auth` 使队列暂停 | `cd apps\crawler; node --test test/subtitle-fail.test.ts` → `# fail 0` |
 | V-19 | 页面四 Tab 计数、配额条仅字幕 Tab、token 空时字幕 Tab 禁用、批量按钮在含低分时置灰 | `cd apps\pc; node --test test/crawler-pages.test.ts` → `# fail 0` |
 | V-20 | 导入 >256 KB 拒；GBK 拒；`id` 冲突给「覆盖 / 副本」；结构错误时保存禁用 | `cd apps\pc; node --test test/recipes-page.test.ts` → `# fail 0` |
 | V-21 | 两份预览逐区对照（四 Tab 布局、配额条、抽屉三段、配方库 900px 抽屉与试跑区） | 人工：打开 `ui/pc/pages/crawler/preview.html`、`ui/pc/pages/recipes/preview.html`，逐区与实现截图对照，差异记入 testcase 的 TC 账；`Test-Path` 两文件 → `True` |
 | V-22 | 交付门全绿 | `pnpm check` → 末行 `check 全部通过` |
+
+### 5.3 本轮新增错误码（8 个）
+
+数值段取 `3xxx`（与现有 1001–1015 / 2001–2003 / 9000 不冲突）；`pnpm gen` 后 `errors.generated.ts` 必须一并提交，否则 `pnpm check` 的 `gen-diff` 步会红。
+
+| 码 | 数值 | HTTP | 触发 |
+|---|---|---|---|
+| `E_SOURCE_EXISTS` | 3001 | 409 | 新建配方 `id` 已存在 |
+| `E_SOURCE_STALE` | 3002 | 409 | `baseVersion` 落后或缺失 |
+| `E_RECIPE_INVALID` | 3003 | 422 | YAML 或结构校验失败 |
+| `E_SIDECAR_DOWN` | 3004 | 503 | sidecar 未启动或无法握手 |
+| `E_PROVIDER_AUTH` | 3005 | 502 | 字幕站 token 无效 |
+| `E_QUOTA_EXCEEDED` | 3006 | 429 | provider 配额用尽（assrt `30900`） |
+| `E_JOB_NOT_FOUND` | 3007 | 404 | 任务已被清理 |
+| `E_UNSUPPORTED` | 3008 | 415 | `browser` 引擎未实装（Q-2）等能力不支持 |
 
 ## 6 风险与对策
 
