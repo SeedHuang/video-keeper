@@ -17,13 +17,17 @@ const release = acquireInstanceLock(root)
 
 const db = new DatabaseSync(join(root, 'crawler.db'))
 db.exec('PRAGMA busy_timeout = 5000;')
+const libraryDb = new DatabaseSync(join(root, 'library.db'))
+libraryDb.exec('PRAGMA busy_timeout = 5000;')
 const { interrupted } = recoverRunning(db)
 
 const sidecar = await createSidecar({
   db,
+  libraryDb,
   version: SIDECAR_VERSION,
   onShutdown: () => {
     db.close()
+    libraryDb.close()
     release()
     process.exit(0)
   },
@@ -37,6 +41,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     void sidecar.close().then(() => {
       db.close()
+      libraryDb.close()
       release()
       process.exit(0)
     })

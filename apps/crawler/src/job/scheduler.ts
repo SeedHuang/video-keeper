@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FetchLike } from '../engine/runner.ts'
 import { extractItems, findElements } from '../engine/runner.ts'
+import { matchPending, type MatchCandidate } from '../match/match.ts'
 import type { Recipe } from '../recipe/schema.ts'
 import { parseCheckpoint, pageUrl, serializeCheckpoint, type Checkpoint } from './checkpoint.ts'
 
@@ -18,6 +19,8 @@ export interface RunJobDeps {
   fetch: FetchLike
   sleep: (ms: number) => Promise<void>
   now: () => number
+  /** 本地 IP 候选：给了才跑匹配，没给结果就留 `pending` */
+  candidates?: () => MatchCandidate[]
 }
 
 export interface RunJobResult {
@@ -99,6 +102,7 @@ export async function runJob(deps: RunJobDeps): Promise<RunJobResult> {
     consecutive = 0
     const outcome = extractItems(deps.recipe, body, Number.POSITIVE_INFINITY)
     for (const sample of outcome.samples) insertResult(db, jobId, url, sample.title, sample.year, deps.now())
+    if (deps.candidates) matchPending(db, deps.candidates())
 
     cp = { nextPage: cp.nextPage + 1, cursor: cp.cursor, processedUrls: [...cp.processedUrls, url] }
     doneItems += 1

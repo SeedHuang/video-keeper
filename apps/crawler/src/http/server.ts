@@ -11,12 +11,15 @@ import type { Ctx, EngineDeps, HttpReply, Route, SidecarLogger } from './types.t
 import { SHUTDOWN_TIMEOUT_MS } from '../lifecycle.ts'
 import { DraftStore } from '../draft/store.ts'
 import { DRY_RUN_TIMEOUT_MS, type FetchLike } from '../engine/runner.ts'
+import { listCandidates } from '../match/match.ts'
 
 export const SIDECAR_VERSION = '0.0.0'
 export const SIDECAR_HOST = '127.0.0.1'
 
 export interface SidecarOptions {
   db: DatabaseSync
+  /** `library.db`：只读 `library_ip` 做匹配、B3 写字幕物料；没接时匹配候选恒空 */
+  libraryDb?: DatabaseSync
   token?: string
   version?: string
   logger?: SidecarLogger
@@ -97,6 +100,7 @@ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
     sleep: opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
     drafts: new DraftStore(now),
     dryRunTimeoutMs: opts.dryRunTimeoutMs ?? DRY_RUN_TIMEOUT_MS,
+    candidates: opts.libraryDb ? () => listCandidates(opts.libraryDb as DatabaseSync) : () => [],
   }
 
   let closing: Promise<{ elapsedMs: number }> | null = null

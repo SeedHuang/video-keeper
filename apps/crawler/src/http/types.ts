@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { FetchLike } from '../engine/runner.ts'
 import type { DraftStore } from '../draft/store.ts'
+import type { MatchCandidate } from '../match/match.ts'
 
 /** 可注入 logger：默认实现见 `createLogger`；测试注入内存实现以断言「token 不进日志」 */
 export interface SidecarLogger {
@@ -49,4 +50,6 @@ export interface EngineDeps {
   sleep: (ms: number) => Promise<void>
   drafts: DraftStore
   dryRunTimeoutMs: number
+  /** 匹配候选（`library_ip`）：没接库时返回空数组，结果全留 `pending` */
+  candidates: () => MatchCandidate[]
 }

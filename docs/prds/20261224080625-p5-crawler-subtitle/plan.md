@@ -136,10 +136,10 @@
 ## Task 9: 匹配与置信度（B2）
 
 **目的**：唯一命中才 `matched`、`confidence` 落 0–1、没匹配不记失败。**文件**：`apps/crawler/src/match/match.ts`、`apps/crawler/test/match.test.ts`（建）
-- [ ] 综合分 `1.0×标题 + 0.3×年份 + 0.2×季集` 除以 1.5 归一；标题命中集恰好 1 个才 `matched` 并写 `matched_ip_id`，0 个或多个保持 `pending`（S-32）
-- [ ] 匹配阶段 `confirmed` 恒 0；抓取失败只写 `crawl_job.state/error`，`match_status` 不出现 `failed`（S-33）
-- [ ] 门槛整数化 `Math.round(confidence*100) >= 80`；`confidence` 为 `NULL` 不判 `matched` 不崩；标题一致年份差 1 → `0.667`（S-34）
-- [ ] `match.test.ts` 断言名 `unique hit becomes matched` / `no match stays pending` / `confidence thresholds`（0.79 与 0.80 两点）
+- [x] 综合分 `1.0×标题 + 0.3×年份 + 0.2×季集` 除以 1.5 归一；标题命中集恰好 1 个才 `matched` 并写 `matched_ip_id`，0 个或多个保持 `pending`（S-32）
+- [x] 匹配阶段 `confirmed` 恒 0；抓取失败只写 `crawl_job.state/error`，`match_status` 不出现 `failed`（S-33）
+- [x] 门槛整数化 `Math.round(confidence*100) >= 80`；`confidence` 为 `NULL` 不判 `matched` 不崩；标题一致年份差 1 → `0.667`（S-34）
+- [x] `match.test.ts` 断言名 `unique hit becomes matched` / `no match stays pending` / `confidence thresholds`（0.79 与 0.80 两点）
 
 **验收**：`cd apps\crawler; node --test test/match.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B2-01 / TC-B2-02 / TC-B2-03；**回滚**：匹配不接线时结果留 `pending`，删 `match/`
@@ -273,7 +273,7 @@
 | B1 | Task 6 干跑 + `draftId` | 已完成 | `cd apps\crawler; node --test test/validate.test.ts; $LASTEXITCODE` |
 | B1 | Task 7 任务创建与执行 | 已完成 | `cd apps\crawler; node --test test/jobs-create.test.ts; $LASTEXITCODE`；`node --test test/jobs-run.test.ts; $LASTEXITCODE` |
 | B1 | Task 8 控制 + supervisor | 已完成 | `cd apps\crawler; node --test test/jobs-control.test.ts; $LASTEXITCODE` |
-| B2 | Task 9 匹配与置信度 | 待做 | `cd apps\crawler; node --test test/match.test.ts; $LASTEXITCODE` |
+| B2 | Task 9 匹配与置信度 | 已完成 | `cd apps\crawler; node --test test/match.test.ts; $LASTEXITCODE` |
 | B2 | Task 10 待确认 / 批量确认 | 待做 | `cd apps\crawler; node --test test/confirm.test.ts; $LASTEXITCODE` |
 | B2 | Task 11 合并进 `ipinfo` | 待做 | `cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` |
 | B2 | Task 12 `/api/crawler/*` 转发 | 待做 | `Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` → 不含 `DatabaseSync(` |

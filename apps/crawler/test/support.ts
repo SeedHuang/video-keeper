@@ -8,6 +8,9 @@ import { createSidecar } from '../src/http/server.ts'
 
 export interface Harness {
   db: DatabaseSync
+  /** `library.db`：匹配候选来自这里的 `library_ip` */
+  libraryDb: DatabaseSync
+  root: string
   token: string
   port: number
   requests: string[]
@@ -56,6 +59,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
   ensureDatabases(root)
   const db = new DatabaseSync(join(root, 'crawler.db'))
   db.exec('PRAGMA busy_timeout = 5000;')
+  const libraryDb = new DatabaseSync(join(root, 'library.db'))
+  libraryDb.exec('PRAGMA busy_timeout = 5000;')
   const requests: string[] = []
   const fetchImpl: FetchLike = async (url) => {
     requests.push(url)
@@ -65,6 +70,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
   const makeSidecar = () =>
     createSidecar({
       db,
+      libraryDb,
       fetch: fetchImpl,
       now: opts.now,
       sleep: opts.sleep ?? (async () => {}),
@@ -77,11 +83,14 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
   }
   return {
     db,
+    libraryDb,
+    root,
     token: sidecar.token,
     port: sidecar.port,
     requests,
     close: async () => {
       await sidecar.close()
+      libraryDb.close()
       db.close()
     },
   }

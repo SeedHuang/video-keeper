@@ -41,6 +41,7 @@ function startJob(
     fetch: engine.fetch,
     sleep: engine.sleep,
     now: opts.now,
+    candidates: engine.candidates,
   }).catch((err: Error) => {
     db.prepare("UPDATE crawl_job SET state = 'failed', error = ? WHERE id = ?").run(`执行失败：${err.message}`, jobId)
   })
