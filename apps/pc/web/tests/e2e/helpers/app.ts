@@ -1,10 +1,13 @@
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, test as pwTest, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../..')
 const pcDir = resolve(repoRoot, 'apps/pc')
+
+/** 已启动但还没退出的实例：用例失败时靠 afterEach 兜底关掉，避免残留进程占住 7311 */
+const active: ElectronApplication[] = []
 
 export interface Launched {
   app: ElectronApplication
@@ -20,16 +23,35 @@ export async function launchApp(profile: string, env: Record<string, string> = {
     args: ['.', `--user-data-dir=${userData}`],
     cwd: pcDir,
     // 主进程数据根取 homedir()/.video-keeper，不受 --user-data-dir 影响：用 KEEPER_DATA_DIR 才真正隔离
-    env: { ...process.env, KEEPER_DATA_DIR: userData, ...env } as Record<string, string>,
+    env: { ...process.env, ...env, KEEPER_DATA_DIR: userData } as Record<string, string>,
   })
+  active.push(app)
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   return { app, page }
 }
 
 export async function exitApp(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ app: a }) => a.exit(0))
+  const i = active.indexOf(app)
+  if (i >= 0) active.splice(i, 1)
+  try {
+    await app.evaluate(({ app: a }) => a.exit(0))
+  } catch {
+    // 进程可能已退出，这里不需要再报
+  }
 }
+
+// 失败路径兜底：任一断言炸了也把实例关掉，不把 7311 留给后续用例
+pwTest.afterEach(async () => {
+  while (active.length > 0) {
+    const app = active.pop() as ElectronApplication
+    try {
+      await app.evaluate(({ app: a }) => a.exit(0))
+    } catch {
+      // 进程可能已退出
+    }
+  }
+})
 
 async function post(path: string, body: unknown): Promise<{ status: number; body: unknown }> {
   const res = await fetch(`http://127.0.0.1:7311${path}`, {
