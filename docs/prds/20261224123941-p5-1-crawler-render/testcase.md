@@ -6,7 +6,7 @@
 > **独立性声明**：本席未参与 P5.1 PRD 起草，也未参与 Q-1..Q-7 的七项裁定；本文件只依 `docs/prds/20261224123941-p5-1-crawler-render/index.md`（已定稿，唯一需求源）逐条折用例，只记录测试设计与判据，不改 PRD、不改 `demo-code.md`、不改 `apps/crawler`、`apps/pc` 任何代码与测试文件，不裁决 PRD 与 `demo-code.md` 之间的口径分歧（分歧一律进 §6 问题项）。
 > **被测件**：仓库 `d:\Seed\video-keeper` 的 P5.1 交付面 —— `apps/crawler`（配方 v2 解析与校验、`normalize.target:auto`、`browser` 引擎、干跑 `fields`/`normalized`、详情任务、`/results` 字段）、`apps/pc/src/main/crawler/render-bridge.ts`（待建）、`apps/pc/src/main/crawler/supervisor.ts`（env 注入）、`apps/pc/src/main/library/merge.ts`（合并写回）、`apps/pc/src/renderer/pages/{crawler,recipes}` 两个页面；不含 Android 侧。
 > **依据件**：`docs/prds/20261224123941-p5-1-crawler-render/index.md`（唯一需求源，已定稿）；字段形状只读参考同目录 `demo-code.md`（配方 v2 全文、干跑响应、渲染桥契约、期望 `normalized` 关键值）；上游已交付 P5 的 `docs/prds/20261224080625-p5-crawler-subtitle/index.md` 与 `testcase.md`（写法与表头沿用）；原始验证件 `docs/prds/20261224080625-p5-crawler-subtitle/artifacts/spike/recipe-run-movie.json`、`recipe-run-series.json`。
-> **交付签名**：testcase｜senior-sdet｜正文基线 `72070a1`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
+> **交付签名**：testcase｜senior-sdet｜正文基线 `e16049a`｜证据 `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` 末行 `check 全部通过`（exit 0，交付门实跑回填）
 > **执行环境**：Windows 10/11 + PowerShell 5 + Node 24 + pnpm；测试入口是各包 `scripts.test` 的 `node --test`（`apps/crawler/package.json:11`「"test": "node --test"」、`apps/pc/package.json:20`「"test": "node --test"」），Node 24 直跑 `.ts`（现成例：`apps/crawler/test/smoke.test.ts:1`「import test from 'node:test'」）；`apps/pc` 测试在 `node --test` 下**没有 Electron 运行时**（`apps/pc/package.json:20`），故一切渲染用例注入 fake `Renderer`。
 
 ---
@@ -96,7 +96,7 @@
 | R-25 | 确认 → 合并：只写 `library_ip.title` / `year`，`dataVersion:library` 只增（本例 +1）；单事务内「写库 → 写 override → 建分片」 | F-5；V-6；§0 Q-4；§2 目标 5；`index.md:194`「确认合并后资源库页标题为 `肖申克的救赎` / `九门` 且 `dataVersion` 增加」；`index.md:20`「A：沿用 P5 的 Q-3，只写 `title`/`year`」；`apps/pc/src/main/library/merge.ts:85`「const update = db.prepare('UPDATE library_ip SET title = ?, year = ?, updated_at = ? WHERE id = ?')」；`apps/pc/src/main/library/shards.ts:86`「const previousVersion = Number(readMetaValue(db, 'dataVersion:library') ?? '0')」；`apps/pc/src/main/library/shards.ts:146`「setMetaValue(db, `dataVersion:library`, String(version))」 |
 | R-26 | 详情任务失败面：渲染超时 / 挑战页 → 该条结果标 `pending` 并留原因，不写 `failed`、不重试；任一必填字段为空时结果标 `pending` 并在待确认列表给原因 | F-5；V-5；§6 风险「选择器随站点改版失效」；`index.md:207`「任务里字段缺失率超阈值（任一必填字段为空）时结果标 `pending` 并在待确认列表给出原因」；`demo-code.md:174`「该条结果标 `pending` 并留原因；不重试」；`apps/crawler/src/job/scheduler.ts:44`「function insertResult(」（现状一律写 `pending`） |
 | R-27 | 配方库页 v2 体验：可粘贴 / 导入 v2 配方、试跑出字段面板（`directors` 与 `cast` 两行），保存后能直接用于「新建抓取」；试跑不落库 | F-7；V-7；§2 目标 6；§4 B4；`index.md:195`「断言页面存在 v2 字段面板容器、试跑成功时渲染 `directors` 与 `cast` 两行」；`index.md:161`「`cd apps\pc; node --test` 页面用例全绿 + 截图与 `artifacts/spike/*.png` 对照」；`apps/pc/src/renderer/pages/recipes/recipes.js:143`「el('trial-samples').innerHTML = samples.map((s) => `<li>${s.title} ${s.year ?? ''}</li>`).join('')」 |
-| R-28 | v2 导入校验沿用旧行为不回归：只收 `.yaml/.yml/.json`、> 256 KB 拒、非 UTF-8 拒、多文档拒、`id` 冲突给覆盖 / 副本 | F-7；V-7；§4 B4；`index.md:161`「配方库页 v2 体验：粘贴/导入 v2 配方、试跑字段面板、`.json` 导入校验」；`apps/pc/test/recipes-page.test.ts:52`「test('P5.1 TC-B4-06 import rejects oversize and non-utf8', () => {」（旧断言不得破）；`apps/pc/test/recipes-page.test.ts:87`「test('P5.1 TC-B4-07 save disabled on invalid, id readonly when editing', () => {」 |
+| R-28 | v2 导入校验沿用旧行为不回归：只收 `.yaml/.yml/.json`、> 256 KB 拒、非 UTF-8 拒、多文档拒、`id` 冲突给覆盖 / 副本 | F-7；V-7；§4 B4；`index.md:161`「配方库页 v2 体验：粘贴/导入 v2 配方、试跑字段面板、`.json` 导入校验」；`apps/pc/test/recipes-page.test.ts:52`「test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {」（旧断言不得破）；`apps/pc/test/recipes-page.test.ts:87`「test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {」 |
 | R-29 | 既有链路不回归：http 引擎、v1 配方、字幕链路、合并全绿；两个包各自的 `node --test` 末行 `# fail 0` | F-8；V-8；§4 B0–B4 回滚列；`index.md:178`「F-8｜既有链路不回归（http 引擎、v1 配方、字幕、合并）」；`index.md:196`「`cd apps\crawler; node --test` → 末行 `# fail 0`；`cd apps\pc; node --test` → 末行 `# fail 0`」；`apps/crawler/package.json:11`「"test": "node --test"」；`apps/pc/package.json:20`「"test": "node --test"」 |
 | R-30 | 交付门：仓库根 `pnpm check` 末行 `check 全部通过`；改了生成源未 `pnpm gen` 时 `gen-diff` 必须红 | F-8；V-9；§5.2；`index.md:197`「`pnpm check` → 末行 `check 全部通过`」；`tools/dev/src/check.mjs:36`「  console.log('check 全部通过')」；`tools/dev/src/check.mjs:14`「{ name: 'gen-diff', cmd: 'git', args: ['diff', '--exit-code', '--', ...GENERATED_DIRS], needsTrackedGenerated: true }」 |
 | R-31 | 上线前人工抽检（V-6，不作 B3 出口）：电影 URL 出 4 张截图（干跑字段 / 建任务 / 待确认 / 资源库），剧集 URL 只出 1 张干跑字段；对照 spike JSON 关键值（电影 `year=1994`、`directors.length=1`、`cast.length=5`；剧集 `episodes=30`、`directors.length=2`） | F-6；V-6；§5.1 F-6 行「上线前抽检，不作 B3 出口」；`index.md:194`「手工：电影 URL 走「干跑字段 → 建任务 → 待确认 → 确认合并 → 资源库页」共 4 张截图，再对剧集 URL 只截 1 张干跑字段」；`index.md:176`「F-6｜应用内真实站点闭环…V-6（上线前抽检，不作 B3 出口）」；`demo-code.md:187`「\| `year` \| 1994 \| 2026 \|」；`demo-code.md:191`「\| `directors.length` \| 1 \| 2 \|」；`docs/prds/20261224080625-p5-crawler-subtitle/artifacts/spike/recipe-run-series.json:49`「    "episodes": 30,」 |
@@ -830,7 +830,7 @@
 
 - 覆盖：R-28（F-7 / V-7）
 - 批次：B4｜类型：边界｜判据来源：直引（§4 B4「粘贴/导入 v2 配方、试跑字段面板、`.json` 导入校验」`index.md:161`）
-- 前置：TC-B4-01 通过；P5 已有断言不得破：`apps/pc/test/recipes-page.test.ts:52`「test('P5.1 TC-B4-06 import rejects oversize and non-utf8', () => {」、`:87`「test('P5.1 TC-B4-07 save disabled on invalid, id readonly when editing', () => {」
+- 前置：TC-B4-01 通过；P5 已有断言不得破：`apps/pc/test/recipes-page.test.ts:52`「test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {」、`:87`「test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {」
 - 步骤：
   1. `cd d:\Seed\video-keeper\apps\pc`
   2. `node --test test/recipes-page.test.ts; $LASTEXITCODE`
@@ -893,7 +893,7 @@
 - 预期：pc 包全量末行 `# fail 0`；B1/B3 新用例在跑；P5 的页面与合并用例全绿。
 - 判据：
   - 步骤 2 末值 = `0`，输出末行含 `# fail 0`
-  - P5 用例仍绿：`crawler-pages.test.ts` 的 `P5 TC-B4-01..04`、`recipes-page.test.ts` 的 `P5.1 TC-B4-05..08`、`crawler-merge.test.ts` 的 `P5 TC-B2-08..11` 在同一轮输出里都出现且无 fail
+  - P5 用例仍绿：`crawler-pages.test.ts` 的 `P5 TC-B4-01..04`、`recipes-page.test.ts` 的 `P5 TC-B4-05..08`、`crawler-merge.test.ts` 的 `P5 TC-B2-08..11` 在同一轮输出里都出现且无 fail
   - 步骤 3/4 各命中 ≥ 1
   - 页面用例不引入 DOM 依赖（`apps/pc/package.json:7-11` 的 devDependencies 未新增 jsdom 之类；断言 `package.json` 里 devDeps 键集合不变）
   - 边界：`node --test` 在无 Electron 运行时下也能跑完（B1 全部 fake `Renderer`）
