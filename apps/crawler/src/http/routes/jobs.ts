@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
-import { isBrowserEngineEnabled } from '../../flags.ts'
+import { isBrowserEngineEnabled, isRecipeV2Enabled } from '../../flags.ts'
 import { runJob } from '../../job/scheduler.ts'
 import { getJobRow, jobCounts, pauseAll, transition, type JobAction } from '../../job/state.ts'
 import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
@@ -88,6 +88,13 @@ export function jobRoutes(engine: EngineDeps): Route[] {
         const source = getSourceRow(ctx.db, sourceId)
         if (!source) return errorReply(404, 'not_found', `配方不存在：${sourceId}`)
         const recipe = parseRecipeRow(source)
+        // 两条口径守卫：开关关闭后已入库的 v2 配方不再按 v2 跑；v2 的 http 引擎执行侧没有路径
+        if (isRecipeV2(recipe) && !isRecipeV2Enabled()) {
+          return errorReply(422, 'v2_disabled', 'v2 配方已按开关关闭（KEEPER_RECIPE_V2=0）')
+        }
+        if (isRecipeV2(recipe) && recipe.engine.type !== 'browser') {
+          return errorReply(422, 'v2_engine_unsupported', 'v2 配方暂只支持 browser 引擎')
+        }
         // S-17：v2 的 browser 默认放行；开关关掉才恢复到 415。v1 的 browser 照旧不支持
         if (isRecipeV2(recipe) && recipe.engine.type === 'browser' && !isBrowserEngineEnabled()) {
           return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎已按开关关闭，请开 KEEPER_BROWSER_ENGINE')

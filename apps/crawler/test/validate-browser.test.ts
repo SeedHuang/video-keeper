@@ -37,6 +37,19 @@ normalize:
 rate: { concurrency: 2, delayMs: 800 }
 `
 
+/** v2 + http 引擎：schema 放行，但执行侧只有 browser 有渲染通道 */
+const v2HttpYaml = `id: douban-http
+name: 豆瓣详情 http
+engine: { type: "http" }
+entry:
+  detail: { url: "{{url}}" }
+fields:
+  title: { from: "css", selector: "h1 span" }
+normalize:
+  target: auto
+rate: { concurrency: 2, delayMs: 800 }
+`
+
 /** 预算 1 + 0 + 5000 = 5001ms：竞速用例只等这个数，不真等 25s */
 const tinyBudgetYaml = v2Yaml.replace('timeoutMs: 20000', 'timeoutMs: 1')
 
@@ -142,6 +155,69 @@ test('P5.1 TC-B2-02 source engine is browser string for v2 recipe', async () => 
     const one = await post('GET', '/sources/douban-subject')
     assert.equal(one.body.engine, 'browser', 'GET /sources/:id: source engine is browser string')
     assert.equal(typeof one.body.engine, 'string', 'engine 不能是对象（否则渲染层显示 [object Object]）')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B2-02 v2 disabled by flag returns 422', async () => {
+  // KEEPER_RECIPE_V2=0：已入库的 v2 配方不得再从两个入口按 v2 跑
+  let renders = 0
+  const h = await startHarness({
+    render: async () => {
+      renders += 1
+      return { ok: true as const, raw: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 10 }
+    },
+  })
+  try {
+    const post = client(h)
+    assert.equal((await post('POST', '/sources', { yaml: v2Yaml })).status, 200, 'v2 配方可落库')
+    const dry = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
+    assert.equal(dry.status, 200, '开关开时干跑放行')
+    process.env.KEEPER_RECIPE_V2 = '0'
+    const rendersBefore = renders
+    const resultsBefore = h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n
+
+    const dryOff = await post('POST', '/sources/validate', { sourceId: 'douban-subject', url: DETAIL_URL })
+    assert.equal(dryOff.status, 422, 'v2 disabled by flag returns 422')
+    assert.equal(dryOff.body.error, 'v2_disabled')
+    assert.match(String(dryOff.body.message ?? ''), /KEEPER_RECIPE_V2=0/)
+
+    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: DETAIL_URL, draftId: dry.body.draftId })
+    assert.equal(job.status, 422, 'v2 disabled by flag returns 422（建任务）')
+    assert.equal(job.body.error, 'v2_disabled')
+    assert.equal(renders, rendersBefore, '没有调渲染器')
+    assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, resultsBefore, '没有落结果行')
+  } finally {
+    delete process.env.KEEPER_RECIPE_V2
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B2-02 v2 http engine rejected', async () => {
+  // v2 的 engine 收对象，但执行侧只认 browser：http 形态必须在入口就 422，不能落假失败行
+  let renders = 0
+  const h = await startHarness({
+    render: async () => {
+      renders += 1
+      return { ok: true as const, raw: { title: ['肖申克的救赎'] }, finalUrl: DETAIL_URL, durationMs: 10 }
+    },
+  })
+  try {
+    const post = client(h)
+    assert.equal((await post('POST', '/sources', { yaml: v2HttpYaml })).status, 200, 'v2 http 配方按 schema 可落库')
+    const resultsBefore = h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n
+
+    const dry = await post('POST', '/sources/validate', { sourceId: 'douban-http', url: DETAIL_URL })
+    assert.equal(dry.status, 422, 'v2 http engine rejected')
+    assert.equal(dry.body.error, 'v2_engine_unsupported')
+    assert.match(String(dry.body.message ?? ''), /只支持 browser/)
+
+    const job = await post('POST', '/jobs', { sourceId: 'douban-http', url: DETAIL_URL, draftId: 'draft-x' })
+    assert.equal(job.status, 422, 'v2 http engine rejected（建任务）')
+    assert.equal(job.body.error, 'v2_engine_unsupported')
+    assert.equal(renders, 0, '没有调渲染器')
+    assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, resultsBefore, '没有落结果行')
   } finally {
     await h.close()
   }

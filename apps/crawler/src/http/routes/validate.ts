@@ -1,7 +1,7 @@
 import { getSourceRow, parseRecipeRow } from '../../db/sources.ts'
 import { buildFields, normalizeFromRender } from '../../engine/browser.ts'
 import { dryRun, dryRunTimeoutFor, withTimeout } from '../../engine/runner.ts'
-import { isBrowserEngineEnabled } from '../../flags.ts'
+import { isBrowserEngineEnabled, isRecipeV2Enabled } from '../../flags.ts'
 import { isRecipeV2, type Recipe, type RecipeV2 } from '../../recipe/schema.ts'
 import { checkRecipeObject, checkRecipeText } from '../../recipe/validate.ts'
 import { errorReply, type EngineDeps, type Route } from '../types.ts'
@@ -55,8 +55,16 @@ export function validateRoute(engine: EngineDeps): Route {
         }
       }
 
+      // 两条口径守卫：开关关闭后已入库的 v2 配方不再按 v2 跑；v2 的 http 引擎执行侧没有路径
+      if (isRecipeV2(recipe) && !isRecipeV2Enabled()) {
+        return errorReply(422, 'v2_disabled', 'v2 配方已按开关关闭（KEEPER_RECIPE_V2=0）')
+      }
+      if (isRecipeV2(recipe) && recipe.engine.type !== 'browser') {
+        return errorReply(422, 'v2_engine_unsupported', 'v2 配方暂只支持 browser 引擎')
+      }
+
       // v2 的 browser 配方走渲染通道（S-18）：桥的失败码原样透传，不吞成 E_INTERNAL
-      if (isRecipeV2(recipe) && recipe.engine.type === 'browser') {
+      if (isRecipeV2(recipe)) {
         // S-17 回滚开关：关掉时恢复到「不支持」，不放行干跑
         if (!isBrowserEngineEnabled()) {
           return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎已按开关关闭，请开 KEEPER_BROWSER_ENGINE')
@@ -118,9 +126,6 @@ export function validateRoute(engine: EngineDeps): Route {
       }
 
       // 干跑这条路径仍只吃 v1 形态（list）：v2 的 engine 是对象、没有 list，不能落到 dryRun
-      if (isRecipeV2(recipe)) {
-        return errorReply(415, 'E_UNSUPPORTED', 'v2 配方暂只支持 browser 引擎的干跑')
-      }
       // v1 的 browser 没有 wait，继续按不支持处理
       if (recipe.engine === 'browser') {
         return errorReply(415, 'E_UNSUPPORTED', 'browser 引擎尚未实装，请改用 http')
