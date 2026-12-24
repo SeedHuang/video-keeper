@@ -40,6 +40,7 @@ function startJob(
     recipe: snapshot,
     entryUrl: opts.entryUrl,
     fetch: engine.fetch,
+    render: engine.render,
     sleep: engine.sleep,
     now: opts.now,
     candidates: engine.candidates,

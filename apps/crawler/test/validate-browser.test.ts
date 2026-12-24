@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { startHarness, client, validRecipeYaml } from './support.ts'
+import { startHarness, client, jobById, validRecipeYaml, waitFor } from './support.ts'
 import { compileRecipeScript, runBrowser } from '../src/engine/browser.ts'
 import { dryRunTimeoutFor } from '../src/engine/runner.ts'
 import { normalizeRecipe } from '../src/recipe/normalize.ts'
@@ -96,6 +96,14 @@ test('P5.1 TC-B2-02 job creation for v2 browser passes by default', async () => 
     assert.equal(job.status, 200, '建任务不再 415')
     assert.equal(job.body.error, undefined, 'no E_UNSUPPORTED')
     assert.equal(typeof job.body.id, 'string', '任务已建')
+    // 建任务会异步跑详情任务并写库：等它到终态再关库，避免关库竞态（P5.1 Task 10）
+    const jobId = job.body.id as string
+    assert.equal(
+      await waitFor(() => ['done', 'paused', 'failed'].includes(String(jobById(h.db, jobId)?.state))),
+      true,
+      '任务到终态',
+    )
+    assert.equal(jobById(h.db, jobId)?.state, 'done', 'v2 详情任务跑完')
   } finally {
     await h.close()
   }
