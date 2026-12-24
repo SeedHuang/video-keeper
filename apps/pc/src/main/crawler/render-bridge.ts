@@ -13,10 +13,14 @@ export interface RenderBridgeOptions {
   /** 缺省随机生成；只经 env 交给 sidecar，不落盘、不进日志 */
   token?: string
   host?: string
+  /** 单页上限：`wait.timeoutMs` 超过它一律 400（S-32），缺省 20s */
   pageTimeoutMs?: number
   scriptMaxBytes?: number
-  /** 注入点：日志只记 method/path/status，不记 Authorization */
-  logger?: (line: { method: string; path: string; status: number }) => void
+  /**
+   * 注入点：日志只记 method/path/status；`error` 仅在 `dispose()` 自身抛错时出现，
+   * 用来留痕又不覆盖本次渲染的结果码
+   */
+  logger?: (line: { method: string; path: string; status: number; error?: string }) => void
 }
 
 export interface RenderBridge {
@@ -28,6 +32,14 @@ export interface RenderBridge {
 }
 
 const LOOPBACK = '127.0.0.1'
+/** 单页上限 20s（S-32） */
+const DEFAULT_PAGE_TIMEOUT_MS = 20000
+
+type RenderFailureCode = 'E_RENDER_TIMEOUT' | 'E_RENDER_BLOCKED' | 'E_RENDER_FAILED'
+
+type RenderOutcome =
+  | { ok: true; result: unknown; finalUrl: string; title: string }
+  | { ok: false; code: RenderFailureCode; message: string; finalUrl: string; title: string }
 
 function jsonText(body: unknown): string | null {
   try {
@@ -96,6 +108,50 @@ function readJson(req: IncomingMessage, limit: number): Promise<Record<string, u
   })
 }
 
+/** 超时只等 `timeoutMs`，到点回 null（不抛），让状态码走 `E_RENDER_TIMEOUT` */
+function withTimeout<T>(task: Promise<T>, timeoutMs: number): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), timeoutMs)
+    timer.unref?.()
+    task.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (err) => {
+        clearTimeout(timer)
+        reject(err)
+      },
+    )
+  })
+}
+
+/** 挑战页判定看主机名前缀 `sec.`（S-12），与路径、协议无关 */
+function isChallengeUrl(finalUrl: string): boolean {
+  try {
+    return new URL(finalUrl).hostname.startsWith('sec.')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 串行队列长度 1（S-13）：`tail` 链保证前一次 `finally`（含 dispose）之后才轮到下一次。
+ * `tail` 吞掉失败，某次请求抛错不会把队列永久卡死。
+ */
+function createRenderQueue() {
+  let tail: Promise<unknown> = Promise.resolve()
+  return function enqueue<T>(task: () => Promise<T>): Promise<{ queuedMs: number; value: T }> {
+    const queuedAt = Date.now()
+    const run = tail.then(async () => {
+      const queuedMs = Date.now() - queuedAt
+      return { queuedMs, value: await task() }
+    })
+    tail = run.catch(() => undefined)
+    return run
+  }
+}
+
 /**
  * 主进程渲染桥：只绑回环，只注册 `POST /render`（S-08）。
  * 每次请求由 `renderer` 新建一个隐藏窗口，`finally` 里销毁（S-14）。
@@ -108,18 +164,20 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
   }
   const token = opts.token ?? randomBytes(24).toString('hex')
   const scriptMaxBytes = opts.scriptMaxBytes ?? 65536
+  const pageTimeoutMs = opts.pageTimeoutMs ?? DEFAULT_PAGE_TIMEOUT_MS
   const bodyMaxBytes = scriptMaxBytes + 4096
   const log = opts.logger ?? (() => {})
   const renderer = opts.renderer
+  const enqueue = createRenderQueue()
 
   const server = createServer((req, res) => {
     const method = req.method ?? ''
     const path = (req.url ?? '/').split('?')[0]
     // 日志一律在响应写出之后记：避免「日志说成功、客户端没收到」
-    const reply = (status: number, body: unknown): void => {
+    const reply = (status: number, body: unknown, error?: string): void => {
       try {
         if (send(res, status, body)) {
-          log({ method, path, status })
+          log(error === undefined ? { method, path, status } : { method, path, status, error })
           return
         }
         // 序列化失败（BigInt / 循环引用）降级成固定错误体，不静默当成功
@@ -143,7 +201,7 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
       try {
         raw = await readJson(req, bodyMaxBytes)
       } catch (err) {
-        reply(400, { error: 'E_RENDER_BAD_REQUEST', message: messageOf(err) })
+        reply(400, { ok: false, code: 'E_RENDER_BAD_REQUEST', message: messageOf(err), queuedMs: 0 })
         return
       }
       const url = typeof raw.url === 'string' ? raw.url : ''
@@ -152,31 +210,84 @@ export async function createRenderBridge(opts: RenderBridgeOptions): Promise<Ren
         ? { selector: String(waitRaw.selector ?? ''), timeoutMs: Number(waitRaw.timeoutMs ?? 0) }
         : { selector: '', timeoutMs: 0 }
       const script = typeof raw.script === 'string' ? raw.script : ''
-      if (Buffer.byteLength(script) > scriptMaxBytes) {
-        reply(400, { error: 'E_RENDER_BAD_REQUEST', message: `script 不得超过 ${scriptMaxBytes} 字节` })
+      const invalid =
+        !/^https?:\/\//.test(url)
+          ? 'url 必须是 http / https'
+          : wait.selector.trim() === ''
+            ? 'wait.selector 不得为空'
+            : !(wait.timeoutMs > 0) || wait.timeoutMs > pageTimeoutMs
+              ? `wait.timeoutMs 必须在 1–${pageTimeoutMs} 之间`
+              : script.trim() === ''
+                ? 'script 不得为空'
+                : Buffer.byteLength(script) > scriptMaxBytes
+                  ? `script 不得超过 ${scriptMaxBytes} 字节`
+                  : ''
+      if (invalid !== '') {
+        reply(400, { ok: false, code: 'E_RENDER_BAD_REQUEST', message: invalid, queuedMs: 0 })
         return
       }
 
+      // startedAt 取入队前，durationMs 里扣掉 queuedMs：排队时间不算渲染耗时
       const startedAt = Date.now()
-      let page: { finalUrl: string; title: string } | null = null
-      let result: unknown = null
-      try {
+      const { queuedMs, value } = await enqueue(async () => {
+        let page: { finalUrl: string; title: string } | null = null
+        let outcome: RenderOutcome
+        let disposeError: string | undefined
         try {
-          page = await renderer.load(url, wait)
-          result = await renderer.eval(script)
+          page = await withTimeout(renderer.load(url, wait), wait.timeoutMs)
+          if (page === null) {
+            outcome = {
+              ok: false,
+              code: 'E_RENDER_TIMEOUT',
+              message: `等待 ${wait.selector} 超时（timeoutMs=${wait.timeoutMs}）`,
+              finalUrl: '',
+              title: '',
+            }
+          } else if (isChallengeUrl(page.finalUrl)) {
+            outcome = {
+              ok: false,
+              code: 'E_RENDER_BLOCKED',
+              message: '站点要求人工验证，已停止该任务',
+              finalUrl: page.finalUrl,
+              title: page.title,
+            }
+          } else {
+            outcome = { ok: true, result: await renderer.eval(script), finalUrl: page.finalUrl, title: page.title }
+          }
+        } catch (err) {
+          outcome = {
+            ok: false,
+            code: 'E_RENDER_FAILED',
+            message: messageOf(err),
+            finalUrl: page === null ? '' : page.finalUrl,
+            title: page === null ? '' : page.title,
+          }
         } finally {
-          await renderer.dispose() // 每次 /render 新建，请求结束即销毁（S-14）
+          try {
+            await renderer.dispose() // 每次 /render 新建，请求结束即销毁（S-14）
+          } catch (err) {
+            // 销毁自身抛错只留日志：不能覆盖本次的渲染结果与错误码
+            disposeError = messageOf(err)
+          }
         }
-      } catch (err) {
-        reply(500, { error: 'E_RENDER_FAILED', message: messageOf(err) })
-        return
-      }
-      reply(200, {
-        ok: true,
-        result,
-        finalUrl: page === null ? '' : page.finalUrl,
-        durationMs: Date.now() - startedAt,
+        return { outcome, disposeError }
       })
+
+      const durationMs = Date.now() - startedAt - queuedMs
+      reply(
+        200,
+        value.outcome.ok
+          ? { ok: true, result: value.outcome.result, finalUrl: value.outcome.finalUrl, durationMs, queuedMs }
+          : {
+              ok: false,
+              code: value.outcome.code,
+              message: value.outcome.message,
+              finalUrl: value.outcome.finalUrl,
+              title: value.outcome.title,
+              queuedMs,
+            },
+        value.disposeError,
+      )
     })().catch((err: unknown) => {
       // 兜底：逃逸异常一律回 500，不能变成 unhandledRejection（Node 24 默认直接结束主进程）
       if (res.headersSent) return
