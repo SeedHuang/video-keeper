@@ -287,6 +287,52 @@ describe('TC-039 深链 ?tab=pending 一次到位', () => {
   })
 })
 
+describe('P5.1 TC-B3-03 待确认行人员列', () => {
+  it('导演与演员拼进人员格（导演：…；演员：… · …）；两段都空时整格给 —', async () => {
+    stubCrawler((url) => {
+      if (url.includes('/api/crawler/results')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 'r-people',
+              title: '有人物影片',
+              year: 2024,
+              confidence: 0.9,
+              matchStatus: 'pending',
+              matchedIpId: 'ip1',
+              sourceUrl: 'https://example.com/1',
+              directors: [{ name: '某导演' }],
+              cast: [{ actor: '某演员', character: '某角色' }],
+              failed: false,
+            },
+            {
+              id: 'r-empty',
+              title: '无人物影片',
+              year: 2024,
+              confidence: 0.5,
+              matchStatus: 'pending',
+              matchedIpId: 'ip2',
+              sourceUrl: 'https://example.com/2',
+              directors: [],
+              cast: [],
+              failed: false,
+            },
+          ],
+          total: 2,
+        })
+      }
+      return null
+    })
+
+    renderAt('/crawler?tab=pending')
+    const peopleRow = await screen.findByTestId('crawler.row.r-people')
+    // 人员格是第 4 列（选择 / 片名 / 匹配 IP / 人员 / 置信度 / 状态 / 操作）
+    expect(within(peopleRow).getAllByRole('cell')[3]).toHaveTextContent('导演：某导演；演员：某演员 · 某角色')
+    const emptyRow = screen.getByTestId('crawler.row.r-empty')
+    expect(within(emptyRow).getAllByRole('cell')[3].textContent).toBe('—')
+  })
+})
+
 describe('TC-040 非法/空 tab 落任务 Tab', () => {
   it('?tab=not-a-tab 与 ?tab= 都落 jobs，不抛错、console.error 0', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})

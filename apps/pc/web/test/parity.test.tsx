@@ -146,7 +146,7 @@ export function missingMessage(row: Row): string {
   return `缺 ${row.testid}（oldId=${row.oldId}，page=${row.page}，kind=${row.kind}）`
 }
 
-/** 与 gen-parity.mjs 一致的文本规范化：折叠空白为单空格并 trim */
+/** 文本规范化：折叠空白为单空格并 trim。生成脚本已随旧渲染层删除（可取回本地 tag p5-2-b4-rollback），本文件规范化口径与当时脚本一致 */
 export function normalizeText(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim()
 }
