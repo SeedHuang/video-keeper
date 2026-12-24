@@ -175,10 +175,10 @@
 ## Task 13: provider 接口 + assrt 三方法（B3）
 
 **目的**：上层只认 provider 契约，token 只出现在请求参数，换 provider 不改队列。**文件**：`apps/crawler/src/subtitle/provider.ts`、`src/subtitle/providers/assrt.ts`、`apps/crawler/test/assrt.test.ts`（建）
-- [ ] `SubtitleProvider` 只含 `needsToken` / `limitPerMin` / `quota` / `languages` / `search` / `detail` / `download`，assrt `limitPerMin = 5`（S-44）
-- [ ] `assrt.ts` 实装三方法、凭证从构造函数注入；`token=` 只出现在请求参数，返回体与落库行 token 命中 0（S-44）
-- [ ] `apps/crawler/src` 内 `provider === 'assrt'` 一类分支命中 0，队列不 import `providers/assrt`（S-45）
-- [ ] `assrt.test.ts`（fake fetch）断言名 `three methods implemented` / `token only in request` / `no provider branch upstream` / `provider declares capabilities`
+- [x] `SubtitleProvider` 只含 `needsToken` / `limitPerMin` / `quota` / `languages` / `search` / `detail` / `download`，assrt `limitPerMin = 5`（S-44）
+- [x] `assrt.ts` 实装三方法、凭证从构造函数注入；`token=` 只出现在请求参数，返回体与落库行 token 命中 0（S-44）
+- [x] `apps/crawler/src` 内 `provider === 'assrt'` 一类分支命中 0，队列不 import `providers/assrt`（S-45）
+- [x] `assrt.test.ts`（fake fetch）断言名 `three methods implemented` / `token only in request` / `no provider branch upstream` / `provider declares capabilities`
 
 **验收**：`cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` → `0`；`Select-String -Path .\apps\crawler\src -Include *.ts -Recurse -Pattern "provider === 'assrt'"` → 0 命中
 **完成判据**：TC-B3-04 / TC-B3-05 / TC-B3-06；**回滚**：删 `providers/assrt.ts` 与契约，字幕队列不启用
@@ -277,7 +277,7 @@
 | B2 | Task 10 待确认 / 批量确认 | 已完成 | `cd apps\crawler; node --test test/confirm.test.ts; $LASTEXITCODE` |
 | B2 | Task 11 合并进 `ipinfo` | 已完成 | `cd apps\pc; node --test test/crawler-merge.test.ts; $LASTEXITCODE` |
 | B2 | Task 12 `/api/crawler/*` 转发 | 已完成 | `Select-String -Path .\apps\pc\src\main -Include *.ts -Recurse -Pattern 'crawler\.db'` → 不含 `DatabaseSync(` |
-| B3 | Task 13 provider + assrt | 待做 | `cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` |
+| B3 | Task 13 provider + assrt | 已完成 | `cd apps\crawler; node --test test/assrt.test.ts; $LASTEXITCODE` |
 | B3 | Task 14 入队 / 缓存 / 令牌桶 | 待做 | `cd apps\crawler; node --test test/subtitle-enqueue.test.ts; $LASTEXITCODE`；`node --test test/quota.test.ts; $LASTEXITCODE` |
 | B3 | Task 15 打分 / 落盘 / ZIP / 物料 | 待做 | `cd apps\crawler; node --test test/subtitle-score.test.ts; $LASTEXITCODE`；`node --test test/subtitle-bind.test.ts; $LASTEXITCODE` |
 | B3 | Task 16 失败分类与重试 | 待做 | `cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` |
