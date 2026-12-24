@@ -134,10 +134,26 @@ export function validateRecipe(input: unknown): SchemaResult {
   if (match !== undefined && typeof match !== 'string') add('match', 'match 必须是字符串')
 
   const engine = input.engine
+  const entryRaw = input.entry
+  // v2 形态的判据：写了 `entry` 或把 `engine` 写成对象（v1 的 engine 恒为字符串）
+  const v2Form = v2 && (entryRaw !== undefined || isRecord(engine))
+  const entryOk = v2Form && isRecord(entryRaw) && isRecord(entryRaw.detail) && nonEmptyString(entryRaw.detail.url)
+  if (v2Form && !entryOk) add('entry', 'entry.detail.url 必填')
+  const useList = !v2Form || !entryOk
+  if (v2Form && entryOk && isRecord(input.list)) add('entry', 'list 与 entry.detail 必须恰好出现一个')
+
   if (typeof engine === 'string') {
-    if (!(RECIPE_ENGINES as readonly string[]).includes(engine)) add('engine', `engine 只能是 ${RECIPE_ENGINES.join(' / ')}`)
+    if (!(RECIPE_ENGINES as readonly string[]).includes(engine)) {
+      add('engine', `engine 只能是 ${RECIPE_ENGINES.join(' / ')}`)
+    } else if (v2Form && engine === 'browser') {
+      // v2 的 browser 必须带 wait，字符串写法给不出 wait，故不合成 `{ type: 'browser' }`
+      add('engine.wait', 'browser 引擎必须给 wait.selector 与 wait.timeoutMs')
+    }
   } else if (isRecord(engine) && (engine.type === 'http' || engine.type === 'browser')) {
-    if (engine.type === 'browser') {
+    if (!v2) {
+      // 回滚：开关关闭时对象形态不认，免得对象 engine 被当成 v1 `Recipe` 的字符串引擎
+      add('engine', `engine 只能是 ${RECIPE_ENGINES.join(' / ')}`)
+    } else if (engine.type === 'browser') {
       const wait = engine.wait
       if (!isRecord(wait)) {
         add('engine.wait', 'browser 引擎必须给 wait.selector 与 wait.timeoutMs')
@@ -149,14 +165,6 @@ export function validateRecipe(input: unknown): SchemaResult {
   } else {
     add('engine', `engine 只能是 ${RECIPE_ENGINES.join(' / ')} 或 { type, wait }`)
   }
-
-  const entryRaw = input.entry
-  // v2 形态的判据：写了 `entry` 或把 `engine` 写成对象（v1 的 engine 恒为字符串）
-  const v2Form = v2 && (entryRaw !== undefined || isRecord(engine))
-  const entryOk = v2Form && isRecord(entryRaw) && isRecord(entryRaw.detail) && nonEmptyString(entryRaw.detail.url)
-  if (v2Form && !entryOk) add('entry', 'entry.detail.url 必填')
-  const useList = !v2Form || !entryOk
-  if (v2Form && entryOk && isRecord(input.list)) add('entry', 'list 与 entry.detail 必须恰好出现一个')
 
   const list = input.list
   let listUrl = ''
@@ -210,7 +218,6 @@ export function validateRecipe(input: unknown): SchemaResult {
       if (v2Form) {
         if (typeof rawField.from !== 'string' || !(FIELD_V2_FROM as readonly string[]).includes(rawField.from)) {
           add(`${at}.from`, `取数方式只能是 ${FIELD_V2_FROM.join(' / ')}`)
-          continue
         }
         for (const [i, rawTransform] of (Array.isArray(rawField.transforms) ? rawField.transforms : []).entries()) {
           const transform = String(rawTransform)

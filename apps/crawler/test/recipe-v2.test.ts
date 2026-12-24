@@ -64,6 +64,42 @@ test('P5.1 TC-B0-02 unknown transform keyPath', () => {
   if (!noKey.ok) assert.ok(noKey.errors.some((e) => e.keyPath === 'fields.characters.key'))
 })
 
+test('P5.1 TC-B0-02 unknown transform name keyPath', () => {
+  // 白名单外的变换名（`takeLatin` 属 demo 清单，实现清单里没有）落在第 0 项
+  const bad = checkRecipeObject({
+    ...v2Sample,
+    fields: { ...v2Sample.fields, title: { from: 'css', selector: 'h1', transforms: ['takeLatin'] } },
+  })
+  assert.equal(bad.ok, false)
+  if (!bad.ok) assert.ok(bad.errors.some((e) => e.keyPath === 'fields.title.transforms[0]'), 'unknown transform name keyPath')
+})
+
+test('P5.1 TC-B0-02 multi errors collected', () => {
+  const many = checkRecipeObject({
+    ...v2Sample,
+    fields: {
+      title: { from: 'regex', selector: 'h1', transforms: ['takeLatin'], pattern: '(', type: 'percent' },
+      poster: { from: 'attr', selector: '#mainpic img' },
+    },
+  })
+  assert.equal(many.ok, false)
+  if (!many.ok) {
+    assert.ok(many.errors.length >= 3, `errors 一次收齐多条：${many.errors.length}`)
+    for (const keyPath of ['fields.title.from', 'fields.title.transforms[0]', 'fields.title.pattern', 'fields.title.type']) {
+      assert.ok(many.errors.some((e) => e.keyPath === keyPath), `同一字段内不短路：${keyPath}`)
+    }
+  }
+})
+
+test('P5.1 TC-B0-02 string browser engine rejected in v2', () => {
+  // v2 的 browser 必须给 wait；字符串写法合成不出 wait，直接拒，不许降级成 { type: 'browser' }
+  const bad = checkRecipeObject({ ...v2Sample, engine: 'browser' })
+  assert.equal(bad.ok, false)
+  if (!bad.ok) {
+    assert.ok(bad.errors.some((e) => e.keyPath === 'engine' || e.keyPath === 'engine.wait'), 'string browser engine rejected')
+  }
+})
+
 test('P5.1 TC-B0-04 attr both spellings same value', () => {
   // `findElements` 是极简选择器：只认有闭合标签的元素，故快照写成成对形态（`<img …></img>`）
   const snapshot = '<img id="mainpic" src="https://img.example.com/p.jpg"></img>'
@@ -93,6 +129,24 @@ test('P5.1 TC-B0-05 v2 off falls back to v1', () => {
     const checked = checkRecipeObject(v2Sample)
     assert.equal(checked.ok, false)
     if (!checked.ok) assert.ok(checked.errors.some((e) => e.keyPath === 'list'), 'v2 off falls back to v1')
+  } finally {
+    delete process.env.KEEPER_RECIPE_V2
+  }
+})
+
+test('P5.1 TC-B0-05 v2 off rejects object engine', () => {
+  // 开关关闭时对象形态不认：否则对象 engine 会被塞进 v1 Recipe，下游 `engine === 'browser'` 恒 false
+  process.env.KEEPER_RECIPE_V2 = '0'
+  try {
+    const v1Shape = {
+      ...v2Sample,
+      entry: undefined,
+      list: { url: 'https://example.com/l?page={page}', item: '.item' },
+      fields: { title: { from: 'css', selector: 'h1' } },
+    }
+    const checked = checkRecipeObject(v1Shape)
+    assert.equal(checked.ok, false, 'v2 off rejects object engine')
+    if (!checked.ok) assert.ok(checked.errors.some((e) => e.keyPath === 'engine'), 'v2 off rejects object engine')
   } finally {
     delete process.env.KEEPER_RECIPE_V2
   }
