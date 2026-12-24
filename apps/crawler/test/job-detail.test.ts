@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import type { RenderOutcome } from '../src/engine/browser.ts'
 import { client, jobById, startHarness, waitFor, type Harness, type Reply } from './support.ts'
 
 const v2Yaml = `id: douban-subject
@@ -36,6 +37,7 @@ const URL_EMPTY_TITLE = 'https://movie.douban.com/subject/1291546/'
 const URL_FIVE = 'https://movie.douban.com/subject/1292063/'
 const URL_MIXED = 'https://movie.douban.com/subject/1295644/'
 const URL_BLOCKED = 'https://movie.douban.com/subject/1292001/'
+const URL_CANCEL = 'https://movie.douban.com/subject/1291843/'
 
 type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
 
@@ -132,9 +134,12 @@ test('P5.1 TC-B3-05 timeout result stays pending', async () => {
     assert.ok(result !== undefined, '超时也留一条结果')
     assert.equal((result as { match_status: string }).match_status, 'pending', 'timeout result stays pending')
     assert.equal((result as { payload_json: string }).payload_json.includes('E_RENDER_TIMEOUT'), true, '原因写进 payload')
-    const jobRow = jobById(h.db, jobId) as { state: string; error: string | null }
+    const payload = payloadOf(h, jobId)
+    assert.equal(payload.failed, true, '失败行带 failed 标记供 /results 过滤')
+    const jobRow = jobById(h.db, jobId) as { state: string; error: string | null; done_items: number }
     assert.notEqual(jobRow.state, 'failed', '不写 failed')
     assert.equal(jobRow.state, 'done', '未达阈值任务收尾 done')
+    assert.equal(jobRow.done_items, 1, '失败占位行也算 1 条完成（1/1，不是 0/1）')
     assert.match(String(jobRow.error), /E_RENDER_TIMEOUT/, '任务行也留可读原因')
     assert.equal(renders - base, 1, 'no retry on render failure')
   } finally {
@@ -156,8 +161,9 @@ test('P5.1 TC-B3-05 empty required field stays pending with reason', async () =>
     await newSource(post)
     const jobId = await createJob(h, post, URL_EMPTY_TITLE)
 
-    const jobRow = jobById(h.db, jobId) as { state: string; error: string | null }
+    const jobRow = jobById(h.db, jobId) as { state: string; error: string | null; done_items: number }
     assert.notEqual(jobRow.state, 'failed', '渲染成功但字段空不写 failed')
+    assert.equal(jobRow.done_items, 1, '失败占位行也算 1 条完成（1/1）')
     assert.equal(resultCount(h, jobId), 1, '仍产出 1 条结果')
     const result = h.db.prepare('SELECT match_status FROM crawl_result WHERE job_id = ?').get(jobId) as {
       match_status: string
@@ -165,6 +171,7 @@ test('P5.1 TC-B3-05 empty required field stays pending with reason', async () =>
     assert.equal(result.match_status, 'pending', 'empty required field stays pending')
     const payload = payloadOf(h, jobId)
     assert.equal(payload.title, '')
+    assert.equal(payload.failed, true, '失败行带 failed 标记供 /results 过滤')
     assert.equal(payload.error, 'E_FIELD_EMPTY')
     assert.match(String(payload.message), /必填字段为空：title/, 'empty required field keeps readable reason')
     assert.match(String(jobRow.error), /必填字段为空/, '任务行也留可读原因')
@@ -230,8 +237,9 @@ test('P5.1 TC-B1-07 five timeouts turn paused', async () => {
 
     const fourth = jobById(h.db, jobs[3]) as { state: string }
     assert.notEqual(fourth.state, 'paused', '第 4 次仍不暂停（阈值是常量 5）')
-    const fifth = jobById(h.db, jobs[4]) as { state: string; error: string | null }
+    const fifth = jobById(h.db, jobs[4]) as { state: string; error: string | null; done_items: number }
     assert.equal(fifth.state, 'paused', 'five timeouts turn paused')
+    assert.equal(fifth.done_items, 1, '转 paused 的那条也把 done_items 置 1')
     assert.match(String(fifth.error), /连续失败 5 次/, '暂停原因含次数')
     assert.match(String(fifth.error), /E_RENDER_TIMEOUT/, '暂停原因含失败码')
   } finally {
@@ -295,8 +303,9 @@ test('P5.1 TC-B1-07 blocked stops without counting', async () => {
     const blockedId = blocked.body.id as string
     await settled(h, blockedId)
 
-    const blockedRow = jobById(h.db, blockedId) as { state: string; error: string | null }
+    const blockedRow = jobById(h.db, blockedId) as { state: string; error: string | null; done_items: number }
     assert.equal(blockedRow.state, 'paused', 'blocked 立即停任务')
+    assert.equal(blockedRow.done_items, 1, '挑战页那条也算 1 条完成（1/1）')
     assert.match(String(blockedRow.error), /站点要求人工验证/, '任务行给可读文案')
     assert.equal(renders - base, 1, 'no retry on blocked')
     const blockedResult = h.db.prepare('SELECT match_status, payload_json FROM crawl_result WHERE job_id = ?').get(blockedId) as {
@@ -305,6 +314,7 @@ test('P5.1 TC-B1-07 blocked stops without counting', async () => {
     }
     assert.equal(blockedResult.match_status, 'pending', '挑战页那条结果留 pending')
     assert.equal(blockedResult.payload_json.includes('E_RENDER_BLOCKED'), true, '挑战页那条结果带原因')
+    assert.equal((JSON.parse(blockedResult.payload_json) as { failed?: boolean }).failed, true, '挑战页那条带 failed 标记')
 
     const jobs: string[] = []
     for (let i = 0; i < 4; i += 1) {
@@ -318,6 +328,46 @@ test('P5.1 TC-B1-07 blocked stops without counting', async () => {
     }
     const fourth = jobById(h.db, jobs[3]) as { state: string }
     assert.equal(fourth.state, 'done', 'blocked 没进计数：随后 4 次超时仍不暂停')
+  } finally {
+    await h.close()
+  }
+})
+
+test('P5.1 TC-B1-05 canceled job is not flipped to paused by a render failure', async () => {
+  // 渲染 20s 窗口内用户取消：失败收尾的 UPDATE 必须带 `AND state = 'running'` 守卫，
+  // 守卫挡下时也不许补结果行（否则已取消任务会多一条 1/1 的结果）
+  let hold = false
+  let release: (outcome: RenderOutcome) => void = () => {}
+  let started: () => void = () => {}
+  const renderStarted = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  const h = await startHarness({
+    render: async () => {
+      if (!hold) return { ok: true, raw: movieRaw, finalUrl: URL_CANCEL, durationMs: 10 }
+      started()
+      return new Promise<RenderOutcome>((resolve) => {
+        release = resolve
+      })
+    },
+  })
+  try {
+    const post = client(h)
+    await newSource(post)
+    const draftId = await dryRun(post, URL_CANCEL)
+    hold = true
+    const job = await post('POST', '/jobs', { sourceId: 'douban-subject', url: URL_CANCEL, draftId })
+    const jobId = job.body.id as string
+    await renderStarted
+
+    const canceled = await post('POST', `/jobs/${jobId}/cancel`)
+    assert.equal(canceled.status, 200, '运行中可取消')
+    release({ ok: false, code: 'E_RENDER_BLOCKED', message: '站点要求人工验证' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+
+    const row = jobById(h.db, jobId) as { state: string; done_items: number }
+    assert.equal(row.state, 'canceled', 'canceled 不被失败收尾翻成 paused')
+    assert.equal(resultCount(h, jobId), 0, '被守卫挡下时不补结果行')
   } finally {
     await h.close()
   }

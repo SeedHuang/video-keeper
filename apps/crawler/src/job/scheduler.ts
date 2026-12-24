@@ -63,8 +63,19 @@ interface JobRowLite {
 }
 
 /**
+ * 失败面收尾：只有任务仍在跑（未被取消 / 暂停）才改状态、把 `done_items` 置 1（与 `total_items` 一致），
+ * 被 `state = 'running'` 守卫挡下时返回 false —— 调用方据此不写结果行，避免给已取消任务补一条结果。
+ */
+function settleFailedJob(db: DatabaseSync, jobId: string, state: 'done' | 'paused', error: string, now: number): boolean {
+  const result = db
+    .prepare("UPDATE crawl_job SET state = ?, finished_at = ?, error = ?, done_items = 1 WHERE id = ? AND state = 'running'")
+    .run(state, state === 'done' ? now : null, error, jobId)
+  return Number(result.changes) > 0
+}
+
+/**
  * S-21 / S-22 详情任务：入口 URL 只渲染一次、只落 1 条结果。
- * 失败面（超时 / 挑战页 / 必填字段为空）把该条结果留 `pending` 并带可读原因，不写 `failed`、不自动重试；
+ * 失败面（超时 / 挑战页 / 必填字段为空）把该条结果留 `pending` 并带可读原因，任务状态不写 `failed`、不自动重试；
  * `E_RENDER_TIMEOUT` 与 `E_RENDER_FAILED` 计连续失败，达阈值转 `paused`；`E_RENDER_BLOCKED` 立即停且不计数（S-12）。
  */
 async function runDetailJob(deps: RunJobDeps, recipe: RecipeV2, row: JobRowLite): Promise<RunJobResult> {
@@ -82,28 +93,28 @@ async function runDetailJob(deps: RunJobDeps, recipe: RecipeV2, row: JobRowLite)
     : ({ ok: false as const, code: 'E_RENDER_FAILED', message: '渲染通道未注入' })
 
   if (!outcome.ok) {
-    insertResult(db, jobId, deps.entryUrl, { title: '', year: null, error: outcome.code, message: outcome.message }, deps.now())
+    // S-21：失败占位行留 pending 带可读原因；`failed: true` 是给 `/results` 过滤用的稳定标记（Task 11）
+    const failedPayload = { title: '', year: null, failed: true, error: outcome.code, message: outcome.message }
     if (outcome.code === 'E_RENDER_BLOCKED') {
       renderFailures.delete(failureKey)
-      db.prepare("UPDATE crawl_job SET state = 'paused', error = ? WHERE id = ?").run('站点要求人工验证，已停止该任务', jobId)
+      if (!settleFailedJob(db, jobId, 'paused', '站点要求人工验证，已停止该任务', deps.now())) {
+        return { state: currentState(db, jobId) ?? 'missing', requests }
+      }
+      insertResult(db, jobId, deps.entryUrl, failedPayload, deps.now())
       return { state: 'paused', requests }
     }
     const failures = (renderFailures.get(failureKey) ?? 0) + 1
     renderFailures.set(failureKey, failures)
-    if (failures >= CONSECUTIVE_FAILURE_LIMIT) {
-      db.prepare("UPDATE crawl_job SET state = 'paused', error = ? WHERE id = ?").run(
-        `已自动暂停：连续失败 ${CONSECUTIVE_FAILURE_LIMIT} 次（${outcome.code}）`,
-        jobId,
-      )
-      return { state: 'paused', requests }
+    const reachedLimit = failures >= CONSECUTIVE_FAILURE_LIMIT
+    const error = reachedLimit
+      ? `已自动暂停：连续失败 ${CONSECUTIVE_FAILURE_LIMIT} 次（${outcome.code}）`
+      : `${outcome.code}：${outcome.message}`
+    // 达阈值转 paused；未达阈值任务收尾 done，不写 failed、不重试
+    if (!settleFailedJob(db, jobId, reachedLimit ? 'paused' : 'done', error, deps.now())) {
+      return { state: currentState(db, jobId) ?? 'missing', requests }
     }
-    // 未达阈值：结果留 pending 带原因，任务收尾 done，不写 failed、不重试（S-21）
-    db.prepare("UPDATE crawl_job SET state = 'done', finished_at = ?, error = ? WHERE id = ? AND state = 'running'").run(
-      deps.now(),
-      `${outcome.code}：${outcome.message}`,
-      jobId,
-    )
-    return { state: currentState(db, jobId) ?? 'done', requests }
+    insertResult(db, jobId, deps.entryUrl, failedPayload, deps.now())
+    return { state: reachedLimit ? 'paused' : 'done', requests }
   }
 
   renderFailures.delete(failureKey)
@@ -111,19 +122,17 @@ async function runDetailJob(deps: RunJobDeps, recipe: RecipeV2, row: JobRowLite)
   // targetOf 只认数值 episodes：用 normalized 后的数值覆盖 raw 里的字符串原值（Q-7）
   const target = targetOf({ ...outcome.raw, episodes: normalized.episodes }, recipe.normalize.target)
   if (normalized.title === '') {
+    if (!settleFailedJob(db, jobId, 'done', '必填字段为空：title', deps.now())) {
+      return { state: currentState(db, jobId) ?? 'missing', requests }
+    }
     insertResult(
       db,
       jobId,
       deps.entryUrl,
-      { ...normalized, target, error: 'E_FIELD_EMPTY', message: '必填字段为空：title' },
+      { ...normalized, target, failed: true, error: 'E_FIELD_EMPTY', message: '必填字段为空：title' },
       deps.now(),
     )
-    db.prepare("UPDATE crawl_job SET state = 'done', finished_at = ?, error = ? WHERE id = ? AND state = 'running'").run(
-      deps.now(),
-      '必填字段为空：title',
-      jobId,
-    )
-    return { state: currentState(db, jobId) ?? 'done', requests }
+    return { state: 'done', requests }
   }
 
   insertResult(db, jobId, deps.entryUrl, { ...normalized, target }, deps.now())
