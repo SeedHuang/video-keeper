@@ -6,7 +6,7 @@ import { dryRunTimeoutFor } from '../src/engine/runner.ts'
 import { normalizeRecipe } from '../src/recipe/normalize.ts'
 import type { RecipeV2 } from '../src/recipe/schema.ts'
 
-const DETAIL_URL = 'https://movie.douban.com/subject/1292052/'
+const DETAIL_URL = 'https://movie.example.test/subject/1292052/'
 
 const v2Yaml = `id: douban-subject
 name: 豆瓣详情
@@ -155,11 +155,11 @@ test('P5.1 TC-B2-02 v1 browser stays 415 with switch on and off', async () => {
 
 test('P5.1 TC-B2-01 browser dry run returns 200', async () => {
   const h = await startHarness({
-    render: async () => ({ ok: true, raw: { h1: ['肖申克的救赎'] }, finalUrl: 'https://movie.douban.com/subject/1292052/', durationMs: 900 }),
+    render: async () => ({ ok: true, raw: { h1: ['肖申克的救赎'] }, finalUrl: 'https://movie.example.test/subject/1292052/', durationMs: 900 }),
   })
   try {
     const post = client(h)
-    const res = await post('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
+    const res = await post('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/1292052/' })
     assert.equal(res.status, 200)
     assert.equal(res.body.error, undefined, 'no E_UNSUPPORTED')
     assert.equal(h.db.prepare('SELECT count(*) AS n FROM crawl_result').get()?.n, 0)
@@ -221,7 +221,7 @@ test('P5.1 TC-B2-01 runBrowser surfaces bridge codes', async () => {
     fields: { title: { from: 'css' as const, selector: 'h1' } },
     normalize: { target: 'auto' as const },
   }
-  const out = await runBrowser(deps, 'https://movie.douban.com/subject/1292052/', recipe, 20000)
+  const out = await runBrowser(deps, 'https://movie.example.test/subject/1292052/', recipe, 20000)
   assert.equal(out.ok, false)
   if (!out.ok) assert.equal(out.code, 'E_RENDER_TIMEOUT')
 })
@@ -390,12 +390,12 @@ test('P5.1 TC-B2-01 fields directors count 1', async () => {
     render: async () => ({
       ok: true,
       raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'], characters: ['安迪·杜佛兰', '瑞德'] },
-      finalUrl: 'https://movie.douban.com/subject/1292052/',
+      finalUrl: 'https://movie.example.test/subject/1292052/',
       durationMs: 800,
     }),
   })
   try {
-    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
+    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/1292052/' })
     assert.equal(res.body.error, undefined, 'browser dry run returns 200')
     const fields = res.body.fields as Record<string, { value?: unknown; count?: number; sample?: unknown[] }>
     assert.equal(fields.directors.count, 1, 'fields directors count 1')
@@ -423,12 +423,12 @@ test('P5.1 TC-B2-03 slow sample not timed out', async () => {
     render: async () => ({
       ok: true,
       raw: { title: ['肖申克的救赎'], directors: ['弗兰克·德拉邦特'], cast: ['蒂姆·罗宾斯', '摩根·弗里曼'] },
-      finalUrl: 'https://movie.douban.com/subject/1292052/',
+      finalUrl: 'https://movie.example.test/subject/1292052/',
       durationMs: 16000,
     }),
   })
   try {
-    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/1292052/' })
+    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/1292052/' })
     assert.equal(res.body.durationMs, 16000, '16s 样本原样回报')
     assert.equal(res.body.ok, true, 'slow sample not timed out')
     assert.notEqual(res.body.timedOut, true)
@@ -491,13 +491,13 @@ test('P5.1 TC-B2-03 queued sample counted in budget', async () => {
     render: async () => ({
       ok: true,
       raw: { title: ['九门'], directors: ['白一骢'], cast: ['陈伟霆', '张艺兴'] },
-      finalUrl: 'https://movie.douban.com/subject/26811535/',
+      finalUrl: 'https://movie.example.test/subject/26811535/',
       durationMs: 300,
       queuedMs: 8000,
     }),
   })
   try {
-    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/26811535/' })
+    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/26811535/' })
     assert.equal(res.body.ok, true, 'queued sample still ok')
     assert.equal(res.body.budget, 33000, 'queuedMs counted in budget')
   } finally {
@@ -506,9 +506,9 @@ test('P5.1 TC-B2-03 queued sample counted in budget', async () => {
 })
 
 test('P5.1 TC-B2-04 fields all keys present', async () => {
-  const h = await startHarness({ render: async () => ({ ok: true, raw: { title: ['九门'], episodes: [] }, finalUrl: 'https://movie.douban.com/subject/26811535/', durationMs: 700 }) })
+  const h = await startHarness({ render: async () => ({ ok: true, raw: { title: ['九门'], episodes: [] }, finalUrl: 'https://movie.example.test/subject/26811535/', durationMs: 700 }) })
   try {
-    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.douban.com/subject/26811535/' })
+    const res = await client(h)('POST', '/sources/validate', { yaml: v2Yaml, url: 'https://movie.example.test/subject/26811535/' })
     const fields = res.body.fields as Record<string, { value?: unknown }>
     assert.deepEqual(Object.keys(fields).sort(), ['cast', 'directors', 'title'], 'fields all keys present')
     assert.equal(fields.directors.value, null)

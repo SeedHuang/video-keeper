@@ -58,7 +58,7 @@ async function post(endpoint: string, body: unknown, token?: string) {
 }
 
 const sample = {
-  url: 'https://movie.douban.com/subject/1292052/',
+  url: 'https://movie.example.test/subject/1292052/',
   wait: { selector: '#info', timeoutMs: 20000 },
   script: '() => ({ ok: 1 })',
 }
@@ -247,7 +247,7 @@ function scriptedRenderer(steps: Step[], opts: { delayMs?: number } = {}) {
         await new Promise((resolve) => setTimeout(resolve, 40))
         return { finalUrl: url, title: '豆瓣电影' }
       }
-      if (step === 'blocked') return { finalUrl: 'https://sec.douban.com/c?r=1', title: '豆瓣' }
+      if (step === 'blocked') return { finalUrl: 'https://sec.example.test/c?r=1', title: '豆瓣' }
       if (step === 'load-error') throw new Error('net::ERR_NAME_NOT_RESOLVED')
       if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs))
       return { finalUrl: url, title: '豆瓣电影' }
@@ -388,7 +388,7 @@ test('P5.1 TC-B1-07 invalid request returns failure body', async () => {
   const bridge = await createRenderBridge({ renderer, pageTimeoutMs: 1000, logger })
   try {
     const cases: Array<{ name: string; body: unknown }> = [
-      { name: 'url 非 http', body: { ...sample, url: 'movie.douban.com/subject/1292052/' } },
+      { name: 'url 非 http', body: { ...sample, url: 'movie.example.test/subject/1292052/' } },
       { name: 'wait.selector 为空', body: { ...sample, wait: { selector: '  ', timeoutMs: 20 } } },
       { name: 'wait.timeoutMs 超 pageTimeoutMs', body: { ...sample, wait: { selector: '#info', timeoutMs: 1001 } } },
       { name: 'wait.timeoutMs 非正', body: { ...sample, wait: { selector: '#info', timeoutMs: 0 } } },

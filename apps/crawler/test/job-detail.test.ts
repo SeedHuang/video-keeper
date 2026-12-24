@@ -30,16 +30,16 @@ const movieRaw = {
  * 连续失败计数的键是 `sourceId:entryUrl`、活在模块作用域里跨用例共享，
  * 所以每条失败用例各自用一个入口 URL，避免上一条用例的计数污染下一条。
  */
-const URL_MOVIE = 'https://movie.douban.com/subject/1292052/'
-const URL_TIMEOUT = 'https://movie.douban.com/subject/1292720/'
-const URL_SERIES = 'https://movie.douban.com/subject/26811535/'
-const URL_EMPTY_TITLE = 'https://movie.douban.com/subject/1291546/'
-const URL_FIVE = 'https://movie.douban.com/subject/1292063/'
-const URL_MIXED = 'https://movie.douban.com/subject/1295644/'
-const URL_BLOCKED = 'https://movie.douban.com/subject/1292001/'
-const URL_CANCEL = 'https://movie.douban.com/subject/1291843/'
-const URL_RESULTS_VM = 'https://movie.douban.com/subject/1291931/'
-const URL_FAILED_ROW = 'https://movie.douban.com/subject/1291932/'
+const URL_MOVIE = 'https://movie.example.test/subject/1292052/'
+const URL_TIMEOUT = 'https://movie.example.test/subject/1292720/'
+const URL_SERIES = 'https://movie.example.test/subject/26811535/'
+const URL_EMPTY_TITLE = 'https://movie.example.test/subject/1291546/'
+const URL_FIVE = 'https://movie.example.test/subject/1292063/'
+const URL_MIXED = 'https://movie.example.test/subject/1295644/'
+const URL_BLOCKED = 'https://movie.example.test/subject/1292001/'
+const URL_CANCEL = 'https://movie.example.test/subject/1291843/'
+const URL_RESULTS_VM = 'https://movie.example.test/subject/1291931/'
+const URL_FAILED_ROW = 'https://movie.example.test/subject/1291932/'
 
 type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
 

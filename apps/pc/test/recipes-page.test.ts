@@ -33,7 +33,7 @@ function jsSlice(from: string, to: string): string {
   return start === -1 || end === -1 ? '' : js.slice(start, end)
 }
 
-test('P5 TC-B4-05 list has seven columns, drawer is 900px', () => {
+test('P5.1 TC-B4-05 list has seven columns, drawer is 900px', () => {
   for (const column of ['名称 / ID', '引擎', '匹配', '状态', '版本', '更新时间', '操作']) {
     assert.ok(html.includes(`<th>${column}</th>`), `list has seven columns：缺 ${column}`)
   }
@@ -49,7 +49,7 @@ test('P5 TC-B4-05 list has seven columns, drawer is 900px', () => {
   assert.match(js, /item\.id\.toLowerCase\(\)\.includes\(keyword\)/, '搜索匹配 id')
 })
 
-test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {
+test('P5.1 TC-B4-06 import rejects oversize and non-utf8', () => {
   const big = tempRecipe('huge.yaml', Buffer.alloc(MAX_RECIPE_BYTES + 1, 0x61))
   let readCalls = 0
   const oversize = importRecipeFile({
@@ -84,7 +84,7 @@ test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {
   assert.equal(/node:sqlite/.test(moduleSource), false, '导入前置判定不碰库，crawl_source 行数不变')
 })
 
-test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {
+test('P5.1 TC-B4-07 save disabled on invalid, id readonly when editing', () => {
   assert.match(html, /id="save" disabled aria-describedby="parse-status"/, 'save disabled on invalid')
   assert.match(js, /save\.disabled = errors\.length > 0/)
   assert.match(js, /save\.setAttribute\('aria-describedby', 'parse-error-0'\)/, '禁用原因指向第一条错误')
@@ -93,7 +93,7 @@ test('P5 TC-B4-07 save disabled on invalid, id readonly when editing', () => {
   assert.match(js, /el\('drawer-error'\)\.hidden = false/, '保存失败回显原因')
 })
 
-test('P5 TC-B4-08 copy suffix tried once, trial timeout fifteen seconds', () => {
+test('P5.1 TC-B4-08 copy suffix tried once, trial timeout fifteen seconds', () => {
   const free = suggestCopyId('probe-site', () => false)
   assert.deepEqual(free, { id: 'probe-site-copy', attempts: 1, conflict: false }, 'copy suffix tried once')
   const taken = suggestCopyId('probe-site', (id) => id === 'probe-site-copy' || id === 'probe-site-copy-2')
@@ -184,12 +184,30 @@ test('P5.1 TC-B4-04b field panel resets on drawer open and trial failure', () =>
 })
 
 test('P5.1 TC-B4-07 new test titles are greppable and in scope', () => {
-  const crawlerTests = readFileSync(join(root, 'apps', 'crawler', 'test', 'recipe-v2.test.ts'), 'utf8')
-  assert.match(crawlerTests, /^test\(.P5\.1 TC-B/m, 'new test titles are greppable')
-  assert.match(crawlerTests, /TC-B0-01/)
-  for (const word of ['playwright', 'puppeteer', 'library_person', 'library_credit', 'douban.com']) {
-    assert.equal(crawlerTests.includes(word), false, `越界词 ${word} 命中 0`)
+  const newTestFiles = [
+    'apps/crawler/test/recipe-v2.test.ts',
+    'apps/crawler/test/normalize.test.ts',
+    'apps/crawler/test/validate-browser.test.ts',
+    'apps/crawler/test/job-detail.test.ts',
+    'apps/pc/test/render-bridge.test.ts',
+    'apps/pc/test/crawler-confirm.test.ts',
+    'apps/pc/test/recipes-page.test.ts',
+  ]
+  // 越界词拆开拼，否则本文件扫到自己就成了「命中 1」
+  const outOfScope = ['play' + 'wright', 'puppe' + 'teer', 'library_' + 'person', 'library_' + 'credit', 'douban' + '.com']
+  for (const file of newTestFiles) {
+    const source = readFileSync(join(root, ...file.split('/')), 'utf8')
+    for (const word of outOfScope) {
+      assert.equal(source.includes(word), false, `越界词 ${word} 命中 0（${file}）`)
+    }
+    const titles = source.split('\n').filter((line) => line.startsWith('test('))
+    const tagged = titles.filter((line) => /^test\('P5\.1 TC-B/.test(line))
+    assert.ok(titles.length > 0, `有自动化用例（${file}）`)
+    assert.equal(tagged.length, titles.length, `用例标题都以 P5.1 TC-B 连写开头（${file}：${tagged.length}/${titles.length}）`)
   }
-  const pkg = JSON.parse(readFileSync(join(root, 'apps', 'pc', 'package.json'), 'utf8')) as { devDependencies?: Record<string, string> }
-  assert.equal(Object.keys(pkg.devDependencies ?? {}).includes('jsdom'), false, '页面用例不引入 DOM 依赖')
+  const pkg = JSON.parse(readFileSync(join(root, 'apps', 'pc', 'package.json'), 'utf8')) as {
+    dependencies?: Record<string, string>
+    devDependencies?: Record<string, string>
+  }
+  assert.equal(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).includes('jsdom'), false, '页面用例不引入 DOM 依赖')
 })
