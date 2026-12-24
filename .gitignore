@@ -2,6 +2,8 @@ node_modules/
 dist/
 out/
 release/
+test-results/
+playwright-report/
 .trae-html-share-packages/
 *.tsbuildinfo
 .DS_Store

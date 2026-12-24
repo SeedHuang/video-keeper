@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Notification, dialog, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 import { hasActiveSession } from './auth/session.ts'
 import { systemClock } from './clock.ts'
 import { ConfigError, createConfigService } from './config/settings.ts'
@@ -208,10 +209,30 @@ app.whenReady().then(async () => {
     ? hasActiveSession(db, systemClock) ? 'overview' : 'login'
     : 'onboarding'
   const win = createMainWindow(state)
-  await win.loadFile(join(import.meta.dirname, `../../src/renderer/pages/${page}/index.html`))
+  await loadApp(win, `/${page}`)
   createTray(win, state)
-  logger.info('启动完成', { root, page })
+  logger.info('启动完成', { root, route: `/${page}` })
 })
+
+/**
+ * 双形态加载：生产 file:// + hash；开发用 dev server。
+ * 旧多页路径已废弃；路径按 apps/pc/web 与 apps/pc/dist 同级推导。
+ */
+async function loadApp(win: BrowserWindow, route: string): Promise<void> {
+  const devBase = process.env.KEEPER_WEB_DEV
+  if (devBase) {
+    await win.loadURL(`${devBase}/#${route}`)
+    return
+  }
+  const indexPath = join(import.meta.dirname, '../../web/dist/index.html')
+  try {
+    await win.loadFile(indexPath, { hash: route })
+  } catch (err) {
+    // 某些 Electron 版本不吃 loadFile 的 hash 选项：退化为 loadURL（不要手拼 file:///）
+    logger.warn('loadFile(hash) 不可用，退化为 loadURL', { err: String(err) })
+    await win.loadURL(`${pathToFileURL(indexPath).href}#${route}`)
+  }
+}
 
 app.on('window-all-closed', () => {
   if (state.isQuitting || !state.hasTray) app.quit()
