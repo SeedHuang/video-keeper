@@ -87,15 +87,70 @@ test('P5.1 TC-B1-01 window per request', async () => {
   }
 })
 
+test('P5.1 TC-B1-01 unserializable result degrades to 500', async () => {
+  const circular: Record<string, unknown> = { ...preset }
+  circular.self = circular
+  const renderer = fakeRenderer()
+  const { lines, logger } = collector()
+  let calls = 0
+  renderer.eval = async () => {
+    calls += 1
+    return calls === 1 ? circular : preset
+  }
+  const bridge = await createRenderBridge({ renderer, logger })
+  try {
+    const bad = await post(bridge.endpoint, sample, bridge.token)
+    assert.equal(bad.status, 500, '循环引用不能当成功返回')
+    assert.equal(bad.body.error, 'E_RENDER_FAILED')
+    assert.equal(bad.body.ok, undefined, '不静默 result:null 当成功')
+    assert.deepEqual(lines.at(-1), { method: 'POST', path: '/render', status: 500 }, '失败响应记 500，不记 200')
+    assert.equal(renderer.disposed, 1, '序列化失败也要 dispose')
+
+    const good = await post(bridge.endpoint, sample, bridge.token)
+    assert.equal(good.status, 200, '异常未逃逸，服务照常接下一个请求')
+    assert.deepEqual(good.body.result, preset)
+    assert.equal(renderer.disposed, 2)
+  } finally {
+    await bridge.close()
+  }
+})
+
+test('P5.1 TC-B1-01 script over limit is 400', async () => {
+  const renderer = fakeRenderer()
+  const bridge = await createRenderBridge({ renderer })
+  try {
+    const res = await post(
+      bridge.endpoint,
+      { ...sample, script: `() => '${'x'.repeat(65536)}'` },
+      bridge.token,
+    )
+    assert.equal(res.status, 400, 'script 超过 65536 字节回 400')
+    assert.equal(res.body.error, 'E_RENDER_BAD_REQUEST')
+    assert.equal(renderer.loaded, 0, '越界不新建窗口')
+  } finally {
+    await bridge.close()
+  }
+})
+
 test('P5.1 TC-B1-08 binds loopback only', async () => {
   const bridge = await createRenderBridge({ renderer: fakeRenderer() })
   try {
     assert.match(bridge.endpoint, /^http:\/\/127\.0\.0\.1:\d+$/)
+    // endpoint 是 host 拼出来的串，这里断言 socket 的实际监听地址，删掉 listen 的 host 就会变 '::'
+    assert.equal(bridge.address, '127.0.0.1', 'socket actually bound to loopback')
     const res = await fetch(`${bridge.endpoint}/nope`, { method: 'POST' })
     assert.equal(res.status, 404, 'only POST /render is registered')
   } finally {
     await bridge.close()
   }
+})
+
+test('P5.1 TC-B1-08 rejects non-loopback host', async () => {
+  await assert.rejects(
+    () => createRenderBridge({ renderer: fakeRenderer(), host: '0.0.0.0' }),
+    /loopback/,
+    '非回环 host 必须拒绝',
+  )
 })
 
 test('P5.1 TC-B1-08 empty configured token never authorizes', async () => {
