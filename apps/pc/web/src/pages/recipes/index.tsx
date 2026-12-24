@@ -1034,7 +1034,7 @@ export default function Recipes() {
                 </button>
               </div>
               <p className="hintline" data-testid="recipes.trial-error" hidden={trialError === ''}>
-                {trialError}
+                {trialError === '' ? TRIAL_TIMEOUT_MESSAGE : trialError}
               </p>
               <section
                 className="trial"

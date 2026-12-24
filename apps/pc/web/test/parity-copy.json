@@ -1,0 +1,154 @@
+{
+  "crawler.sidecar-down": {
+    "text": "抓取服务未启动：请稍后重试或重启应用",
+    "hidden": true
+  },
+  "crawler.quota-text": {
+    "text": "",
+    "hidden": true
+  },
+  "crawler.jobs-skeleton": {
+    "text": "正在加载任务…",
+    "hidden": false
+  },
+  "crawler.job-error": {
+    "text": "",
+    "hidden": false
+  },
+  "library.notice": {
+    "text": "",
+    "hidden": false
+  },
+  "library.empty": {
+    "text": "",
+    "hidden": true
+  },
+  "library.selection-text": {
+    "text": "已选 0 项 · 合计 0 B",
+    "hidden": false
+  },
+  "library.drawer-meta": {
+    "text": "",
+    "hidden": false
+  },
+  "recipes.import-hint": {
+    "text": "",
+    "hidden": true
+  },
+  "recipes.parse-status": {
+    "text": "等待输入…",
+    "hidden": false
+  },
+  "recipes.parse-samples": {
+    "text": "",
+    "hidden": false
+  },
+  "recipes.trial-url-hint": {
+    "text": "入口地址",
+    "hidden": false
+  },
+  "recipes.trial-error": {
+    "text": "试跑超时，可换入口或降低页数",
+    "hidden": true
+  },
+  "recipes.fields-error": {
+    "text": "",
+    "hidden": true
+  },
+  "recipes.drawer-error": {
+    "text": "",
+    "hidden": true
+  },
+  "recipes.foot-note": {
+    "text": "保存前先通过校验",
+    "hidden": false
+  },
+  "overview.guide-err": {
+    "text": "",
+    "hidden": false
+  },
+  "overview.recent-err": {
+    "text": "",
+    "hidden": true
+  },
+  "overview.recent-empty": {
+    "text": "还没有内容 · 去资源页添加文件 →",
+    "hidden": true
+  },
+  "overview.tasks": {
+    "text": "—",
+    "hidden": true
+  },
+  "overview.sync": {
+    "text": "—",
+    "hidden": true
+  },
+  "overview.storage": {
+    "text": "—",
+    "hidden": true
+  },
+  "onboarding.ob-title": {
+    "text": "选择资源目录",
+    "hidden": false
+  },
+  "onboarding.ob-lead": {
+    "text": "resource 只存你自己的媒体与字幕，不上传、不经过服务器。",
+    "hidden": false
+  },
+  "onboarding.err-1-text": {
+    "text": "",
+    "hidden": false
+  },
+  "onboarding.err-2-text": {
+    "text": "",
+    "hidden": false
+  },
+  "onboarding.pair-check": {
+    "text": "核对码 —",
+    "hidden": false
+  },
+  "onboarding.sum-root": {
+    "text": "—",
+    "hidden": false
+  },
+  "onboarding.sum-user": {
+    "text": "—",
+    "hidden": false
+  },
+  "onboarding.sum-pair": {
+    "text": "—",
+    "hidden": false
+  },
+  "sync.notice": {
+    "text": "",
+    "hidden": false
+  },
+  "sync.devices-empty": {
+    "text": "还没有绑定手机",
+    "hidden": false
+  },
+  "sync.rejected-empty": {
+    "text": "没有拒收记录",
+    "hidden": false
+  },
+  "sync.pair-check": {
+    "text": "核对码 —",
+    "hidden": false
+  },
+  "sync.pair-result": {
+    "text": "",
+    "hidden": false
+  },
+  "login.lock-hint": {
+    "text": "",
+    "hidden": true
+  },
+  "login.error": {
+    "text": "",
+    "hidden": false
+  },
+  "login.check-code": {
+    "text": "",
+    "hidden": false
+  }
+}
