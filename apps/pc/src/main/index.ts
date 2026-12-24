@@ -73,7 +73,7 @@ app.whenReady().then(async () => {
     libraryDb = new DatabaseSync(join(root, 'library.db'))
     const syncDb = new DatabaseSync(join(root, 'sync.db'))
     const config = createConfigService({ root, logger })
-    const supervisor = new CrawlerSupervisor({ dataRoot: root })
+    const supervisor = new CrawlerSupervisor({ dataRoot: root, onLog: (line) => logger.info('crawler', { line }) })
     // 导入服务先建：路由要暴露 /api/library/imports 供页面轮询进度
     const importService = new ImportService({
       libraryDb,

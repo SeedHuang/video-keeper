@@ -25,6 +25,8 @@ export interface SupervisorDeps {
   renderer?: Renderer
   /** 可注入 spawn：测试不真起进程 */
   spawn?: (cmd: string, args: string[], env: Record<string, string>) => ChildProcess
+  /** sidecar 的 stdout/stderr 逐行回传：主进程统一落盘，任务卡住时才有据可查 */
+  onLog?: (line: string) => void
   fetchJson?: (
     url: string,
     init?: { method?: string; headers?: Record<string, string>; body?: string },
@@ -57,9 +59,10 @@ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
   })
 }
 
-function readHandshake(child: ChildProcess, timeoutMs: number): Promise<Handshake> {
+function readHandshake(child: ChildProcess, timeoutMs: number, onLine: (line: string) => void): Promise<Handshake> {
   return new Promise((resolve, reject) => {
     let buffer = ''
+    let settled = false
     const timer = setTimeout(() => {
       cleanup()
       reject(new Error('抓取服务握手超时'))
@@ -81,16 +84,29 @@ function readHandshake(child: ChildProcess, timeoutMs: number): Promise<Handshak
       buffer = lines.pop() ?? ''
       for (const line of lines) {
         const text = line.trim()
-        if (!text.startsWith('{')) continue
+        if (text === '') continue
+        // 握手之后再来的行是 sidecar 的运行日志：转给主进程落盘，不再丢弃
+        if (settled) {
+          onLine(text)
+          continue
+        }
+        if (!text.startsWith('{')) {
+          onLine(text)
+          continue
+        }
         try {
           const parsed = JSON.parse(text) as { ready?: boolean; port?: number; token?: string }
           if (parsed.ready && typeof parsed.port === 'number' && typeof parsed.token === 'string') {
-            cleanup()
+            // 只清定时器：stdout 监听要留着继续转发日志
+            clearTimeout(timer)
+            child.off('exit', onExit)
+            settled = true
             resolve({ port: parsed.port, token: parsed.token })
-            return
+          } else {
+            onLine(text)
           }
         } catch {
-          /* 非握手行忽略 */
+          onLine(text)
         }
       }
     }
@@ -208,7 +224,14 @@ export class CrawlerSupervisor {
     this.child = child
     let handshake: Handshake
     try {
-      handshake = await readHandshake(child, HANDSHAKE_TIMEOUT_MS)
+      handshake = await readHandshake(child, HANDSHAKE_TIMEOUT_MS, (line) => this.deps.onLog?.(line))
+      // stderr 是 sidecar 的异常输出：同样落盘，否则「任务卡住」只剩一句 fetch failed
+      child.stderr?.on('data', (chunk: Buffer | string) => {
+        for (const line of String(chunk).split(/\r?\n/)) {
+          const text = line.trim()
+          if (text !== '') this.deps.onLog?.(`stderr ${text}`)
+        }
+      })
     } catch (err) {
       // 起不来就别留着监听端口；重试会重新建桥
       await this.closeBridge()

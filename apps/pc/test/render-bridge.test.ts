@@ -488,6 +488,38 @@ test('P5.1 TC-B1-07 invalid request returns failure body', async () => {
   }
 })
 
+test('P5.1 TC-B1-08 sidecar stdout is forwarded to logger', async () => {
+  // sidecar 的运行日志（request / 任务失败）以前被握手读取器整段丢弃：任务卡住时无据可查
+  const lines: string[] = []
+  let child: ChildProcess | null = null
+  const supervisor = new CrawlerSupervisor({
+    dataRoot: 'C:\\tmp\\keeper-root',
+    renderer: fakeRenderer(),
+    // child 必须在 spawn 时创建：fakeChild() 用 queueMicrotask 抛握手行，提前建会赶在监听器之前发出
+    spawn: () => {
+      child = fakeChild()
+      return child
+    },
+    fetchJson: async () => ({ status: 200, text: async () => '{}' }),
+    onLog: (line) => lines.push(line),
+  })
+  try {
+    await supervisor.start()
+    const c = child as unknown as { stdout: EventEmitter; stderr: EventEmitter }
+    c.stdout.emit('data', Buffer.from('[crawler:info] request {"method":"GET","path":"/overview","status":200}\n'))
+    c.stderr.emit('data', Buffer.from('boom\n'))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.equal(
+      lines.some((line) => line.includes('[crawler:info] request')),
+      true,
+      'sidecar stdout 握手后继续转发',
+    )
+    assert.equal(lines.some((line) => line.includes('stderr boom')), true, 'stderr 也转发')
+  } finally {
+    await supervisor.stop('interrupt')
+  }
+})
+
 /** 假 sidecar：只发一行握手，不真起进程 */
 function fakeChild(): ChildProcess {
   const child = new EventEmitter() as unknown as ChildProcess
