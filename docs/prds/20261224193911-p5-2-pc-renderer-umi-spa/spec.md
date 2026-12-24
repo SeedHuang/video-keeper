@@ -6,7 +6,7 @@
 > **Testcase**：`docs/prds/20261224193911-p5-2-pc-renderer-umi-spa/testcase.md`（本仓 PRD 目录约定文件名；语义等同 binding-check §1 的 `spec-testcase.md`）
 > **状态**：草案｜**创建**：2026-12-24
 > **退回重做记录**：无
-> **交付签名**：spec｜待回填｜正文基线 待回填｜证据 待回填（交付时按 SKILL.md 验证节回填）
+> **交付签名**：spec｜TraeCode（SDD controller）｜正文基线 295cd0d5981f5c5e｜证据 artifacts/p5-2/acceptance.md
 
 ## 1 结论与范围（结论先行）
 
