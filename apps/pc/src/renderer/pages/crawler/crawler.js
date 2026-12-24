@@ -1,4 +1,6 @@
-import { api, el, escapeHtml } from '../../ui/ui.js'
+import { alertDialog, api, confirmDialog, el, escapeHtml } from '../../ui/ui.js'
+
+const PAGE_SIZE = 20
 
 const state = {
   activeTab: 'jobs',
@@ -7,6 +9,18 @@ const state = {
   tokenMissing: true,
   loaded: new Set(),
   jobs: [],
+  jobsPage: 1,
+  jobsTotal: 0,
+  selectedJobs: new Set(),
+  pendingPage: 1,
+  pendingTotal: 0,
+  pendingItems: [],
+  selectedPending: new Set(),
+  subsPage: 1,
+  subsTotal: 0,
+  sourcesPage: 1,
+  sourcesTotal: 0,
+  sources: [],
 }
 
 /** 徽标只算「待确认 + 失败」，运行中不计入（ui/pc/pages/crawler/index.md:17） */
@@ -144,16 +158,68 @@ function scheduleJobsPoll() {
   jobsPollTimer = setTimeout(() => void loadJobs(true), 2000)
 }
 
+/** 分页条：总数不超过一页时整条隐藏，首/末页对应按钮置灰 */
+function renderPager(prefix, page, total) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  el(`pager-${prefix}`).hidden = total <= PAGE_SIZE
+  el(`${prefix}-pageinfo`).textContent = `第 ${page} / ${pages} 页 · 共 ${total} 条`
+  el(`${prefix}-prev`).disabled = page <= 1
+  el(`${prefix}-next`).disabled = page >= pages
+}
+
+function selectedOf(kind) {
+  return kind === 'jobs' ? state.selectedJobs : state.selectedPending
+}
+
+function itemsOf(kind) {
+  return kind === 'jobs' ? state.jobs : state.pendingItems
+}
+
+/** 全选框与逐行勾选保持同步：部分选中显示为半选态 */
+function syncSelectAll(kind) {
+  const ids = itemsOf(kind).map((row) => row.id)
+  const selected = selectedOf(kind)
+  const all = el(`sel-${kind}`)
+  const picked = ids.filter((id) => selected.has(id)).length
+  all.checked = ids.length > 0 && picked === ids.length
+  all.indeterminate = picked > 0 && picked < ids.length
+  if (kind === 'pending') {
+    el('bulk-confirm').disabled = picked === 0
+    el('bulk-reject').disabled = picked === 0
+  }
+}
+
+/** 顶部批量按钮只服务任务列表：有选中才出现 */
+function syncBulkAction() {
+  const button = el('bulk-action')
+  if (state.activeTab !== 'jobs') {
+    button.hidden = true
+    return
+  }
+  button.hidden = state.selectedJobs.size === 0
+  button.textContent = `删除选中（${state.selectedJobs.size}）`
+}
+
 async function loadJobs(force = false) {
   if (state.sidecarDown) return
   if (!force && state.loaded.has('jobs')) return
   state.loaded.add('jobs')
-  const res = await api('/api/crawler/jobs')
-  const body = res.ok ? await res.json() : { items: [] }
+  const res = await api(`/api/crawler/jobs?page=${state.jobsPage}&pageSize=${PAGE_SIZE}`)
+  const body = res.ok ? await res.json() : { items: [], total: 0 }
   state.jobs = body.items ?? []
+  state.jobsTotal = body.total ?? state.jobs.length
+  // 删掉当前页最后一条后会落到空页：退回上一页，别让用户停在空白列表
+  if (state.jobs.length === 0 && state.jobsPage > 1) {
+    state.jobsPage -= 1
+    state.loaded.delete('jobs')
+    return loadJobs(true)
+  }
   el('jobs-skeleton').hidden = true
-  el('jobs-empty').hidden = state.jobs.length > 0
+  el('jobs-empty').hidden = state.jobsTotal > 0
   renderJobs()
+  renderPager('jobs', state.jobsPage, state.jobsTotal)
+  syncSelectAll('jobs')
+  syncBulkAction()
   // 计数与徽标同源于 overview：复用 loadOverview（不另起查询），任务收尾后角标才会跟上
   if (force) void loadOverview()
   scheduleJobsPoll()
@@ -168,7 +234,8 @@ function renderJobs() {
           ? `<div class="muted">已自动暂停：连续失败 5 次</div><div class="muted">${escapeHtml(job.error)}</div>`
           : ''
       const finished = job.finished_at ? new Date(job.finished_at).toLocaleString() : '—'
-      return `<tr data-job="${escapeHtml(job.id)}"><td>${escapeHtml(job.id)}</td><td>${escapeHtml(job.source_id)}</td><td>${escapeHtml(job.state)} ${paused}</td><td class="num">${job.done_items ?? 0}/${job.total_items ?? '—'}</td><td>${escapeHtml(finished)}</td></tr>`
+      const checked = state.selectedJobs.has(job.id) ? ' checked' : ''
+      return `<tr data-job="${escapeHtml(job.id)}"><td class="sel"><input type="checkbox" data-select-job="${escapeHtml(job.id)}"${checked} /></td><td>${escapeHtml(job.id)}</td><td>${escapeHtml(job.source_id)}</td><td>${escapeHtml(job.state)} ${paused}</td><td class="num">${job.done_items ?? 0}/${job.total_items ?? '—'}</td><td>${escapeHtml(finished)}</td></tr>`
     })
     .join('')
 }
@@ -187,10 +254,17 @@ async function loadPending(force = false) {
   if (state.sidecarDown) return
   if (!force && state.loaded.has('pending')) return
   state.loaded.add('pending')
-  const res = await api('/api/crawler/results?status=pending')
-  const body = res.ok ? await res.json() : { items: [] }
+  const res = await api(`/api/crawler/results?status=pending&page=${state.pendingPage}`)
+  const body = res.ok ? await res.json() : { items: [], total: 0 }
   const items = body.items ?? []
-  el('pending-empty').hidden = items.length > 0
+  state.pendingItems = items
+  state.pendingTotal = body.total ?? items.length
+  if (items.length === 0 && state.pendingPage > 1) {
+    state.pendingPage -= 1
+    state.loaded.delete('pending')
+    return loadPending(true)
+  }
+  el('pending-empty').hidden = state.pendingTotal > 0
   el('pending-body').innerHTML = items
     .map((row) => {
       // 失败占位行没有可确认的内容：只透出失败码，不给确认按钮
@@ -199,45 +273,60 @@ async function loadPending(force = false) {
         : `<button class="btn sm ghost" data-confirm="${escapeHtml(row.id)}">确认</button>`
       // 置信度还没算（null）时给 —，不显示 0%：0% 会被误读成「匹配过但完全不像」
       const confidence = row.confidence === null || row.confidence === undefined ? '—' : `${Math.round(row.confidence * 100)}%`
-      return `<tr data-result="${escapeHtml(row.id)}"><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${confidence}</td><td>${action}</td></tr>`
+      const checked = state.selectedPending.has(row.id) ? ' checked' : ''
+      return `<tr data-result="${escapeHtml(row.id)}"><td class="sel"><input type="checkbox" data-select-pending="${escapeHtml(row.id)}"${checked} /></td><td>${escapeHtml(row.title || '—')}</td><td>${escapeHtml(row.year ?? '—')}</td><td>${escapeHtml(peopleCell(row))}</td><td class="num">${confidence}</td><td>${action}</td></tr>`
     })
     .join('')
+  renderPager('pending', state.pendingPage, state.pendingTotal)
+  syncSelectAll('pending')
   void loadOverview()
 }
 
-async function loadSubtitles() {
+async function loadSubtitles(force = false) {
   // token 缺失时整块禁用：零请求，只留「去设置」「暂不补字幕」
   if (state.tokenMissing) return
   if (state.sidecarDown) return
-  if (state.loaded.has('subtitles')) return
+  if (!force && state.loaded.has('subtitles')) return
   state.loaded.add('subtitles')
-  const res = await api('/api/crawler/subtitle-jobs')
-  const body = res.ok ? await res.json() : { items: [], quota: null }
+  const res = await api('/api/crawler/subtitle-jobs' + `?page=${state.subsPage}&pageSize=${PAGE_SIZE}`)
+  const body = res.ok ? await res.json() : { items: [], total: 0, quota: null }
   renderQuota(body.quota)
   const items = body.items ?? []
-  el('subtitle-empty').hidden = items.length > 0
+  state.subsTotal = body.total ?? items.length
+  if (items.length === 0 && state.subsPage > 1) {
+    state.subsPage -= 1
+    state.loaded.delete('subtitles')
+    return loadSubtitles(true)
+  }
+  el('subtitle-empty').hidden = state.subsTotal > 0
   el('subtitle-body').innerHTML = items
     .map(
       (row) =>
         `<tr data-subtitle="${escapeHtml(row.id)}"><td>${escapeHtml(row.ip_id)}</td><td>${escapeHtml(row.state)}</td><td class="num">${row.attempts ?? 0}</td><td>${escapeHtml(row.error ?? '')}</td></tr>`,
     )
     .join('')
+  renderPager('subtitles', state.subsPage, state.subsTotal)
 }
 
-async function loadSources() {
+async function loadSources(force = false) {
   if (state.sidecarDown) return
-  if (state.loaded.has('sources')) return
+  if (!force && state.loaded.has('sources')) return
   state.loaded.add('sources')
   const res = await api('/api/crawler/sources')
   const body = res.ok ? await res.json() : { items: [] }
-  const items = body.items ?? []
-  el('sources-empty').hidden = items.length > 0
+  state.sources = body.items ?? []
+  state.sourcesTotal = state.sources.length
+  if (state.sources.length === 0 && state.sourcesPage > 1) state.sourcesPage = 1
+  const start = (state.sourcesPage - 1) * PAGE_SIZE
+  const items = state.sources.slice(start, start + PAGE_SIZE)
+  el('sources-empty').hidden = state.sources.length > 0
   el('sources-body').innerHTML = items
     .map(
       (row) =>
-        `<tr data-source="${escapeHtml(row.id)}"><td><div class="name">${escapeHtml(row.name)}</div><div class="meta">${escapeHtml(row.id)}</div></td><td>${escapeHtml(row.engine)}</td><td>${escapeHtml(row.match)}</td><td>${row.enabled ? '<span class="badge green">启用</span>' : '<span class="badge">停用</span>'}</td><td>v${escapeHtml(row.version)}</td><td>${escapeHtml(row.updatedAt ?? '—')}</td><td><a class="linkbtn" href="../recipes/index.html?id=${encodeURIComponent(row.id)}">编辑</a></td></tr>`,
+        `<tr data-source="${escapeHtml(row.id)}"><td><div class="name">${escapeHtml(row.name)}</div><div class="meta">${escapeHtml(row.id)}</div></td><td>${escapeHtml(row.engine)}</td><td>${escapeHtml(row.match)}</td><td>${row.enabled ? '<span class="badge green">启用</span>' : '<span class="badge">停用</span>'}</td><td>${escapeHtml(row.form ?? 'v1')} · 修订 ${escapeHtml(row.version)}</td><td>${escapeHtml(row.updatedAt ?? '—')}</td><td><a class="linkbtn" href="../recipes/index.html?id=${encodeURIComponent(row.id)}">编辑</a></td></tr>`,
     )
     .join('')
+  renderPager('sources', state.sourcesPage, state.sources.length)
 }
 
 function switchTab(tab) {
@@ -249,8 +338,98 @@ function switchTab(tab) {
   renderQuota(state.overview?.quota ?? null)
   if (tab === 'jobs') void loadJobs(true)
   if (tab === 'pending') void loadPending(true)
-  if (tab === 'subtitles') void loadSubtitles()
-  if (tab === 'sources') void loadSources()
+  if (tab === 'subtitles') void loadSubtitles(true)
+  if (tab === 'sources') void loadSources(true)
+  syncBulkAction()
+}
+
+/** 删任务：连带删未确认结果（已确认/已忽略保留，由后端裁决） */
+async function deleteSelectedJobs() {
+  const ids = [...state.selectedJobs]
+  if (ids.length === 0) return
+  const ok = await confirmDialog({
+    title: '删除任务',
+    message: `删除选中的 ${ids.length} 个任务？其未确认的结果会一并删除，已确认 / 已忽略的保留。`,
+    okText: '删除',
+    danger: true,
+  })
+  if (!ok) return
+  const res = await api('/api/crawler/jobs', { method: 'DELETE', body: JSON.stringify({ ids }) })
+  const body = res.ok ? await res.json() : { deleted: 0, skipped: [] }
+  const skipped = (body.skipped ?? []) as { id: string; reason: string }[]
+  state.selectedJobs.clear()
+  state.loaded.delete('jobs')
+  await loadJobs(true)
+  if (skipped.length > 0) {
+    await alertDialog({
+      title: '部分任务未删除',
+      message: `有 ${skipped.length} 个任务没删：运行中或已不存在（先取消再删）。`,
+    })
+  }
+}
+
+async function rejectSelectedPending() {
+  const ids = [...state.selectedPending]
+  if (ids.length === 0) return
+  const ok = await confirmDialog({
+    title: '忽略结果',
+    message: `忽略选中的 ${ids.length} 条结果？`,
+    okText: '忽略',
+  })
+  if (!ok) return
+  for (const id of ids) {
+    await api(`/api/crawler/results/${id}/reject`, { method: 'POST' })
+  }
+  state.selectedPending.clear()
+  state.loaded.delete('pending')
+  await loadPending(true)
+}
+
+/** 批量确认要先匹配到作品：未匹配的会 422，逐条收集失败后统一提示 */
+async function confirmSelectedPending() {
+  const ids = [...state.selectedPending]
+  if (ids.length === 0) return
+  let failed = 0
+  for (const id of ids) {
+    const res = await api(`/api/crawler/results/${id}/confirm`, { method: 'POST' })
+    if (!res.ok) failed += 1
+  }
+  state.selectedPending.clear()
+  state.loaded.delete('pending')
+  await loadPending(true)
+  if (failed > 0) {
+    await alertDialog({
+      title: '部分结果未确认',
+      message: `${failed} 条未能确认：需要先匹配到作品（置信度不足或资源库里没有对得上的条目）。`,
+    })
+  }
+}
+
+function bindSelection(bodyId, kind) {
+  el(bodyId).addEventListener('change', (event) => {
+    const input = event.target
+    if (!(input instanceof HTMLInputElement)) return
+    const id = kind === 'jobs' ? input.dataset.selectJob : input.dataset.selectPending
+    if (id === undefined) return
+    const set = selectedOf(kind)
+    if (input.checked) set.add(id)
+    else set.delete(id)
+    syncSelectAll(kind)
+    syncBulkAction()
+  })
+  el(`sel-${kind}`).addEventListener('change', () => {
+    const set = selectedOf(kind)
+    const check = el(`sel-${kind}`).checked
+    for (const row of itemsOf(kind)) {
+      if (check) set.add(row.id)
+      else set.delete(row.id)
+    }
+    for (const box of document.querySelectorAll(`[data-select-${kind === 'jobs' ? 'job' : 'pending'}]`)) {
+      if (box instanceof HTMLInputElement) box.checked = check
+    }
+    syncSelectAll(kind)
+    syncBulkAction()
+  })
 }
 
 // ---------- 新建抓取：选配方 → 填入口 → 干跑 → 提交 ----------
@@ -385,6 +564,33 @@ function bind() {
     location.href = '../login/index.html'
   })
   el('skip-subtitles').addEventListener('click', () => switchTab('jobs'))
+
+  // 多选与批量：任务列表的删除按钮在标题条，待确认的批量操作在列表底部
+  bindSelection('jobs-body', 'jobs')
+  bindSelection('pending-body', 'pending')
+  el('bulk-action').addEventListener('click', () => void deleteSelectedJobs())
+  el('bulk-reject').addEventListener('click', () => void rejectSelectedPending())
+  el('bulk-confirm').addEventListener('click', () => void confirmSelectedPending())
+
+  const pager = (prefix, pageKey, totalKey, reload) => {
+    el(`${prefix}-prev`).addEventListener('click', () => {
+      if (state[pageKey] <= 1) return
+      state[pageKey] -= 1
+      state.loaded.clear()
+      reload()
+    })
+    el(`${prefix}-next`).addEventListener('click', () => {
+      const pages = Math.max(1, Math.ceil(state[totalKey] / PAGE_SIZE))
+      if (state[pageKey] >= pages) return
+      state[pageKey] += 1
+      state.loaded.clear()
+      reload()
+    })
+  }
+  pager('jobs', 'jobsPage', 'jobsTotal', () => void loadJobs(true))
+  pager('pending', 'pendingPage', 'pendingTotal', () => void loadPending(true))
+  pager('subtitles', 'subsPage', 'subsTotal', () => void loadSubtitles(true))
+  pager('sources', 'sourcesPage', 'sourcesTotal', () => void loadSources(true))
 }
 
 bind()

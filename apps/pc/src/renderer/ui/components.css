@@ -442,6 +442,33 @@ a.nav {
   color: var(--text);
 }
 
+/* 列表多选列与分页条：勾选框只占一格，分页条在三处列表共用 */
+th.sel,
+td.sel {
+  width: 28px;
+  padding-right: 0;
+}
+
+th.sel input,
+td.sel input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--line-cyan);
+  cursor: pointer;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 0 0;
+}
+
+.pager-info {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 .search {
   display: flex;
   align-items: center;
