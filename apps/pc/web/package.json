@@ -1,0 +1,38 @@
+{
+  "name": "@keeper/pc-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "max build",
+    "dev": "max dev",
+    "test": "vitest run",
+    "test:theme": "vitest run src/setup/theme.test.tsx",
+    "test:parity": "vitest run test/parity.test.tsx",
+    "e2e": "pnpm run e2e:build && playwright test",
+    "e2e:smoke": "pnpm run e2e:build && playwright test tests/e2e/smoke.spec.ts",
+    "e2e:build": "pnpm --filter @keeper/pc build && max build"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.6.1",
+    "@keeper/tokens": "workspace:*",
+    "@umijs/max": "4.7.17",
+    "antd": "^5.21.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@keeper/tsconfig": "workspace:*",
+    "@playwright/test": "^1.48.0",
+    "@testing-library/jest-dom": "^6.5.0",
+    "@testing-library/react": "^16.0.1",
+    "@testing-library/user-event": "^14.5.2",
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "jsdom": "^25.0.0",
+    "react-router-dom": "^6.26.0",
+    "typescript": "5.9.3",
+    "vitest": "^2.1.1"
+  }
+}
