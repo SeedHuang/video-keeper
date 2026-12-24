@@ -37,7 +37,7 @@
 | 4 | `library_ip` 只有 `id / kind / content_type / title / year / shard / updated_at` 七列（`:21-29` 整段建表语句），元数据只有 `title` / `year` | `apps/pc/src/main/db/migrations/library.ts:21`「CREATE TABLE IF NOT EXISTS library_ip (」、`:25`「  title        TEXT NOT NULL,」、`:26`「  year         INTEGER,」、`:29`「);」 |
 | 5 | `ipinfo` 分片的 `ip_node` 只取四列 `id, kind, title, year` | `apps/pc/src/main/library/shards.ts:44`「  const ipNode = db.prepare('SELECT id, kind, title, year FROM library_ip ORDER BY id').all()」 |
 | 6 | `PCSettings` **无 token / provider / 凭证字段**，只有六键 | `apps/pc/src/main/config/settings.ts:8-15`「export interface PCSettings {」…「  notifyCrawl: boolean」 |
-| 7 | `packages/protocol/src/errors.json` 共 20 键（会话 13 + 路径 2 + 同步 3 + `E_INTERNAL`），**7 个抓取码与 `E_UNSUPPORTED` 一个都没有** | 检索 `Select-String -Path .\packages\protocol\src\errors.json -Pattern 'E_SOURCE\|E_CRAWL\|E_SUB\|E_JOB\|E_UNSUPPORTED'` → 命中 0；`packages/protocol/src/errors.json:20`「  "E_INTERNAL": { "code": 9000, "message": "内部错误" }」 |
+| 7 | `packages/protocol/src/errors.json` 共 19 键（会话 13 + 路径 2 + 同步 3 + `E_INTERNAL`），**7 个抓取码与 `E_UNSUPPORTED` 一个都没有** | 检索 `Select-String -Path .\packages\protocol\src\errors.json -Pattern 'E_SOURCE\|E_CRAWL\|E_SUB\|E_JOB\|E_UNSUPPORTED'` → 命中 0；`packages/protocol/src/errors.json:20`「  "E_INTERNAL": { "code": 9000, "message": "内部错误" }」 |
 | 8 | 错误码进生成物：`errors.json` 改完必须 `pnpm gen`，`pnpm check` 会用 `git diff --exit-code` 拦「改了源没重生成」 | `tools/gen/src/index.ts:12`「const ERRORS_SRC = 'packages/protocol/src/errors.json'」；`tools/dev/src/check.mjs:13`「  { name: 'gen-diff', cmd: 'git', args: ['diff', '--exit-code', '--', ...GENERATED_DIRS], needsTrackedGenerated: true }」 |
 | 9 | 渲染页只有 onboarding / login / overview / library / sync 五页，**无 crawler / recipes 页** | `apps/pc/src/renderer/pages/` 下五目录（Glob 命中 onboarding、login、overview、library、sync）；页面断言范式见 `apps/pc/test/pages.test.ts:7`「const read = (rel: string) => readFileSync(join(root, 'apps', 'pc', 'src', 'renderer', 'pages', rel), 'utf8')」 |
 | 10 | 主进程**无 crawler supervisor**，也无 `library/merge.ts`；`apps/pc/src/main` 下无 `crawler` 目录 | Glob `apps/pc/src/main/crawler/*` → 0 命中；`apps/pc/src/main/library/` 现有 `bind.ts` / `scan.ts` / `shards.ts` / `storage.ts` / `query.ts` / `watch.ts` / `candidate.ts` / `format.ts` / `identity.ts` / `reconcile.ts`，无 `merge.ts` |
@@ -438,7 +438,7 @@
 
 - 覆盖：R-16（F-P5-04 / V-1）
 - 批次：B0｜类型：正例｜判据来源：直引（V-1 机判命令 `index.md:208`）
-- 前置：现状 `packages/protocol/src/errors.json` 20 键、7 码命中 0（见 §0 基线第 7 条）；`packages/protocol/test/errors.test.ts:5`「const REQUIRED = [」是现成的断言落点
+- 前置：现状 `packages/protocol/src/errors.json` 19 键、7 码命中 0（见 §0 基线第 7 条）；`packages/protocol/test/errors.test.ts:5`「const REQUIRED = [」是现成的断言落点
 - 步骤：
   1. `cd d:\Seed\video-keeper`
   2. `node -e "const e=require('./packages/protocol/src/errors.json');console.log(['E_SOURCE_EXISTS','E_SOURCE_STALE','E_RECIPE_INVALID','E_SIDECAR_DOWN','E_PROVIDER_AUTH','E_QUOTA_EXCEEDED','E_JOB_NOT_FOUND','E_UNSUPPORTED'].every(k=>k in e))"`
@@ -463,9 +463,9 @@
   1. `cd d:\Seed\video-keeper\packages\protocol`
   2. `node --test test/errors.test.ts; $LASTEXITCODE`
   3. `Select-String -Path .\test\errors.test.ts -Pattern 'code unique','legacy keys intact'`
-- 预期：新码数值不与任何既有码重复；既有 20 键一个不少、一个不改名。
+- 预期：新码数值不与任何既有码重复；既有 19 键一个不少、一个不改名。
 - 判据：
-  - 断言名含 `code unique`：28 个键的 `code` 值两两不同
+  - 断言名含 `code unique`：27 个键的 `code` 值两两不同
   - 断言名含 `legacy keys intact`：`E_BAD_CREDENTIAL`=1001、`E_REJECTED`=2001、`E_INTERNAL`=9000 三个抽样键的数值与 `packages/protocol/src/errors.json:2`、`:17`、`:20` 一致
   - 名字逐字一致：`E_QUOTA_EXCEEDED` 不得写成 `E_QUOTA_LIMIT`、`E_RECIPE_INVALID` 不得写成 `E_RECIPE_PARSE_ERROR`（`errors.md:47-53` 为准）
   - 8 码的数值段必须是 PRD §5.3 的 3001–3008（`index.md:235-244`），HTTP 语义与 `errors.md:47-62` 一致（409/409/422/503/502/429/404/415）
@@ -483,7 +483,7 @@
 - 预期：协议包里没有「干跑失败」专用码；干跑失败走 `ok:false`（在 TC-B1-05/06 判）。
 - 判据：
   - 键集合里不存在 `E_VALIDATE_FAILED` / `E_DRY_RUN_FAILED` 这类语义重复的码（断言名含 `validate failure is not an error code`）
-  - 键总数 = `28`（既有 20 + 本轮 8：7 个抓取码 + `E_UNSUPPORTED`，见 PRD §5.3 `index.md:235-244`）；多于 28 时，多出来的码必须逐条在 §6 记录并经 PRD 确认，否则判失败
+  - 键总数 = `27`（既有 19 + 本轮 8：7 个抓取码 + `E_UNSUPPORTED`，见 PRD §5.3 `index.md:235-244`）；多于 27 时，多出来的码必须逐条在 §6 记录并经 PRD 确认，否则判失败
   - 步骤 2 末值 = `0`
 
 ---

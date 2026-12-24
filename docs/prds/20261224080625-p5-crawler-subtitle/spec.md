@@ -40,7 +40,7 @@
 | 21 | 页面断言范式 = 读文件 + `assert.match` | `apps/pc/test/pages.test.ts:7`「const read = (rel: string) => readFileSync(join(root, 'apps', 'pc', 'src', 'renderer', 'pages', rel), 'utf8')」 | 两个页面测试不引 JSDOM（pc 包无 DOM 依赖） |
 | 22 | 测试入口是 `node --test` 直跑 `.ts` | `apps/pc/package.json:18`「    \"test\": \"node --test\"」；`apps/crawler/package.json:11`「    \"test\": \"node --test\"」 | 单测用 `node:sqlite` 的 `DatabaseSync`，不调外部 CLI |
 | 23 | pc 的 typecheck 含测试目录 | `apps/pc/tsconfig.json:3`「  \"include\": [\"src\", \"test\"]」 | 新测试文件进 typecheck，签名必须显式 |
-| 24 | 协议包现有 20 键、无抓取码 | `packages/protocol/src/errors.json:20`「  \"E_INTERNAL\": { \"code\": 9000, \"message\": \"内部错误\" }」；`packages/protocol/test/errors.test.ts:13`「  assert.ok(keys.length >= 16, \`只有 ${keys.length} 条\`)」 | 补 8 键后总数 28，旧断言仍过 |
+| 24 | 协议包现有 19 键、无抓取码 | `packages/protocol/src/errors.json:20`「  \"E_INTERNAL\": { \"code\": 9000, \"message\": \"内部错误\" }」；`packages/protocol/test/errors.test.ts:13`「  assert.ok(keys.length >= 16, \`只有 ${keys.length} 条\`)」 | 补 8 键后总数 27，旧断言仍过 |
 | 25 | 错误码有生成物，改了必须重生成 | `tools/gen/src/index.ts:12`「const ERRORS_SRC = 'packages/protocol/src/errors.json'」、`:15`「const ERRORS_TS = 'packages/protocol/src/generated/errors.generated.ts'」 | 改 `errors.json` 后 `pnpm gen` 并提交生成物 |
 | 26 | check 五步 + 末行常量 | `tools/dev/src/check.mjs:13`「  { name: 'gen-diff', cmd: 'git', args: ['diff', '--exit-code', '--', ...GENERATED_DIRS], needsTrackedGenerated: true },」、`:35`「  console.log('check 全部通过')」 | 交付门只认这一步的末行与退出码 |
 | 27 | 语言后缀表在 P3 已定 | `apps/pc/src/main/library/identity.ts:36`「const LANG_TOKENS = ['zh', 'chs', 'cht', 'en', 'ja', 'und']」 | 「已有中文字幕」= `zh` / `chs` / `cht` 三值，复用此表 |
@@ -70,7 +70,7 @@
 | R-14 | `rate.concurrency ≤ 2`、`delayMs ≥ 300` | TC-B0-09 | 同上 |
 | R-15 | 多文档 YAML 拒绝；`browser` 结构层合法 | TC-B0-09、TC-B0-10 | `apps/crawler/src/recipe/parse.ts`（待建） |
 | R-16 | 8 个抓取/不支持码进协议包（3001–3008） | TC-B0-11、TC-B0-13 | `packages/protocol/src/errors.json`（已存在，改）+ 生成物 |
-| R-17 | 新码数值段不冲突、旧 20 键不改不删 | TC-B0-12 | 同上 + `packages/protocol/test/errors.test.ts`（已存在，改） |
+| R-17 | 新码数值段不冲突、旧 19 键不改不删 | TC-B0-12 | 同上 + `packages/protocol/test/errors.test.ts`（已存在，改） |
 | R-18 | 干跑失败不是错误码，走 `ok:false` | TC-B0-13 | `apps/crawler/src/http/routes/validate.ts`（待建） |
 | R-19 | 新建配方 `version = 1`，重复 `id` 409 | TC-B1-01、TC-B1-02 | `apps/crawler/src/http/routes/sources.ts`（待建） |
 | R-20 | 保存必须带 `baseVersion`，落后 409，成功 `version + 1` | TC-B1-01、TC-B1-03 | 同上 |
@@ -145,7 +145,7 @@
 | S-10 | 结构校验按表逐项：`id` 小写字母/数字/连字符、`name` 1–40 字、`engine ∈ {http,browser}`、`list.url` 含 `{page}` 或 `{cursor}`、`list.item` 非空、`pagination` 有 `max` 或 `endSelector`、`fields` ≥1 且 `from ∈ {css,xpath,jsonld,api}`、`normalize.target` 七型、`rate.concurrency ≤ 2`、`rate.delayMs ≥ 300` | TC-B0-07、TC-B0-08、TC-B0-10 | `apps/crawler/src/recipe/schema.ts`（待建） |
 | S-11 | 结构错误回 `{code:'E_RECIPE_INVALID', keyPath:'fields.title.selector'}` 形态，不回上游解析器原文；`engine: browser` 在结构层通过 | TC-B0-08、TC-B0-09 | `apps/crawler/src/recipe/{validate,schema}.ts`（待建） |
 | S-12 | 多文档拒绝只给一条理由；四个模板 `generic-list` / `json-api` / `jsonld-page` / `cursor-list` 全部通过结构校验 | TC-B0-07、TC-B0-09 | `apps/crawler/src/recipe/templates.ts`（待建） |
-| S-13 | `errors.json` 追加 8 键 `E_SOURCE_EXISTS` 3001 / `E_SOURCE_STALE` 3002 / `E_RECIPE_INVALID` 3003 / `E_SIDECAR_DOWN` 3004 / `E_PROVIDER_AUTH` 3005 / `E_QUOTA_EXCEEDED` 3006 / `E_JOB_NOT_FOUND` 3007 / `E_UNSUPPORTED` 3008，名字逐字；旧 20 键不改名不删；28 键数值两两不同；`pnpm gen` 后生成物入库 | TC-B0-11、TC-B0-12 | `packages/protocol/src/errors.json` + `apps/android/.../KeeperErrors.kt`（生成） |
+| S-13 | `errors.json` 追加 8 键 `E_SOURCE_EXISTS` 3001 / `E_SOURCE_STALE` 3002 / `E_RECIPE_INVALID` 3003 / `E_SIDECAR_DOWN` 3004 / `E_PROVIDER_AUTH` 3005 / `E_QUOTA_EXCEEDED` 3006 / `E_JOB_NOT_FOUND` 3007 / `E_UNSUPPORTED` 3008，名字逐字；旧 19 键不改名不删；27 键数值两两不同；`pnpm gen` 后生成物入库 | TC-B0-11、TC-B0-12 | `packages/protocol/src/errors.json` + `apps/android/.../KeeperErrors.kt`（生成） |
 | S-14 | 不新增 `E_VALIDATE_FAILED` / `E_DRY_RUN_FAILED` 一类码；干跑失败一律 `200 + ok:false` | TC-B0-13 | `packages/protocol/test/errors.test.ts`（已存在，改）+ `recipe/validate.ts` |
 | S-15 | `POST /sources` 成功回 `version = 1`、`enabled` 随体；`GET /sources` 项含 `id`/`name`/`engine`/`enabled`/`match`/`version`；`recipe_json` 存规范化 JSON | TC-B1-01 | `apps/crawler/src/http/routes/sources.ts`（待建） |
 | S-16 | 重复 `id` 回 `409 E_SOURCE_EXISTS`，大小写归一后比较，原行 `recipe_json`/`version` 与行数都不变 | TC-B1-02 | `apps/crawler/src/http/routes/sources.ts`（待建） |
@@ -414,6 +414,7 @@ cd d:\Seed\video-keeper\docs\prds\20261224080625-p5-crawler-subtitle
 | 日期 | 版本 | 改了什么 | 原因 / 来源 |
 |---|---|---|---|
 | 2026-12-24 | 初稿 | 建立 §1 现状约束（28 条带锚）、§2 R 承接表（72 行）、§2.1 S 条款表（68 行）、技术方案（sidecar 路由表 / 六表 DDL / 状态机 / 合并流程 / 失败面）、批次拆分 B0–B4、V-1..V-22 验收命令与 check 使用点表 | PRD 已定稿（Q-1..Q-6 全裁 A，commit `aaf969c`）+ testcase 76 TC / 72 R |
+| 2026-12-24 | 更正 | 旧错误码键数 20 → 19（实数：1001–1015 十五个 + 2001–2003 三个 + 9000 一个），补 8 键后总数 28 → 27；同步改 §1 第 24 条、R-17、S-13 与 testcase TC-B0-12/13 | Task 4 实现时按 `packages/protocol/src/errors.json` 实数复算，`Object.keys(...).length` 输出 19（补 8 后 27） |
 
 ## 9 交付签名
 

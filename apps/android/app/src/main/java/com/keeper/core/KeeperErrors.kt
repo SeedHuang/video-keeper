@@ -20,5 +20,13 @@ enum class KeeperErrors(val code: Int, val message: String) {
     E_REJECTED(2001, "文件被拒收"),
     E_OFFSET(2002, "断点位置不符"),
     E_HASH_MISMATCH(2003, "文件校验失败"),
+    E_SOURCE_EXISTS(3001, "同名配方已存在"),
+    E_SOURCE_STALE(3002, "配方已被改动，请刷新后重试"),
+    E_RECIPE_INVALID(3003, "配方格式不正确"),
+    E_SIDECAR_DOWN(3004, "抓取服务未启动"),
+    E_PROVIDER_AUTH(3005, "字幕服务凭证无效"),
+    E_QUOTA_EXCEEDED(3006, "字幕配额已用尽"),
+    E_JOB_NOT_FOUND(3007, "抓取任务不存在"),
+    E_UNSUPPORTED(3008, "当前引擎尚未支持"),
     E_INTERNAL(9000, "内部错误")
 }

@@ -87,12 +87,12 @@
 ## Task 4: 协议包 8 个抓取码 + `pnpm gen`（B0）
 
 **目的**：八个新码 3001–3008 进协议包且生成物一并入库，干跑失败不新增码。**文件**：`packages/protocol/src/errors.json`（改）、`src/generated/errors.generated.ts`（生成）、`test/errors.test.ts`（改）
-- [ ] `errors.json` 追加 `E_SOURCE_EXISTS` 3001 / `E_SOURCE_STALE` 3002 / `E_RECIPE_INVALID` 3003 / `E_SIDECAR_DOWN` 3004 / `E_PROVIDER_AUTH` 3005 / `E_QUOTA_EXCEEDED` 3006 / `E_JOB_NOT_FOUND` 3007 / `E_UNSUPPORTED` 3008，旧 20 键不改名不删（S-13）
-- [ ] `errors.test.ts` 的 `REQUIRED` 扩 8 键，新增断言名 `code unique`（28 键数值两两不同）、`legacy keys intact`（1001/2001/9000 抽样）、`validate failure is not an error code`（不出现 `E_VALIDATE_FAILED` 类码，S-14）；键总数 `node -e "console.log(Object.keys(require('./packages/protocol/src/errors.json')).length)"` → `28`
-- [ ] 跑 `pnpm gen` 并提交生成物；`.gitignore` 不加任何 `generated` 规则
+- [x] `errors.json` 追加 `E_SOURCE_EXISTS` 3001 / `E_SOURCE_STALE` 3002 / `E_RECIPE_INVALID` 3003 / `E_SIDECAR_DOWN` 3004 / `E_PROVIDER_AUTH` 3005 / `E_QUOTA_EXCEEDED` 3006 / `E_JOB_NOT_FOUND` 3007 / `E_UNSUPPORTED` 3008，旧 19 键不改名不删（S-13）
+- [x] `errors.test.ts` 的 `REQUIRED` 扩 8 键，新增断言名 `code unique`（27 键数值两两不同）、`legacy keys intact`（1001/2001/9000 抽样）、`validate failure is not an error code`（不出现 `E_VALIDATE_FAILED` 类码，S-14）；键总数 `node -e "console.log(Object.keys(require('./packages/protocol/src/errors.json')).length)"` → `27`
+- [x] 跑 `pnpm gen` 并提交生成物；`.gitignore` 不加任何 `generated` 规则
 
 **验收**：`cd d:\Seed\video-keeper; pnpm gen; $LASTEXITCODE` → `0`；`git status --porcelain packages/protocol/src/generated/errors.generated.ts` 为空；`cd packages\protocol; node --test test/errors.test.ts; $LASTEXITCODE` → `0`
-**完成判据**：TC-B0-11 / TC-B0-12 / TC-B0-13；**回滚**：`git checkout -- packages/protocol`（含生成物），回 20 键
+**完成判据**：TC-B0-11 / TC-B0-12 / TC-B0-13；**回滚**：`git checkout -- packages/protocol`（含生成物），回 19 键
 ## Task 5: 配方 CRUD 与版本（两种 409）（B1）
 
 **目的**：新建 `version = 1`、保存 `version + 1`、重复 id 与落后 `baseVersion` 各回一种 409，删除不级联。**文件**：`apps/crawler/src/http/routes/sources.ts`、`apps/crawler/test/sources.test.ts`（建）
@@ -268,7 +268,7 @@
 | B0 | Task 1 六表四索引 | 已完成 | `cd apps\crawler; node --test test/db.test.ts; $LASTEXITCODE` |
 | B0 | Task 2 sidecar 骨架 | 已完成 | `cd apps\crawler; node --test test/sidecar.test.ts; $LASTEXITCODE` |
 | B0 | Task 3 配方两层校验 | 已完成 | `cd apps\crawler; node --test test/recipe.test.ts; $LASTEXITCODE` |
-| B0 | Task 4 协议包 8 码 | 待做 | `cd packages\protocol; node --test test/errors.test.ts; $LASTEXITCODE` |
+| B0 | Task 4 协议包 8 码 | 已完成 | `cd packages\protocol; node --test test/errors.test.ts; $LASTEXITCODE` |
 | B1 | Task 5 配方 CRUD | 待做 | `cd apps\crawler; node --test test/sources.test.ts; $LASTEXITCODE` |
 | B1 | Task 6 干跑 + `draftId` | 待做 | `cd apps\crawler; node --test test/validate.test.ts; $LASTEXITCODE` |
 | B1 | Task 7 任务创建与执行 | 待做 | `cd apps\crawler; node --test test/jobs-create.test.ts; $LASTEXITCODE`；`node --test test/jobs-run.test.ts; $LASTEXITCODE` |

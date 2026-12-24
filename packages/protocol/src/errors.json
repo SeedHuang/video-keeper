@@ -17,5 +17,13 @@
   "E_REJECTED": { "code": 2001, "message": "文件被拒收" },
   "E_OFFSET": { "code": 2002, "message": "断点位置不符" },
   "E_HASH_MISMATCH": { "code": 2003, "message": "文件校验失败" },
+  "E_SOURCE_EXISTS": { "code": 3001, "message": "同名配方已存在" },
+  "E_SOURCE_STALE": { "code": 3002, "message": "配方已被改动，请刷新后重试" },
+  "E_RECIPE_INVALID": { "code": 3003, "message": "配方格式不正确" },
+  "E_SIDECAR_DOWN": { "code": 3004, "message": "抓取服务未启动" },
+  "E_PROVIDER_AUTH": { "code": 3005, "message": "字幕服务凭证无效" },
+  "E_QUOTA_EXCEEDED": { "code": 3006, "message": "字幕配额已用尽" },
+  "E_JOB_NOT_FOUND": { "code": 3007, "message": "抓取任务不存在" },
+  "E_UNSUPPORTED": { "code": 3008, "message": "当前引擎尚未支持" },
   "E_INTERNAL": { "code": 9000, "message": "内部错误" }
 }
