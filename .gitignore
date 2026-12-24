@@ -13,3 +13,4 @@ apps/android/build/
 *.apk
 tools/bin/win-x64/
 *.part
+.superpowers/
