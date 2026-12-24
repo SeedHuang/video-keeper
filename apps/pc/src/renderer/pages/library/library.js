@@ -549,7 +549,7 @@ el('open-dir').addEventListener('click', () => {
 el('rebuild').addEventListener('click', async () => {
   const ok = await confirmDialog({
     title: '重建索引',
-    message: '会重新探测全部文件，期间统计与列表可能短暂变化。继续？',
+    message: '会重新归并作品并重建分片，期间统计与列表可能短暂变化。继续？',
     okText: '重建',
   })
   if (!ok) return

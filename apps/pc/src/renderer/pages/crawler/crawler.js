@@ -393,9 +393,16 @@ function syncPendingBulk() {
   el('bulk-delete').disabled = picked === 0
 }
 
-/** 字幕批量按钮：按选中数置灰，配额为 0 时由 renderQuota 再压一层 */
+/** 只有 failed / no_match 能重试或重新补；queued/running/done/skipped 选中也不该再入队 */
+function retryableSubtitleRows() {
+  return subtitlesTable
+    .selectedRows()
+    .filter((row) => row.state === 'failed' || row.state === 'no_match')
+}
+
+/** 字幕批量按钮：选中项里没有可重试行、或配额为 0 都置灰 */
 function syncSubtitleBulk() {
-  const picked = subtitlesTable.selectedKeys().length
+  const picked = retryableSubtitleRows().length
   el('subtitle-bulk').disabled = picked === 0 || state.quotaEmpty
   el('subtitle-retry').disabled = picked === 0 || state.quotaEmpty
 }
@@ -766,6 +773,10 @@ async function rejectOneResult(id) {
 }
 
 async function retrySubtitle(id) {
+  if (state.quotaEmpty) {
+    toast('配额已用完，等重置后再试', 'warn')
+    return
+  }
   const res = await api(`/api/crawler/subtitle-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
@@ -779,8 +790,11 @@ async function retrySubtitle(id) {
 }
 
 async function bulkRetrySubtitles() {
-  const ids = subtitlesTable.selectedKeys()
-  if (ids.length === 0) return
+  const ids = retryableSubtitleRows().map((row) => row.id)
+  if (ids.length === 0) {
+    toast('选中的任务都不在可重试状态', 'warn')
+    return
+  }
   let failed = 0
   for (const id of ids) {
     const res = await api(`/api/crawler/subtitle-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' })
@@ -797,22 +811,29 @@ async function bulkRetrySubtitles() {
   }
 }
 
-/** 批量补：按勾选的 ip_id 去重后一次入队，token 与资源目录由主进程补 */
+/** 批量补：只取可重试行的 ip_id，去重后入队；提示按后端 created/skipped 生成 */
 async function bulkAddSubtitles() {
-  const rows = subtitlesTable.selectedRows()
-  const ipIds = [...new Set(rows.map((row) => row.ip_id).filter(Boolean))]
-  if (ipIds.length === 0) return
+  const ipIds = [...new Set(retryableSubtitleRows().map((row) => row.ip_id).filter(Boolean))]
+  if (ipIds.length === 0) {
+    toast('选中的任务都不需要补字幕', 'warn')
+    return
+  }
   const res = await api('/api/crawler/subtitle-jobs', { method: 'POST', body: JSON.stringify({ ipIds }) })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     await alertDialog({ title: '批量补字幕失败', message: body.message ?? '请检查配额与 token 后重试。' })
     return
   }
+  const body = await res.json().catch(() => ({}))
+  const created = Number(body.created ?? 0)
+  const skipped = Number(body.skipped ?? 0)
   subtitlesTable.clearSelection()
   state.loaded.delete('subtitles')
   await loadSubtitles(true)
   void loadOverview()
-  toast(`已为 ${ipIds.length} 个作品排队补字幕`)
+  if (created === 0) toast(`没有新增任务：${skipped} 个作品被跳过（已有字幕或在途）`, 'warn')
+  else if (skipped > 0) toast(`已排队 ${created} 个，跳过 ${skipped} 个`)
+  else toast(`已为 ${created} 个作品排队补字幕`)
 }
 
 /** 设置页尚未实装：先在原位填 token，存进主进程 safeStorage，再重拉 overview 看禁用态 */
@@ -821,6 +842,7 @@ async function configureToken() {
     title: '配置字幕 token',
     message: '设置页还没实装，这里先把 token 存进本机（safeStorage）。',
     placeholder: 'assrt token',
+    type: 'password',
     okText: '保存',
   })
   if (token === null || token === '') return

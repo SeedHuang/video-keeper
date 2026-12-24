@@ -119,3 +119,12 @@ test('P5 TC-B4-04 zero quota greys buttons, sidecar down hides zero count', () =
 
   assert.match(js, /已自动暂停：连续失败 5 次/, '连续失败自动暂停的文案')
 })
+
+test('P5 字幕批量只处理可重试行，提示按后端 created/skipped', () => {
+  assert.match(js, /row\.state === 'failed' \|\| row\.state === 'no_match'/, '可重试行限定 failed/no_match')
+  assert.match(js, /retryableSubtitleRows\(\)\.map/, '批量补按可重试行取 ip_id')
+  assert.match(js, /const created = Number\(body\.created/, '提示读后端 created')
+  assert.match(js, /const skipped = Number\(body\.skipped/, '提示读后端 skipped')
+  assert.match(js, /配额已用完，等重置后再试/, '行内重试也受配额禁用')
+  assert.match(js, /type: 'password'/, 'token 输入走密码型控件')
+})

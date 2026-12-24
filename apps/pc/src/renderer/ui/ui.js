@@ -200,10 +200,12 @@ export function alertDialog({ message = '', okText = '知道了', ...options } =
   return present({ ...options, okText, cancel: false, cancelValue: undefined }).then(() => undefined)
 }
 
-export function promptDialog({ message = '', value = '', placeholder = '', ...options } = {}) {
+export function promptDialog({ message = '', value = '', placeholder = '', type = 'text', ...options } = {}) {
   const { body } = dialogBody()
   const hint = message === '' ? '' : `<p>${escapeHtml(message)}</p>`
-  body.innerHTML = `${hint}<div class="inp"><input id="ui-dialog-input" autocomplete="off" /></div>`
+  // 密钥类输入必须走密码型控件：粘贴后不回显（设置页契约）
+  const inputType = type === 'password' ? 'password' : 'text'
+  body.innerHTML = `${hint}<div class="inp"><input id="ui-dialog-input" type="${inputType}" autocomplete="off" /></div>`
   const input = body.querySelector('#ui-dialog-input')
   input.value = value
   input.placeholder = placeholder

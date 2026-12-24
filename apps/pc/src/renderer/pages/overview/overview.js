@@ -122,10 +122,26 @@ async function loadCrawlerSummary() {
 }
 
 async function loadSyncSummary() {
-  const session = (await getJson('/api/auth/session', {})) ?? {}
-  const body = (await getJson('/api/devices', {})) ?? {}
-  const devices = body.devices ?? body.items ?? []
-  setText('sync', `${devices.length} 台已绑定 · ${session.authenticated === true ? '本机已登录' : '未登录'}`)
+  let loggedIn = false
+  try {
+    const session = (await getJson('/api/auth/session', {})) ?? {}
+    loggedIn = session.authenticated === true
+  } catch {
+    loggedIn = false
+  }
+  try {
+    // 不能拿 getJson 的兜底 {} 当结果：接口失败会变成「0 台已绑定」
+    const res = await api('/api/devices')
+    if (!res.ok) {
+      setText('sync', '同步摘要加载失败')
+      return
+    }
+    const body = await res.json().catch(() => ({}))
+    const devices = body.devices ?? body.items ?? []
+    setText('sync', `${devices.length} 台已绑定 · ${loggedIn ? '本机已登录' : '未登录'}`)
+  } catch {
+    setText('sync', '同步摘要加载失败')
+  }
 }
 
 // 从资源页导入后切回概览：聚焦即重载，不用手动刷新

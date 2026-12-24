@@ -231,12 +231,12 @@
 | `bulk-action` | 控件 | 仅任务 Tab 且有勾选时出现，文案带数量 | 确认「未确认结果一并删除，已确认保留」→ `DELETE /jobs`；成功刷新列表，`skipped` 非空再弹原因 | 勾选剪枝、列表计数；验证：翻页后计数归零 |
 | `bulk-confirm` | 控件 | 无勾选或任一选中项 `confidence < 0.8` 置灰，`title` 写明原因 | 逐条 `POST /results/:id/confirm`；失败条数汇总提示 | 置信度列、后端 422；验证：79% 禁用、90% 成功 |
 | `bulk-delete` | 控件 | 无勾选置灰 | 确认后 `DELETE /results`；失败给 skipped 数 | 待确认列表；验证：已确认的行删不掉并有提示 |
-| `subtitle-bulk` | 控件 | 无勾选或配额 0 置灰（`state.quotaEmpty`） | 按勾选行 `ip_id` 去重 → `POST /subtitle-jobs`；成功清勾选、刷新、Toast | 配额条、token 禁用态；验证：配额 0 时零请求 |
-| `subtitle-retry` | 控件 | 同上 | 逐条 `POST /subtitle-jobs/:id/retry`；失败条数汇总 | 字幕表行操作；验证：勾选 failed 行后状态回 queued |
+| `subtitle-bulk` | 控件 | 无勾选或配额 0 置灰（`state.quotaEmpty`） | 只取 failed/no_match 行的 `ip_id` 去重 → `POST /subtitle-jobs`；提示按后端 `created/skipped` 生成，成功清勾选、刷新 | 配额条、token 禁用态；验证：选中 done 行不产生新任务 |
+| `subtitle-retry` | 控件 | 无勾选或配额 0 置灰（`state.quotaEmpty`） | 只对 failed/no_match 逐条 `POST /subtitle-jobs/:id/retry`；行内重试同样受配额禁用 | 字幕表行操作；验证：勾选 done 行按钮保持置灰 |
 | `refresh` | 控件 | 常驻 | 清缓存 → `GET /overview` → 重拉当前 Tab | 四 Tab 计数、徽标；验证：不重复请求 overview |
 | `new-job` | 控件 | sidecar 未启动时点击给「服务未启动」并停在原页 | 打开抽屉，`GET /sources` 填下拉；无配方时禁用干跑与提交 | 配方库；验证：停服务后点它不打开空抽屉 |
 | `jobs-retry` | 控件 | 仅 sidecar 错误态显示 | 清缓存 → 重拉 overview 与当前 Tab | 错误条、列表；验证：恢复服务后一次点击同时恢复计数与列表 |
-| `go-settings` | 控件 | token 缺失时显示 | 打开 token 输入框 → `crawler.saveToken`（无 preload 时 `POST /subtitle-token`）→ 重拉 overview | 字幕禁用态；验证：保存后禁用块消失 |
+| `go-settings` | 控件 | token 缺失时显示 | 打开密码型 token 输入框（保存后不回显）→ `crawler.saveToken`（无 preload 时 `POST /subtitle-token`）→ 重拉 overview | 字幕禁用态；验证：输入内容不明文显示，保存后禁用块消失 |
 | `skip-subtitles` | 控件 | token 缺失时显示 | 切回任务 Tab，不发请求 | 字幕 Tab；验证：切回后不再显示禁用块 |
 | `job-source` / `job-url` | 控件（JS 字段） | 无配方时下拉禁用；提交按钮初始禁用 | 任一改动 → `jobDraftId = null`、清干跑结果、禁提交、提示需重新干跑 | 干跑结论失效（R-6）；验证：通过后改 URL，提交立即禁用 |
 | `job-dry` | 控件 | 无配方或 URL 空时点它给字段级提示 | `POST /validate`，通过才解禁提交；失败展示字段/选择器错误 | 提交按钮；验证：干跑失败时提交保持禁用 |
@@ -274,7 +274,7 @@
 | id | 类型 | 初始 / 禁用 | 点击与反馈 | 联动 / 验证 |
 |---|---|---|---|---|
 | `add-file` | 控件 | 常驻；无 preload 时提示拖入或放入目录 | 系统选择器 → 导入任务卡 → 完成后刷新列表 | 导入卡、统计；验证：取消选择不产生任务 |
-| `rebuild` | 控件 | 常驻 | 确认 → 禁用并显示「重建中…」→ `POST /rebuild-shards`；成功 Toast，失败弹原因 | 统计与列表重拉；验证：失败后按钮恢复可点 |
+| `rebuild` | 控件 | 常驻 | 确认文案写「重新归并作品并重建分片」，不承诺重新探测 → 禁用并显示「重建中…」→ `POST /rebuild-shards`；成功 Toast，失败弹原因 | 统计与列表重拉；验证：失败后按钮恢复可点 |
 | `search` | 控件（输入） | 常驻，300ms 防抖；`Ctrl/Cmd+F` 聚焦，Esc 清空 | 关键词参与作品/文件/人物三视图查询 | 视图切换保留关键词；验证：Ctrl+F 后可直接输入 |
 | `kind-chips` / `view-chips` / `role-chips` | 控件（组件） | 当前项 `aria-pressed=true`；按作品隐藏身份条 | 切换清勾选、回第一页重查 | 列定义随视图切换；验证：按人物视图没有勾选列 |
 | `table-library` | 控件（组件） | 按作品/文件可多选；按人物不可选 | 双击行或「查看」开抽屉；选中显示勾选条 | 勾选条、抽屉；验证：切视图后勾选清空 |
@@ -295,7 +295,7 @@
 | `cards` | 控件（组件，4 张卡） | 数值未加载为 `0` / `—` | 作品、文件、已用、待确认都可点，跳对应页面与视图；待确认跳 `crawler?tab=pending` | 抓取页同源计数；验证：待确认 2 条时卡片显示 2 |
 | `table-recent` | 控件（组件） | 空态带「去资源页添加文件」 | 点行跳 `library?path=` 并自动打开该文件抽屉 | 资源页深链；验证：文件不存在时给提示 |
 | `head-recent` / `head-tasks` / `head-sync` / `head-storage` / `head-quick` | 控件（组件，面板头） | 右侧链接常驻 | 分别跳资源页、抓取页、同步页、资源页 | 深链校验；验证：链接目标存在 |
-| `tasks` / `sync` / `storage` / `topbar-meta` / `recent-count` / `guide` / `guide-err` / `content` / `body` / `side-root` / `recent-err` / `recent-empty` / `recent-empty-link` / `stat-*` | 容器 / 文案 | 未选目录整页引导；sidecar 停时任务卡写「抓取服务未启动」 | 无点击 | 由 `load`、`loadCrawlerSummary`、`loadSyncSummary` 驱动 |
+| `tasks` / `sync` / `storage` / `topbar-meta` / `recent-count` / `guide` / `guide-err` / `content` / `body` / `side-root` / `recent-err` / `recent-empty` / `recent-empty-link` / `stat-*` | 容器 / 文案 | 未选目录整页引导；sidecar 停时任务卡写「抓取服务未启动」；设备接口失败写「同步摘要加载失败」，不显示 0 台 | 无点击 | 由 `load`、`loadCrawlerSummary`、`loadSyncSummary` 驱动 |
 
 #### 5.2.1.5 同步页（15 个 id）
 

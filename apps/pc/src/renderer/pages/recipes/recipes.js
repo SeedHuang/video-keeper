@@ -214,8 +214,11 @@ function confirmClose() {
   return false
 }
 
+let openSeq = 0
+
 async function openDrawer(item, mode) {
   const nextMode = mode ?? (item === null ? 'create' : 'edit')
+  const seq = (openSeq += 1)
   state.mode = nextMode
   state.editing = nextMode === 'edit' ? item : null
   state.draftId = null
@@ -223,6 +226,8 @@ async function openDrawer(item, mode) {
   drawer.open({ title: nextMode === 'edit' ? '编辑配方' : '新建配方', subtitle: 'YAML 源' })
   setError('drawer-error', '')
   el('import-hint').hidden = true
+  el('recipe-id').disabled = false
+  el('recipe-name').disabled = false
   el('recipe-id').value = item?.id ?? ''
   // 编辑已有配方时 id 只读（复制走 create，id 必须可改）
   el('recipe-id').readOnly = item !== null && nextMode === 'edit'
@@ -238,8 +243,14 @@ async function openDrawer(item, mode) {
   if (nextMode === 'edit' && item !== null) {
     el('save').disabled = true
     el('yaml').disabled = true
+    el('recipe-id').disabled = true
+    el('recipe-name').disabled = true
     const detail = await getJson(`/api/crawler/sources/${encodeURIComponent(item.id)}`, null)
+    // 详情晚到：期间可能已关抽屉或改开另一条，晚到的数据不能覆盖当前表单
+    if (seq !== openSeq) return
     el('yaml').disabled = false
+    el('recipe-id').disabled = false
+    el('recipe-name').disabled = false
     if (detail === null) {
       setError('drawer-error', '配方不存在或已被删除，关掉抽屉后刷新列表')
       state.snapshot = snapshotOf()
@@ -259,6 +270,7 @@ async function openRecipe(item) {
 }
 
 function closeDrawer() {
+  openSeq += 1
   state.snapshot = null
   drawer.close()
   state.editing = null

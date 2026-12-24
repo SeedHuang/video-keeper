@@ -17,6 +17,7 @@ test('TC-B3-01/03 概览页：四张统计卡、降级卡、引导态', () => {
   assert.equal(html.includes('未启用'), false, '任务卡与同步卡已接真实摘要，不再写「未启用」')
   assert.match(js, /loadCrawlerSummary/, '待确认与任务摘要读抓取服务')
   assert.match(js, /loadSyncSummary/, '同步卡读设备与登录态')
+  assert.match(js, /同步摘要加载失败/, '设备接口失败不能显示成 0 台')
   assert.match(js, /选择目录/)
   assert.ok(!html.includes('<video'), '概览不内嵌播放器')
 })
@@ -38,6 +39,8 @@ test('TC-B3-06/07 资源页：420px 抽屉、无播放键、删除确认四要�
   assert.match(html, /打开所在目录/)
   assert.ok(!html.includes('<video'), '资源页不内嵌播放器')
   assert.ok(!/播放/.test(html.replace(/播放器/g, '')), '资源页不出现播放按钮')
+  assert.match(js, /重新归并作品并重建分片/, '重建索引文案与接口行为一致')
+  assert.equal(js.includes('重新探测全部文件'), false, '不再承诺接口没做的重新探测')
 
   assert.match(js, /会同时删除磁盘文件/)
   assert.match(js, /不可撤销/)

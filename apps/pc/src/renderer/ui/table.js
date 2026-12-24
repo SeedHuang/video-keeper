@@ -49,6 +49,8 @@ export function mountTable(host, options = {}) {
     root.append(emptyNode)
   } else if (options.empty instanceof HTMLElement) {
     emptyNode = options.empty
+    // 页面自己 new 出来的空态节点还没进 DOM：挂到表格容器里，否则空列表永远看不到提示
+    if (emptyNode.parentElement === null) root.append(emptyNode)
   }
 
   function notify() {

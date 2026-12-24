@@ -53,6 +53,12 @@ test('P5 TC-B4-05 list has seven columns, drawer is 900px', () => {
   assert.match(js, /item\.id\.toLowerCase\(\)\.includes\(keyword\)/, '搜索匹配 id')
 })
 
+test('P5 TC-B4-05b 空态节点交给表格组件挂到容器里', () => {
+  const table = readFileSync(join(root, 'apps', 'pc', 'src', 'renderer', 'ui', 'table.js'), 'utf8')
+  assert.ok(js.includes('empty: emptyNode'), '配方页用节点做空态')
+  assert.match(table, /if \(emptyNode\.parentElement === null\) root\.append\(emptyNode\)/, 'HTMLElement 空态要挂进表格容器')
+})
+
 test('P5 TC-B4-06 import rejects oversize and non-utf8', () => {
   const big = tempRecipe('huge.yaml', Buffer.alloc(MAX_RECIPE_BYTES + 1, 0x61))
   let readCalls = 0
