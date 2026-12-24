@@ -235,10 +235,10 @@
 ## Task 19: 配方库 Tab（清单 / 900px 抽屉 / 导入 / 试跑）（B4）
 
 **目的**：清单七列一页 20 条倒序、抽屉 900px、导入三类拒绝、结构错保存禁用。**文件**：`apps/pc/src/renderer/pages/recipes/{index.html,recipes.js}`（建）、`src/main/crawler/recipe-file.ts`（建）、`apps/pc/test/recipes-page.test.ts`（建）
-- [ ] 清单七列（名称/ID、引擎、匹配、状态、版本、更新时间、操作）、一页 20 条按更新时间倒序、搜索只匹配名称与 `id`（S-61）
-- [ ] 抽屉 `900px`、YAML 区 640px 与解析面板 260px 并排、等宽 + 行号、解析防抖 `300`；语法或结构错时保存按钮带禁用标记且 `aria-describedby` 指向第一条错误；编辑时 `id` 只读；保存 409 抽屉不关（S-61、S-63）
-- [ ] `recipe-file.ts` 导入先判大小（>256 KB 提示「超过 256 KB」不读内容）、非 UTF-8 提示「不是 UTF-8（可能是 GBK），请另存为 UTF-8」、多文档提示「只允许一个配方」；`id` 冲突只试一次 `-copy`；试跑 15 秒上限给「试跑超时，可换入口或降低页数」；导入后 `crawl_source` 行数不变（S-62、S-64）
-- [ ] `recipes-page.test.ts` 断言名 `list has seven columns` / `drawer is 900px` / `import rejects oversize` / `import rejects non-utf8` / `save disabled on invalid` / `id readonly when editing` / `copy suffix tried once` / `trial timeout fifteen seconds`
+- [x] 清单七列（名称/ID、引擎、匹配、状态、版本、更新时间、操作）、一页 20 条按更新时间倒序、搜索只匹配名称与 `id`（S-61）
+- [x] 抽屉 `900px`、YAML 区 640px 与解析面板 260px 并排、等宽 + 行号、解析防抖 `300`；语法或结构错时保存按钮带禁用标记且 `aria-describedby` 指向第一条错误；编辑时 `id` 只读；保存 409 抽屉不关（S-61、S-63）
+- [x] `recipe-file.ts` 导入先判大小（>256 KB 提示「超过 256 KB」不读内容）、非 UTF-8 提示「不是 UTF-8（可能是 GBK），请另存为 UTF-8」、多文档提示「只允许一个配方」；`id` 冲突只试一次 `-copy`；试跑 15 秒上限给「试跑超时，可换入口或降低页数」；导入后 `crawl_source` 行数不变（S-62、S-64）
+- [x] `recipes-page.test.ts` 断言名 `list has seven columns` / `drawer is 900px` / `import rejects oversize` / `import rejects non-utf8` / `save disabled on invalid` / `id readonly when editing` / `copy suffix tried once` / `trial timeout fifteen seconds`
 
 **验收**：`cd apps\pc; node --test test/recipes-page.test.ts; $LASTEXITCODE` → `0`
 **完成判据**：TC-B4-05 / TC-B4-06 / TC-B4-07 / TC-B4-08；**回滚**：路由回退到资源库页，导入只进编辑态不自动保存
@@ -283,7 +283,7 @@
 | B3 | Task 16 失败分类与重试 | 已完成 | `cd apps\crawler; node --test test/subtitle-fail.test.ts; $LASTEXITCODE` |
 | B3 | Task 17 token 与禁用态 | 已完成 | `cd apps\crawler; node --test test/quota.test.ts; $LASTEXITCODE` |
 | B4 | Task 18 抓取页四 Tab | 已完成 | `cd apps\pc; node --test test/crawler-pages.test.ts; $LASTEXITCODE` |
-| B4 | Task 19 配方库 Tab | 待做 | `cd apps\pc; node --test test/recipes-page.test.ts; $LASTEXITCODE` |
+| B4 | Task 19 配方库 Tab | 已完成 | `cd apps\pc; node --test test/recipes-page.test.ts; $LASTEXITCODE` |
 | B4 | Task 20 preview 对照 | 待做 | 人工：两份 `preview.html` 逐区对照 + 按 TC ID 截图 |
 | B4 | Task 21 交付门 | 待做 | `cd d:\Seed\video-keeper; pnpm check; $LASTEXITCODE` → 末行 `check 全部通过` |
 
