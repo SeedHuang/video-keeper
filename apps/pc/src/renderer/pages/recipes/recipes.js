@@ -83,6 +83,8 @@ function openDrawer(item) {
   el('yaml').value = item?.yaml ?? ''
   renderGutter()
   setSaveState(item === null ? ['先填写配方并试跑'] : [])
+  // 换配方先清掉上一条的字段面板与样本，避免把上一条的导演/演员展示到这条上
+  resetTrial()
 }
 
 function closeDrawer() {
@@ -160,6 +162,12 @@ function renderFields(body) {
   el('fields-error').textContent = errors.map((e) => (typeof e === 'string' ? e : (e.message ?? '校验失败'))).join('；')
 }
 
+/** 换配方 / 试跑失败时清场：面板收起、样本列表复原并清空，别留上一条的试跑残留 */
+function resetTrial() {
+  renderFields({})
+  el('trial-samples').innerHTML = ''
+}
+
 async function runTrial() {
   el('trial-error').hidden = true
   const controller = new AbortController()
@@ -182,6 +190,7 @@ async function runTrial() {
       .map((s) => `<li>${escapeHtml(s.title)} ${escapeHtml(s.year ?? '')}</li>`)
       .join('')
   } catch {
+    resetTrial()
     el('trial-error').hidden = false
     el('trial-error').textContent = TRIAL_TIMEOUT_MESSAGE
   } finally {

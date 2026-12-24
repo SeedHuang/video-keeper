@@ -26,6 +26,13 @@ function tempRecipe(name: string, bytes: Buffer | string): string {
   return path
 }
 
+/** 取 `recipes.js` 里从 from 到 to 的源码片段；找不到就返回空串，让片段内断言转红 */
+function jsSlice(from: string, to: string): string {
+  const start = js.indexOf(from)
+  const end = js.indexOf(to, start + from.length)
+  return start === -1 || end === -1 ? '' : js.slice(start, end)
+}
+
 test('P5 TC-B4-05 list has seven columns, drawer is 900px', () => {
   for (const column of ['名称 / ID', '引擎', '匹配', '状态', '版本', '更新时间', '操作']) {
     assert.ok(html.includes(`<th>${column}</th>`), `list has seven columns：缺 ${column}`)
@@ -114,6 +121,18 @@ test('P5.1 TC-B4-02 trial shows field errors', () => {
   assert.match(js, /fieldErrors/, 'trial shows field errors')
   assert.match(js, /body\.fields \?\? null/) // 有 fields 才显示面板，失败分支不渲染值行
   assert.equal(js.includes('undefined'), false)
+
+  // 失败态：字段错逐条回显并保持保存禁用，且失败分支不出现「通过」类成功文案
+  const runTrial = jsSlice('async function runTrial(', 'async function saveRecipe(')
+  assert.ok(runTrial !== '', 'runTrial 存在')
+  assert.match(runTrial, /body\.ok === false[\s\S]*?setSaveState/, '失败分支调用 setSaveState')
+  const failureAt = runTrial.indexOf('if (body.ok === false')
+  assert.ok(failureAt !== -1, '跑失败分支存在')
+  const failureBranch = runTrial.slice(failureAt, runTrial.indexOf('renderFields(body)', failureAt))
+  assert.equal(failureBranch.includes('通过'), false, '失败态不出现成功文案')
+  const fieldsRender = jsSlice('function renderFields(', 'function resetTrial(')
+  assert.ok(fieldsRender !== '', 'renderFields 存在')
+  assert.equal(fieldsRender.includes('通过'), false, '字段面板渲染路径不出现成功文案')
 })
 
 test('P5.1 TC-B4-03 json import keeps v2 fields', () => {
@@ -143,4 +162,23 @@ test('P5.1 TC-B4-04 v1 recipe falls back to samples', () => {
   assert.match(js, /parse-samples/)
   assert.match(js, /trial-samples/)
   assert.match(js, /fields-panel/)
+  // 回落分支必须真的存在：无 fields 时收面板、把样本列表复原可见
+  assert.match(js, /if \(fields === null\)/, '早退分支存在')
+  assert.match(js, /panel\.hidden = true/, '回落时隐藏面板')
+  assert.match(js, /el\('trial-samples'\)\.hidden = false/, '回落时恢复样本列表')
+})
+
+test('P5.1 TC-B4-04b field panel resets on drawer open and trial failure', () => {
+  const openDrawer = jsSlice('function openDrawer(', 'function closeDrawer(')
+  assert.ok(openDrawer !== '', 'openDrawer 存在')
+  assert.match(openDrawer, /resetTrial\(\)/, '换配方时清掉上一条的字段面板与样本')
+
+  const runTrial = jsSlice('async function runTrial(', 'async function saveRecipe(')
+  assert.ok(runTrial !== '', 'runTrial 存在')
+  assert.match(runTrial, /catch \{[\s\S]*?resetTrial\(\)/, '试跑失败也收起面板')
+
+  const resetTrial = jsSlice('function resetTrial(', 'async function runTrial(')
+  assert.ok(resetTrial !== '', 'resetTrial 存在')
+  assert.match(resetTrial, /renderFields\(\{\}\)/, '重置走「无 fields」分支')
+  assert.match(resetTrial, /el\('trial-samples'\)\.innerHTML = ''/, '重置时清空上一条的样本')
 })
