@@ -356,7 +356,7 @@ async function deleteSelectedJobs() {
   if (!ok) return
   const res = await api('/api/crawler/jobs', { method: 'DELETE', body: JSON.stringify({ ids }) })
   const body = res.ok ? await res.json() : { deleted: 0, skipped: [] }
-  const skipped = (body.skipped ?? []) as { id: string; reason: string }[]
+  const skipped = body.skipped ?? []
   state.selectedJobs.clear()
   state.loaded.delete('jobs')
   await loadJobs(true)
