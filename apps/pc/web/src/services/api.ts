@@ -37,11 +37,18 @@ function unauthorizedResponse(): Response {
   return { ok: false, status: 401, json: async () => ({}) } as unknown as Response
 }
 
+/** 无 token 也必须放行的公开端点（登录、引导、配对） */
+const PUBLIC_PATHS = ['/api/auth/login', '/api/onboarding', '/api/account', '/api/pairing']
+
+function isPublicPath(path: string): boolean {
+  return PUBLIC_PATHS.some((prefix) => path.startsWith(prefix))
+}
+
 export async function api(path: string, init: RequestInit = {}): Promise<Response> {
   const token = getToken()
-  if (!token) return unauthorizedResponse()
+  if (!token && !isPublicPath(path)) return unauthorizedResponse()
   const headers = new Headers(init.headers)
-  headers.set('x-keeper-token', token)
+  if (token) headers.set('x-keeper-token', token)
   if (init.body !== undefined && !headers.has('content-type')) {
     headers.set('content-type', 'application/json')
   }

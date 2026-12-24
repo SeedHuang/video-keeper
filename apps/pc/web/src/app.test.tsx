@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { useEffect } from 'react'
-import { getJson, setUnauthorizedHandler, setToken } from './services/api'
+import { api, getJson, setUnauthorizedHandler, setToken } from './services/api'
 import { usePolling } from './hooks/usePolling'
 
 function LibraryStub() {
@@ -52,6 +52,34 @@ describe('TC-014 401 跳登录且清 token', () => {
     expect(localStorage.getItem('keeper.token')).toBeNull()
     expect(navigate).toHaveBeenCalledTimes(1)
     expect(history.length).toBe(before)
+  })
+})
+
+describe('TC-014b 公开端点不被无 token 短路', () => {
+  it('无 token 时 /api/auth/login 仍会发真实请求', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ token: 't0ken' }))
+    vi.stubGlobal('fetch', fetchMock)
+    localStorage.clear()
+    const res = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'a', password: 'b' }) })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(res.status).toBe(200)
+  })
+
+  it('无 token 时 /api/onboarding/state 仍会发真实请求', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ completed: false }))
+    vi.stubGlobal('fetch', fetchMock)
+    localStorage.clear()
+    await api('/api/onboarding/state')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('无 token 时业务路径仍被短路（/api/library/files 不发）', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({}))
+    vi.stubGlobal('fetch', fetchMock)
+    localStorage.clear()
+    const res = await api('/api/library/files')
+    expect(res.status).toBe(401)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
