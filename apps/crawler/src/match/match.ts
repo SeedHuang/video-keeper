@@ -88,14 +88,22 @@ export function parsePayload(raw: string): MatchItem {
   }
 }
 
-/** 候选来自 `library_ip`：sidecar 只读这一张表，不写它（S-32） */
+/** 候选来自 `library_ip`：sidecar 只读这一张表，不写它（S-32）；季 / 集号取新列（Q-6） */
 export function listCandidates(libraryDb: DatabaseSync): MatchCandidate[] {
-  const rows = libraryDb.prepare('SELECT id, title, year FROM library_ip ORDER BY id').all() as unknown as {
+  const rows = libraryDb.prepare('SELECT id, title, year, season, episode FROM library_ip ORDER BY id').all() as unknown as {
     id: string
     title: string
     year: number | null
+    season: number | null
+    episode: number | null
   }[]
-  return rows.map((row) => ({ id: row.id, title: row.title, year: row.year }))
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    year: row.year,
+    season: row.season ?? null,
+    episode: row.episode ?? null,
+  }))
 }
 
 /**

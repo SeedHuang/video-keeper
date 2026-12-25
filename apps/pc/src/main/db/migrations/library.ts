@@ -61,8 +61,56 @@ CREATE TABLE IF NOT EXISTS library_credit (
 CREATE INDEX IF NOT EXISTS idx_lcredit_person ON library_credit(person_id, role);
 `
 
+/** v4：IP 扩展列 + 与分片 / 手机表同构的层级、出演投影、标签表（2026-12-25 修订 Q-2..Q-7） */
+const SCHEMA_LIBRARY_V4 = `
+ALTER TABLE library_ip ADD COLUMN overview TEXT;
+ALTER TABLE library_ip ADD COLUMN air_date TEXT;
+ALTER TABLE library_ip ADD COLUMN num INTEGER;
+ALTER TABLE library_ip ADD COLUMN is_character INTEGER;
+ALTER TABLE library_ip ADD COLUMN foreign_name TEXT;
+ALTER TABLE library_ip ADD COLUMN poster TEXT;
+ALTER TABLE library_ip ADD COLUMN season INTEGER;
+ALTER TABLE library_ip ADD COLUMN episode INTEGER;
+ALTER TABLE library_credit ADD COLUMN character_name TEXT;
+ALTER TABLE library_credit ADD COLUMN cast_role TEXT;
+
+CREATE TABLE IF NOT EXISTS library_edge (
+  parent_id TEXT NOT NULL,
+  child_id  TEXT NOT NULL,
+  relation  TEXT NOT NULL,
+  ord       INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (parent_id, child_id, relation)
+);
+CREATE INDEX IF NOT EXISTS idx_ledge_child ON library_edge(child_id, relation);
+
+CREATE TABLE IF NOT EXISTS library_cast_pair (
+  id           TEXT PRIMARY KEY,
+  ip_id        TEXT NOT NULL,
+  character_id TEXT,
+  actor_id     TEXT,
+  role         TEXT,
+  ord          INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_lcast_ip ON library_cast_pair(ip_id);
+
+CREATE TABLE IF NOT EXISTS library_tag (
+  id           TEXT PRIMARY KEY,
+  zh_name      TEXT NOT NULL,
+  foreign_name TEXT
+);
+
+CREATE TABLE IF NOT EXISTS library_ip_tag (
+  ip_id  TEXT NOT NULL,
+  tag_id TEXT NOT NULL,
+  ord    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ip_id, tag_id)
+);
+
+UPDATE library_meta SET value = '4' WHERE key = 'schemaVersion';
+`
+
 export const LIBRARY_CHAIN: MigrationChain = {
-  target: 3,
+  target: 4,
   steps: {
     1: SCHEMA_LIBRARY_V1,
     2: `
@@ -70,5 +118,6 @@ ALTER TABLE library_file ADD COLUMN probe_error TEXT;
 ALTER TABLE library_file ADD COLUMN lang TEXT;
 `,
     3: SCHEMA_LIBRARY_V3,
+    4: SCHEMA_LIBRARY_V4,
   },
 }

@@ -1,6 +1,7 @@
 package com.keeper.library
 
 import androidx.room.withTransaction
+import com.keeper.library.db.CastPairEntity
 import com.keeper.library.db.IpEdgeEntity
 import com.keeper.library.db.IpFtsEntity
 import com.keeper.library.db.IpNodeEntity
@@ -19,7 +20,10 @@ enum class FragmentType(val key: String) {
     MATERIAL("material"),
 }
 
-enum class RejectCode { NOT_JSON, MISSING_IP_KEY, MATERIALS_NOT_ARRAY, CONSTRAINT_FAILED }
+enum class RejectCode { NOT_JSON, MISSING_IP_KEY, MATERIALS_NOT_ARRAY, UNKNOWN_SCHEMA_VERSION, CONSTRAINT_FAILED }
+
+/** 当前分支支持的 IP 分片格式版本（Q-3..Q-7，对应 PC `SHARD_SCHEMA_VERSION`） */
+const val SUPPORTED_SCHEMA_VERSION = "2"
 
 sealed interface ImportResult {
     data class Accepted(val fragmentVersion: String, val written: Int) : ImportResult
@@ -48,7 +52,17 @@ class ImportService(
             return ImportResult.Rejected("分片不是合法 JSON：${e.message}", RejectCode.NOT_JSON)
         }
 
-        val ipRaw = root.opt("ip")
+        // 版本校验在事务外：未知 / 缺失 / null 一律拒绝，不写半库（TC-044 / Q-9）
+        val schemaRaw = if (root.has("schemaVersion") && !root.isNull("schemaVersion")) root.opt("schemaVersion") else null
+        if (schemaRaw !is String || schemaRaw != SUPPORTED_SCHEMA_VERSION) {
+            return ImportResult.Rejected(
+                "分片格式版本不受支持：schemaVersion=${schemaRaw?.toString() ?: "缺失"}，需升级 App",
+                RejectCode.UNKNOWN_SCHEMA_VERSION,
+            )
+        }
+
+        val prefersNodeKey = root.has("ip_node") && !root.isNull("ip_node")
+        val ipRaw = if (prefersNodeKey) root.opt("ip_node") else root.opt("ip")
         if (ipRaw == null || ipRaw === JSONObject.NULL) {
             return ImportResult.Rejected("分片缺少 ip 顶层键", RejectCode.MISSING_IP_KEY)
         }
@@ -70,7 +84,8 @@ class ImportService(
                 val now = clock()
                 val parsed = buildNodes(ipRaw)
                 val nodes = parsed.map { it.entity }
-                val edges = buildEdges(root.optJSONArray("edges"))
+                val edges = buildEdges(root.optJSONArray("ip_edge") ?: root.optJSONArray("edges"))
+                val castPairs = buildCastPairs(root.optJSONArray("cast_pair"))
                 val materials = buildMaterials(materialsRaw as? JSONArray)
 
                 if (nodes.isNotEmpty()) {
@@ -79,13 +94,14 @@ class ImportService(
                     dao.insertFts(parsed.map { it.toFts() })
                 }
                 if (edges.isNotEmpty()) dao.insertEdges(edges)
+                if (castPairs.isNotEmpty()) dao.insertCastPairs(castPairs)
                 if (materials.isNotEmpty()) {
                     dao.insertMaterials(materials.map { it.first })
                     dao.insertBindings(materials.map { it.second })
                 }
                 dao.putMeta(LibraryMetaEntity(versionKey, version))
                 dao.putMeta(LibraryMetaEntity(META_LAST_IMPORT_AT, now.toString()))
-                ImportResult.Accepted(version, nodes.size + materials.size)
+                ImportResult.Accepted(version, nodes.size + materials.size + castPairs.size)
             }
         } catch (e: Exception) {
             ImportResult.Rejected("分片写入失败：${e.message}", RejectCode.CONSTRAINT_FAILED)
@@ -119,13 +135,16 @@ class ImportService(
             id = node.getString("id"),
             kind = node.getString("kind"),
             contentType = node.optStringOrNull("content_type"),
-            zhName = node.getRequiredString("zh_name"),
+            zhName = if (node.has("zh_name") && !node.isNull("zh_name")) node.getRequiredString("zh_name") else node.getRequiredString("title"),
             foreignName = node.optStringOrNull("foreign_name"),
             poster = node.optStringOrNull("poster"),
-            num = if (node.has("num") && !node.isNull("num")) node.getInt("num") else null,
+            num = node.optIntOrNull("num"),
             isCharacter = node.optInt("is_character", 0),
             createdAt = node.optLong("created_at", 0L),
             updatedAt = node.optLong("updated_at", 0L),
+            year = node.optIntOrNull("year"),
+            overview = node.optStringOrNull("overview"),
+            airDate = node.optStringOrNull("air_date"),
         )
         ParsedNode(
             entity = entity,
@@ -133,6 +152,24 @@ class ImportService(
             initials = node.optString("initials", ""),
         )
     }
+
+    private fun buildCastPairs(array: JSONArray?): List<CastPairEntity> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).map { index ->
+            val row = array.getJSONObject(index)
+            CastPairEntity(
+                id = row.getString("id"),
+                ipId = row.getString("ip_id"),
+                characterId = row.optStringOrNull("character_id"),
+                actorId = row.optStringOrNull("actor_id"),
+                role = row.optStringOrNull("role"),
+                ord = row.optIntOrNull("ord"),
+            )
+        }
+    }
+
+    private fun JSONObject.optIntOrNull(key: String): Int? =
+        if (has(key) && !isNull(key)) optInt(key) else null
 
     private fun buildEdges(array: JSONArray?): List<IpEdgeEntity> {
         if (array == null) return emptyList()

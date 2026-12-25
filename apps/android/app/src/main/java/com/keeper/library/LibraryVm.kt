@@ -46,6 +46,21 @@ data class SectionVM(val kind: String, val title: String, val rows: List<CardVM>
 
 data class MaterialVM(val id: String, val kind: String, val path: String, val lang: String?, val name: String)
 
+/** 出演关系行：角色 - 演员成对，缺失一侧才单边显示（TC-048） */
+data class CastVM(
+    val character: String?,
+    val actor: String?,
+    val role: String?,
+    val ord: Int?,
+) {
+    fun line(): String = when {
+        !character.isNullOrBlank() && !actor.isNullOrBlank() -> "$character - $actor"
+        !actor.isNullOrBlank() -> actor.orEmpty()
+        !character.isNullOrBlank() -> character.orEmpty()
+        else -> ""
+    }
+}
+
 /** 详情页：剧集两条 Tab（选集默认 / 本集信息），电影与短视频 tabs 为空 */
 data class DetailPageData(
     val id: String,
@@ -55,6 +70,18 @@ data class DetailPageData(
     val list: List<CardVM>,
     val sections: List<SectionVM>,
     val materials: List<MaterialVM>,
+    /** 简介（ip_node.overview），缺省 null 不渲染（TC-048 / TC-051） */
+    val overview: String? = null,
+    /** 年份（ip_node.year），缺省 null 不渲染 */
+    val year: Int? = null,
+    /** 播出日期 YYYY-MM-DD，缺省 null 不渲染（TC-052） */
+    val airDate: String? = null,
+    /** 导演（ip_edge.ip_director 回表 person） */
+    val directors: List<String> = emptyList(),
+    /** 出演 / 角色（cast_pair 回表） */
+    val cast: List<CastVM> = emptyList(),
+    /** 副行：年份 · 播出日期，缺值跳过，不出现 null 或前导分隔符（TC-051） */
+    val metaLine: String = "",
 )
 
 /** 聚合页：`empty = true` 表示无子项整页提示；无效 id 一律返回 null，不返回半成品 */

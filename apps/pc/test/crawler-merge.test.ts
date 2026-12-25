@@ -1,4 +1,4 @@
-import test from 'node:test'
+﻿import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,7 @@ import { issueSession } from '../src/main/auth/session.ts'
 import { systemClock } from '../src/main/clock.ts'
 import { scanAll } from '../src/main/library/scan.ts'
 import { bindAll } from '../src/main/library/bind.ts'
-import { MERGE_OVERRIDE_PREFIX, mergeConfirmed, type MergeItem } from '../src/main/library/merge.ts'
+import { MERGE_OVERRIDE_PREFIX, mergeConfirmed, reapplyMergeOverrides, type MergeItem } from '../src/main/library/merge.ts'
 import type { CrawlerSidecar } from '../src/main/server/routes/crawler.ts'
 import { startTestServer } from './helpers/server.ts'
 
@@ -59,23 +59,23 @@ function item(ipId: string, over: Partial<MergeItem> = {}): MergeItem {
   return { resultId: 'r-1', matchStatus: 'confirmed', ipId, title: '流浪地球', year: 2019, ...over }
 }
 
-test('P5 TC-B2-08 merge updates title only', () => {
+test('P5 TC-B2-08b merge writes overview and relations', () => {
   const { root, db } = makeRoot()
   seed(root, db)
   const before = ipRow(db)
   const columnsBefore = (db.prepare('PRAGMA table_info(library_ip)').all() as unknown[]).length
-  assert.equal(columnsBefore, 7, 'library_ip 仍七列')
+  assert.equal(columnsBefore, 15, 'library_ip 已扩到 v4 列')
 
   const outcome = mergeConfirmed(db, root, { items: [item(before.id)], now: 1000 })
   assert.equal(outcome.ok, true, '合并成功')
 
   const after = ipRow(db)
-  assert.equal(after.title, '流浪地球', 'merge updates title only')
+  assert.equal(after.title, '流浪地球', 'merge updates title')
   assert.equal(after.year, 2019, 'year 按 payload 更新')
   assert.equal(after.kind, before.kind, 'kind 不变')
   assert.equal(after.content_type, before.content_type, 'content_type 不变')
   assert.equal(after.shard, before.shard, 'shard 不变')
-  assert.equal((db.prepare('PRAGMA table_info(library_ip)').all() as unknown[]).length, 7, '未新增列')
+  assert.equal((db.prepare('PRAGMA table_info(library_ip)').all() as unknown[]).length, 15, '列数不变')
 
   assert.equal(dataVersion(db), 1, 'dataVersion +1')
   assert.ok(metaValue(db, `${MERGE_OVERRIDE_PREFIX}${before.id}`), '写了 mergeOverride:<ipId>')
@@ -83,8 +83,8 @@ test('P5 TC-B2-08 merge updates title only', () => {
   const payload = JSON.parse(readFileSync(shardFile(root), 'utf8')) as { ip_node: Record<string, unknown>[] }
   const node = payload.ip_node.find((row) => row.id === before.id)
   assert.ok(node, '分片里有该 IP')
-  assert.deepEqual(Object.keys(node as object).sort(), ['id', 'kind', 'title', 'year'], 'ip_node 仍四键')
-  assert.equal((node as Record<string, unknown>).title, '流浪地球')
+  assert.equal((node as Record<string, unknown>).zh_name, '流浪地球')
+  assert.ok('overview' in (node as object), 'ip_node 含 overview 列')
 
   // bindAll 之后重放 mergeOverride：文件名解析值不得把抓取标题冲回去
   writeFileSync(join(root, 'media', 'video', 'Other.mp4'), Buffer.alloc(1024))
@@ -178,6 +178,344 @@ test('P5 TC-B2-11 idempotent merge keeps version', () => {
   const changed = mergeConfirmed(db, root, { items: [item(ip.id, { title: '改过的标题' })], now: 8000 })
   assert.equal((changed as { changed: boolean }).changed, true, '内容真有变化才 +1')
   assert.equal(dataVersion(db), version + 1)
+  db.close()
+})
+
+function seedEpisode(root: string, db: DatabaseSync): string {
+  writeFileSync(join(root, 'media', 'video', '九门.S01E01.mkv'), Buffer.alloc(1024))
+  scanAll(db, root)
+  db.prepare("UPDATE library_file SET probe_state = 'ok', probe_json = '{}'").run()
+  bindAll(db, Date.now())
+  const row = db.prepare("SELECT id FROM library_ip WHERE kind = 'episode' LIMIT 1").get() as { id: string }
+  return row.id
+}
+
+const countOf = (db: DatabaseSync, table: string): number =>
+  (db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c
+
+test('TC-030 merge writes overview and cast pair rows', () => {
+  const { root, db } = makeRoot()
+  const episodeId = seedEpisode(root, db)
+  const outcome = mergeConfirmed(db, root, {
+    items: [
+      {
+        resultId: 'r-30',
+        matchStatus: 'confirmed',
+        ipId: episodeId,
+        title: '九门',
+        year: 2024,
+        overview: '本集简介文本',
+        airDate: '2024-05-01',
+        foreignName: 'Nine Gates',
+        season: 1,
+        episode: 1,
+        directors: ['柏杉', '司元甲'],
+        cast: [
+          { actor: '甲', character: '张启山', role: 'lead', ord: 1 },
+          { actor: '乙', character: '二月红', role: 'supporting', ord: 2 },
+        ],
+        tags: ['悬疑', '民国'],
+        confidence: 0.9,
+        sourceUrl: 'https://example.com/ep1',
+      },
+    ],
+    now: 1000,
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.applied, 1)
+  const row = db.prepare('SELECT title, year, overview, air_date, foreign_name FROM library_ip WHERE id = ?').get(episodeId) as Record<string, unknown>
+  assert.deepEqual(
+    { title: row.title, year: row.year, overview: row.overview, air_date: row.air_date, foreign_name: row.foreign_name },
+    { title: '九门', year: 2024, overview: '本集简介文本', air_date: '2024-05-01', foreign_name: 'Nine Gates' },
+    'merge writes overview',
+  )
+  const pairs = db.prepare('SELECT role, ord FROM library_cast_pair WHERE ip_id = ? ORDER BY ord').all(episodeId) as {
+    role: string
+    ord: number
+  }[]
+  assert.equal(pairs.length, 2, 'cast pair rows')
+  for (const pair of pairs) {
+    assert.ok(['lead', 'supporting', 'guest', 'cameo', 'self', 'narrator'].includes(pair.role), 'role 在枚举内')
+    assert.ok(pair.ord >= 1, 'ord 从 1 起')
+  }
+  const directors = db.prepare("SELECT COUNT(*) AS c FROM library_credit WHERE ip_id = ? AND role = 'director'").get(episodeId) as {
+    c: number
+  }
+  assert.equal(directors.c, 2, '导演写入 library_credit')
+  const edges = db.prepare("SELECT COUNT(*) AS c FROM library_edge WHERE child_id = ? AND relation = 'season_episode'").get(episodeId) as {
+    c: number
+  }
+  assert.ok(edges.c > 0, 'library_edge 有 season_episode')
+  const tags = db.prepare('SELECT COUNT(*) AS c FROM library_tag').get() as { c: number }
+  assert.equal(tags.c, 2)
+  db.close()
+})
+
+test('TC-029 low confidence no overwrite and conflict recorded', () => {
+  const { root, db } = makeRoot()
+  seed(root, db)
+  const ip = ipRow(db)
+  db.prepare("UPDATE library_ip SET overview = '本地简介' WHERE id = ?").run(ip.id)
+  const before = db.prepare('SELECT title, year, overview FROM library_ip WHERE id = ?').get(ip.id)
+  const outcome = mergeConfirmed(db, root, {
+    items: [item(ip.id, { overview: '低置信抓取值', confidence: 0.5 })],
+    now: 2000,
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.applied, 0, '低置信不写')
+  assert.deepEqual(outcome.conflicts, ['r-1'], '冲突进结构')
+  assert.deepEqual(db.prepare('SELECT title, year, overview FROM library_ip WHERE id = ?').get(ip.id), before, 'low confidence no overwrite')
+  assert.equal(dataVersion(db), 0)
+  db.close()
+})
+
+test('TC-031 idempotent confirm keeps rows and version', () => {
+  const { root, db } = makeRoot()
+  const episodeId = seedEpisode(root, db)
+  const payload: MergeItem = {
+    resultId: 'r-31',
+    matchStatus: 'confirmed',
+    ipId: episodeId,
+    title: '九门',
+    year: 2024,
+    overview: '简介',
+    airDate: '2024-05-01',
+    season: 1,
+    episode: 1,
+    directors: ['柏杉'],
+    cast: [{ actor: '甲', character: '张启山', role: 'lead', ord: 1 }],
+    sourceUrl: 'https://example.com/same',
+    confidence: 0.95,
+  }
+  const first = mergeConfirmed(db, root, { items: [payload], now: 1000 })
+  assert.equal(first.ok, true)
+  const v1 = dataVersion(db)
+  const tables = ['library_person', 'library_credit', 'library_cast_pair', 'library_edge']
+  const c1 = Object.fromEntries(tables.map((t) => [t, countOf(db, t)]))
+  const castRows1 = countOf(db, 'library_cast_pair')
+
+  const second = mergeConfirmed(db, root, { items: [payload], now: 2000 })
+  assert.equal(second.ok, true)
+  assert.equal((second as { changed: boolean }).changed, false, 'idempotent confirm: 无内容变化')
+  assert.equal(dataVersion(db), v1, 'idempotent confirm: dataVersion 不涨')
+  for (const t of tables) assert.equal(countOf(db, t), c1[t], `idempotent confirm: ${t} 行数不变`)
+  assert.equal(countOf(db, 'library_cast_pair'), castRows1, 'no duplicate cast rows')
+  db.close()
+})
+
+test('TC-032 repeat confirm no duplicate cast rows', () => {
+  const { root, db } = makeRoot()
+  const episodeId = seedEpisode(root, db)
+  const payload: MergeItem = {
+    resultId: 'r-32',
+    matchStatus: 'confirmed',
+    ipId: episodeId,
+    title: '九门',
+    year: 2024,
+    directors: ['柏杉', '司元甲'],
+    cast: [
+      { actor: '甲', character: '张启山', role: 'lead', ord: 1 },
+      { actor: '乙', character: '二月红', role: 'supporting', ord: 2 },
+    ],
+    confidence: 0.9,
+    sourceUrl: 'https://example.com/dup',
+  }
+  mergeConfirmed(db, root, { items: [payload], now: 1000 })
+  const cast1 = countOf(db, 'library_cast_pair')
+  const credit1 = countOf(db, 'library_credit')
+  mergeConfirmed(db, root, { items: [payload], now: 2000 })
+  assert.equal(countOf(db, 'library_cast_pair'), cast1, 'no duplicate cast rows')
+  assert.equal(countOf(db, 'library_credit'), credit1, 'no duplicate cast rows: credit')
+  db.close()
+})
+
+test('TC-033 rollback all on shard failure', () => {
+  const { root, db } = makeRoot()
+  const episodeId = seedEpisode(root, db)
+  const overridesBefore = (db.prepare("SELECT COUNT(*) AS c FROM library_meta WHERE key LIKE 'mergeOverride:%'").get() as { c: number }).c
+  const castBefore = countOf(db, 'library_cast_pair')
+  const edgeBefore = countOf(db, 'library_edge')
+  const rowBefore = db.prepare('SELECT title, overview FROM library_ip WHERE id = ?').get(episodeId)
+  const failed = mergeConfirmed(db, root, {
+    items: [
+      {
+        resultId: 'r-33',
+        matchStatus: 'confirmed',
+        ipId: episodeId,
+        title: '改过的标题',
+        year: 2024,
+        overview: '不应落库',
+        season: 1,
+        episode: 1,
+        directors: ['柏杉'],
+        cast: [{ actor: '甲', character: '张启山', role: 'lead', ord: 1 }],
+        confidence: 0.9,
+      },
+    ],
+    now: 1000,
+    write: () => {
+      throw new Error('disk full')
+    },
+  })
+  assert.equal(failed.ok, false)
+  assert.match((failed as { reason: string }).reason, /分片写入失败/)
+  assert.equal(
+    (db.prepare("SELECT COUNT(*) AS c FROM library_meta WHERE key LIKE 'mergeOverride:%'").get() as { c: number }).c,
+    overridesBefore,
+    'rollback all: override 不写',
+  )
+  assert.equal(dataVersion(db), 0, 'rollback all: dataVersion 不前移')
+  assert.equal(countOf(db, 'library_cast_pair'), castBefore, 'rollback all: cast_pair 无新行')
+  assert.equal(countOf(db, 'library_edge'), edgeBefore, 'rollback all: edge 无新行')
+  assert.deepEqual(db.prepare('SELECT title, overview FROM library_ip WHERE id = ?').get(episodeId), rowBefore)
+  db.close()
+})
+
+test('TC-034 source2 keeps old and conflict recorded', () => {
+  const { root, db } = makeRoot()
+  const episodeId = seedEpisode(root, db)
+  mergeConfirmed(db, root, {
+    items: [
+      {
+        resultId: 'r-src-a',
+        matchStatus: 'confirmed',
+        ipId: episodeId,
+        title: '九门',
+        year: 2024,
+        directors: ['柏杉', '司元甲'],
+        confidence: 0.9,
+        sourceUrl: 'https://example.com/a',
+      },
+    ],
+    now: 1000,
+  })
+  const second = mergeConfirmed(db, root, {
+    items: [
+      {
+        resultId: 'r-src-b',
+        matchStatus: 'confirmed',
+        ipId: episodeId,
+        title: '九门',
+        year: 2024,
+        directors: ['柏杉'],
+        confidence: 0.9,
+        sourceUrl: 'https://example.com/b',
+      },
+    ],
+    now: 2000,
+  })
+  assert.equal(second.ok, true)
+  const directorCount = db.prepare("SELECT COUNT(*) AS c FROM library_credit WHERE ip_id = ? AND role = 'director'").get(episodeId) as {
+    c: number
+  }
+  assert.equal(directorCount.c, 2, 'source2 keeps old')
+  const conflict = metaValue(db, `mergeConflict:${episodeId}`)
+  assert.ok(conflict && conflict.includes('directors'), '冲突记录可查')
+  assert.ok(second.conflicts.includes('r-src-b'), 'conflicts 标记该结果')
+  db.close()
+})
+
+test('TC-035 override survives rebind', () => {
+  const { root, db } = makeRoot()
+  const episodeId = seedEpisode(root, db)
+  mergeConfirmed(db, root, {
+    items: [
+      {
+        resultId: 'r-35',
+        matchStatus: 'confirmed',
+        ipId: episodeId,
+        title: '九门 第一季',
+        year: 2024,
+        overview: '抓取简介',
+        airDate: '2024-05-01',
+        foreignName: 'Nine Gates',
+        directors: ['柏杉'],
+        cast: [{ actor: '甲', character: '张启山', role: 'lead', ord: 1 }],
+        confidence: 0.9,
+      },
+    ],
+    now: 1000,
+  })
+  const before = db.prepare('SELECT overview, air_date, foreign_name FROM library_ip WHERE id = ?').get(episodeId)
+  const creditBefore = countOf(db, 'library_credit')
+  writeFileSync(join(root, 'media', 'video', 'Other.mp4'), Buffer.alloc(1024))
+  scanAll(db, root)
+  db.prepare("UPDATE library_file SET probe_state = 'ok', probe_json = '{}'").run()
+  bindAll(db, Date.now())
+  assert.deepEqual(
+    db.prepare('SELECT overview, air_date, foreign_name FROM library_ip WHERE id = ?').get(episodeId),
+    before,
+    'override survives rebind',
+  )
+  assert.equal(countOf(db, 'library_credit'), creditBefore, 'override survives rebind: 关系表不变')
+
+  // 旧格式 override（只有 title / year）可读，不抛错
+  db.prepare("INSERT INTO library_meta (key, value) VALUES (?, ?)").run(
+    `${MERGE_OVERRIDE_PREFIX}${episodeId}-legacy`,
+    JSON.stringify({ title: '旧格式', year: 2020, at: 1 }),
+  )
+  assert.doesNotThrow(() => {
+    reapplyMergeOverrides(db)
+  })
+  db.close()
+})
+
+test('TC-039 only confirmed reaches shards', () => {
+  const { root, db } = makeRoot()
+  const episodeId = seedEpisode(root, db)
+  const base = { ipId: episodeId, title: '九门', year: 2024, confidence: 0.9 }
+  const outcome = mergeConfirmed(db, root, {
+    items: [
+      { ...base, resultId: 'r-pending', matchStatus: 'pending', overview: 'pending 污染' },
+      { ...base, resultId: 'r-matched', matchStatus: 'matched', overview: 'matched 污染' },
+      { ...base, resultId: 'r-confirmed', matchStatus: 'confirmed', overview: '确认简介' },
+    ],
+    now: 1000,
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.applied, 1, '只有 confirmed 进合并')
+  assert.deepEqual(outcome.merged, ['r-confirmed'])
+  const payload = JSON.parse(readFileSync(shardFile(root), 'utf8')) as { ip_node: Record<string, unknown>[] }
+  const node = payload.ip_node.find((row) => row.id === episodeId)
+  assert.equal(node?.overview, '确认简介', 'only confirmed reaches shards')
+  db.close()
+})
+
+test('TC-055 missing fields are null', () => {
+  const { root, db } = makeRoot()
+  seed(root, db)
+  const ip = ipRow(db)
+  mergeConfirmed(db, root, { items: [item(ip.id)], now: 1000 })
+  const row = db
+    .prepare('SELECT overview IS NULL AS o, air_date IS NULL AS a, foreign_name IS NULL AS f FROM library_ip WHERE id = ?')
+    .get(ip.id) as { o: number; a: number; f: number }
+  assert.deepEqual({ o: row.o, a: row.a, f: row.f }, { o: 1, a: 1, f: 1 }, 'missing fields are null')
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM library_ip WHERE overview = ''").get() as { c: number }).c, 0)
+  db.close()
+})
+
+test('TC-057 repeat confirm no new rows', () => {
+  const { root, db } = makeRoot()
+  const episodeId = seedEpisode(root, db)
+  const payload: MergeItem = {
+    resultId: 'r-57',
+    matchStatus: 'confirmed',
+    ipId: episodeId,
+    title: '九门',
+    year: 2024,
+    overview: '简介',
+    season: 1,
+    episode: 1,
+    directors: ['柏杉'],
+    cast: [{ actor: '甲', character: '张启山', role: 'lead', ord: 1 }],
+    confidence: 0.9,
+    sourceUrl: 'https://example.com/57',
+  }
+  mergeConfirmed(db, root, { items: [payload], now: 1000 })
+  const tables = ['library_person', 'library_credit', 'library_cast_pair', 'library_edge']
+  const first = Object.fromEntries(tables.map((t) => [t, countOf(db, t)]))
+  mergeConfirmed(db, root, { items: [payload], now: 2000 })
+  for (const t of tables) assert.equal(countOf(db, t), first[t], `repeat confirm no new rows: ${t}`)
   db.close()
 })
 

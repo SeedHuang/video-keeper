@@ -39,6 +39,17 @@ interface SidecarResultRow {
   year: number | null
   matchStatus: string
   matchedIpId: string | null
+  season?: number | null
+  episode?: number | null
+  overview?: string | null
+  airDate?: string | null
+  foreignName?: string | null
+  poster?: string | null
+  directors?: string[]
+  cast?: { actor: string; character?: string; role?: string; ord?: number }[]
+  tags?: string[]
+  confidence?: number | null
+  sourceUrl?: string
 }
 
 const SIDECAR_DOWN = { error: 'E_SIDECAR_DOWN', message: '抓取服务未启动' }
@@ -236,6 +247,17 @@ export function registerCrawler(app: FastifyInstance, deps: CrawlerDeps) {
         ipId: row.matchedIpId,
         title: row.title ?? '',
         year: row.year,
+        ...(row.season !== undefined ? { season: row.season } : {}),
+        ...(row.episode !== undefined ? { episode: row.episode } : {}),
+        ...(row.overview !== undefined ? { overview: row.overview } : {}),
+        ...(row.airDate !== undefined ? { airDate: row.airDate } : {}),
+        ...(row.foreignName !== undefined ? { foreignName: row.foreignName } : {}),
+        ...(row.poster !== undefined ? { poster: row.poster } : {}),
+        ...(row.directors !== undefined ? { directors: row.directors } : {}),
+        ...(row.cast !== undefined ? { cast: row.cast } : {}),
+        ...(row.tags !== undefined ? { tags: row.tags } : {}),
+        ...(row.confidence !== undefined ? { confidence: row.confidence } : {}),
+        ...(row.sourceUrl !== undefined ? { sourceUrl: row.sourceUrl } : {}),
       }))
 
     const outcome = mergeConfirmed(deps.libraryDb, resourceRoot, {

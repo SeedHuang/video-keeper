@@ -83,6 +83,56 @@ class LibraryRollupTest {
         assertEquals("ip-solo", solo.lastIpId)
     }
 
+    // TC-049 / TC-053 季列表每季一条、虚拟第 1 季真实落表不重复
+    @Test
+    fun tc_049_tc_053_seasonRollupOnePerSeason() = runBlocking {
+        node("series-got", "tvseries", "权力的游戏", null)
+        db.libraryDao().upsertIp(IpNodeEntity("season-1", "season", null, "权力的游戏", null, null, 1, 0, 1L, 1L))
+        db.libraryDao().upsertIp(IpNodeEntity("season-2", "season", null, "权力的游戏", null, null, 2, 0, 1L, 1L))
+        db.importDao().insertEdges(
+            listOf(
+                IpEdgeEntity("series-got", "season-1", "series_season", 1),
+                IpEdgeEntity("series-got", "season-2", "series_season", 2),
+            ),
+        )
+        // 每季至少一集可播物料（浏览只展示可播内容）
+        for (season in listOf("season-1" to 1, "season-2" to 2)) {
+            val epId = "ep-${season.second}"
+            db.libraryDao().upsertIp(
+                IpNodeEntity(epId, "episode", "episode", "权力的游戏 第${season.second}集", null, null, 1, 0, 1L, 1L),
+            )
+            db.importDao().insertEdges(listOf(IpEdgeEntity(season.first, epId, "season_episode", 1)))
+            db.libraryDao().insertMaterials(
+                listOf(
+                    com.keeper.library.db.MaterialEntity(
+                        id = "mat-$epId",
+                        kind = "video",
+                        format = "MP4",
+                        name = "$epId.mp4",
+                        path = "media/video/$epId.mp4",
+                        sizeBytes = 1_024L,
+                        durationMs = 1_000L,
+                        hash = "h-$epId",
+                        lang = null,
+                        isDirector = 0,
+                        syncState = "synced",
+                        createdAt = 1L,
+                        updatedAt = 1L,
+                    ),
+                ),
+            )
+            db.importDao().insertBindings(
+                listOf(com.keeper.library.db.MaterialBindingEntity("mat-$epId", epId, "primary", 0)),
+            )
+        }
+        val page = service.browse("tvseries", null, "recent", PageQuery(limit = 50))
+        val titles = page.items.map { it.title }
+        assertEquals("TC-049 每季一条", 2, page.items.size)
+        assertEquals("TC-049 虚拟第 1 季出现一次", 1, titles.count { it == "权力的游戏 第 1 季" })
+        assertEquals("TC-053 有季与虚拟季并存不重复", 1, titles.count { it == "权力的游戏 第 2 季" })
+        assertEquals("TC-053 无重复条目", titles.size, titles.toSet().size)
+    }
+
     private suspend fun node(id: String, kind: String, name: String, contentType: String?) {
         db.libraryDao().upsertIp(IpNodeEntity(id, kind, contentType, name, null, null, null, 0, 1_000L, 1_000L))
     }

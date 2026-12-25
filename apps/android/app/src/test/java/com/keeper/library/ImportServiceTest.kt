@@ -93,8 +93,8 @@ class ImportServiceTest {
         val baseline = counts()
 
         val notJson = service.importFragment(FragmentType.IP, "v2", "{not json")
-        val missingKey = service.importFragment(FragmentType.IP, "v2", """{"edges":[]}""")
-        val wrongMaterials = service.importFragment(FragmentType.IP, "v2", """{"ip":[],"materials":"oops"}""")
+        val missingKey = service.importFragment(FragmentType.IP, "v2", """{"schemaVersion":"2","edges":[]}""")
+        val wrongMaterials = service.importFragment(FragmentType.IP, "v2", """{"schemaVersion":"2","ip":[],"materials":"oops"}""")
 
         val codes = listOf(notJson, missingKey, wrongMaterials).map {
             assertTrue("非法输入必须 Rejected，实得 $it", it is ImportResult.Rejected)
@@ -155,11 +155,78 @@ class ImportServiceTest {
         dao.countFts(),
     )
 
+    // TC-043 导入 schemaVersion=2 分片：ip_node 新列与 cast_pair 落库
+    @Test
+    fun tc_043_schemaVersion2FragmentWritesNewFields() = runBlocking {
+        val json = """{
+          "schemaVersion":"2",
+          "ip_node":[
+            {"id":"ip-ep1","kind":"episode","content_type":"episode","zh_name":"张启山出场","foreign_name":"Nine Gates","poster":"p.jpg","num":1,"is_character":0,"year":2024,"overview":"本集简介","air_date":"2024-05-01","created_at":1,"updated_at":1},
+            {"id":"per-1","kind":"person","zh_name":"甲","is_character":0},
+            {"id":"char-1","kind":"person","zh_name":"张启山","is_character":1}
+          ],
+          "ip_edge":[{"parent_id":"ip-season-1","child_id":"ip-ep1","relation":"season_episode","ord":1}],
+          "cast_pair":[{"id":"cp-1","ip_id":"ip-ep1","character_id":"char-1","actor_id":"per-1","role":"lead","ord":1}]
+        }"""
+        val result = service.importFragment(FragmentType.IP, "v2", json)
+        assertTrue("schemaVersion=2 必须 Accepted，实得 $result", result is ImportResult.Accepted)
+        val node = db.libraryDao().getIp("ip-ep1")
+        assertEquals(2024, node?.year)
+        assertEquals("本集简介", node?.overview)
+        assertEquals("2024-05-01", node?.airDate)
+        assertEquals(1, dao.countEdges())
+        assertEquals(1, dao.countCastPairs())
+        val cursor = db.openHelper.readableDatabase.query("SELECT character_id, actor_id, role, ord FROM cast_pair WHERE id='cp-1'")
+        cursor.use {
+            assertTrue(it.moveToFirst())
+            assertEquals("char-1", it.getString(0))
+            assertEquals("per-1", it.getString(1))
+            assertEquals("lead", it.getString(2))
+            assertEquals(1, it.getInt(3))
+        }
+    }
+
+    // TC-044 未知 / 缺失 / null schemaVersion 一律拒绝且不写半库
+    @Test
+    fun tc_044_unknownSchemaVersionRejected() = runBlocking {
+        service.importFragment(FragmentType.IP, "v0", fragment(nodes = listOf(node("ip-1", "星际穿越", 111L))))
+        val baseline = counts()
+        val badCases = listOf(
+            """{"schemaVersion":"3","ip":[]}""",
+            """{"schemaVersion":"1","ip":[]}""",
+            """{"ip":[]}""",
+            """{"schemaVersion":null,"ip":[]}""",
+            """{"schemaVersion":2,"ip":[]}""",
+        )
+        for (bad in badCases) {
+            val result = service.importFragment(FragmentType.IP, "v2", bad)
+            assertTrue("未知版本必须 Rejected：$bad 实得 $result", result is ImportResult.Rejected)
+            assertEquals(RejectCode.UNKNOWN_SCHEMA_VERSION, (result as ImportResult.Rejected).code)
+            assertTrue("reason 不能为空", result.reason.isNotBlank())
+        }
+        assertEquals("unknown schema rejected: 行数不变", baseline, counts())
+        assertEquals("unknown schema rejected: 版本不前移", "v0", dao.getMeta("fragmentVersion:ip"))
+    }
+
+    // TC-047 同 fragmentVersion 重复导入跳过
+    @Test
+    fun tc_047_sameFragmentVersionSkipped() = runBlocking {
+        val json = fragment(nodes = listOf(node("ip-1", "星际穿越", 111L)))
+        val first = service.importFragment(FragmentType.IP, "v9", json)
+        assertTrue(first is ImportResult.Accepted)
+        val baseline = counts()
+        val second = service.importFragment(FragmentType.IP, "v9", json)
+        assertTrue(second is ImportResult.Accepted)
+        assertEquals(0, (second as ImportResult.Accepted).written)
+        assertEquals("same version skipped: 行数不变", baseline, counts())
+        assertEquals("v9", dao.getMeta("fragmentVersion:ip"))
+    }
+
     private fun fragment(
         nodes: List<String>,
         materials: List<String> = emptyList(),
         edges: List<String> = emptyList(),
-    ): String = """{"ip":[${nodes.joinToString(",")}],"edges":[${edges.joinToString(",")}],"materials":[${materials.joinToString(",")}]}"""
+    ): String = """{"schemaVersion":"2","ip":[${nodes.joinToString(",")}],"edges":[${edges.joinToString(",")}],"materials":[${materials.joinToString(",")}]}"""
 
     private fun node(id: String, name: String, updatedAt: Long): String =
         """{"id":"$id","kind":"movie","content_type":"movie","zh_name":"$name","foreign_name":"F-$id","pinyin":"xing ji","initials":"xj","created_at":$updatedAt,"updated_at":$updatedAt}"""

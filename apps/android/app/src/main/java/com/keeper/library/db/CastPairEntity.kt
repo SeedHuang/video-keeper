@@ -15,4 +15,8 @@ data class CastPairEntity(
     @ColumnInfo(name = "ip_id") val ipId: String,
     @ColumnInfo(name = "character_id") val characterId: String?,
     @ColumnInfo(name = "actor_id") val actorId: String?,
+    /** 出演定位：lead / supporting / guest / cameo / self / narrator（TC-042 / Q-4） */
+    val role: String? = null,
+    /** 番位，1 起；旧库升级后为 NULL（TC-042 / Q-4） */
+    val ord: Int? = null,
 )

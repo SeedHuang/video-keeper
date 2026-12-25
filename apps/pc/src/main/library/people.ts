@@ -52,9 +52,15 @@ export interface AddCreditInput {
   name: string
   role: string
   isCharacter?: boolean
+  /** 番位，1 起；缺省按当前条数递增 */
+  ord?: number
+  /** 出演关系里的角色名（仅 role='actor' 时有意义） */
+  characterName?: string
+  /** 出演定位：lead / supporting / guest / cameo / self / narrator */
+  castRole?: string
 }
 
-/** 给作品加一条人物关系；重复添加是幂等的（主键冲突忽略） */
+/** 给作品加一条人物关系；重复添加是幂等的（主键冲突只补空字段，不改已有值） */
 export function addCredit(
   db: DatabaseSync,
   input: AddCreditInput,
@@ -74,15 +80,16 @@ export function addCredit(
      ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`,
   ).run(personId, name, isCharacter ? 1 : 0, now)
 
-  const ord = (db.prepare('SELECT COUNT(*) AS c FROM library_credit WHERE ip_id = ?').get(input.ipId) as {
-    c: number
-  }).c
-  db.prepare('INSERT OR IGNORE INTO library_credit (ip_id, person_id, role, ord) VALUES (?, ?, ?, ?)').run(
-    input.ipId,
-    personId,
-    role,
-    ord,
-  )
+  const ord =
+    input.ord ??
+    (db.prepare('SELECT COUNT(*) AS c FROM library_credit WHERE ip_id = ?').get(input.ipId) as { c: number }).c + 1
+  db.prepare(
+    `INSERT INTO library_credit (ip_id, person_id, role, ord, character_name, cast_role) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(ip_id, person_id, role) DO UPDATE SET
+       character_name = COALESCE(library_credit.character_name, excluded.character_name),
+       cast_role = COALESCE(library_credit.cast_role, excluded.cast_role)`,
+  ).run(input.ipId, personId, role, ord, input.characterName ?? null, input.castRole ?? null)
+  rebuildCastPairs(db)
   return { ok: true, personId }
 }
 
@@ -93,7 +100,43 @@ export function removeCredit(db: DatabaseSync, ipId: string, personId: string, r
     personId,
     role,
   )
+  rebuildCastPairs(db)
   return Number(result.changes) > 0
+}
+
+/**
+ * `library_cast_pair` 是 `library_credit`（唯一权威）的只读派生投影：
+ * 只供分片导出，不接受独立写入；每次 credit 变化后全量重建，保证两表派生一致（TC-009 / TC-059）。
+ */
+export function rebuildCastPairs(db: DatabaseSync): void {
+  db.prepare('DELETE FROM library_cast_pair').run()
+  const rows = db
+    .prepare(
+      `SELECT ip_id, person_id, ord, character_name, cast_role
+       FROM library_credit WHERE role = 'actor' ORDER BY ip_id, ord`,
+    )
+    .all() as unknown as {
+    ip_id: string
+    person_id: string
+    ord: number
+    character_name: string | null
+    cast_role: string | null
+  }[]
+  const insert = db.prepare(
+    `INSERT OR REPLACE INTO library_cast_pair (id, ip_id, character_id, actor_id, role, ord)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  )
+  for (const row of rows) {
+    const characterName = row.character_name ?? ''
+    const characterId = characterName === '' ? null : computePersonId(characterName, true)
+    const id =
+      'cp_' +
+      createHash('sha256')
+        .update(`${row.ip_id}|${row.person_id}|${characterName}`)
+        .digest('hex')
+        .slice(0, 32)
+    insert.run(id, row.ip_id, characterId, row.person_id, row.cast_role ?? 'supporting', row.ord)
+  }
 }
 
 export function getIpCredits(db: DatabaseSync, ipId: string): PersonCredit[] {

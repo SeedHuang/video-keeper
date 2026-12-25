@@ -51,3 +51,11 @@ data class GroupRow(
     val parentId: String,
     val kind: String,
 )
+
+/** 出演关系行：角色 / 演员回表 ip_node，带 role / ord（TC-048） */
+data class CastRow(
+    val characterName: String?,
+    val actorName: String?,
+    val role: String?,
+    val ord: Int?,
+)

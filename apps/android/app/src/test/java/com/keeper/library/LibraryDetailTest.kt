@@ -88,7 +88,7 @@ class LibraryDetailTest {
         assertNull("已删 id 与无效 id 同形态", service.getAlbumGroup("season-1"))
     }
 
-    // TC-B1-11 季无子项返回空页；无季剧合成虚拟第 1 季且不落表
+    // TC-B1-11 季无子项返回空页；无季剧以真实 season(num=1) 节点出现且查询层不合成
     @Test
     fun tc_b1_11_emptySeasonAndVirtualSeason() = runBlocking {
         simpleNode("season-empty", "season", "空季", null, 1, 1_000L)
@@ -98,13 +98,20 @@ class LibraryDetailTest {
         assertEquals(0, empty!!.items.size)
         assertTrue("无子项要给整页提示", empty.empty)
 
-        // series-x：5 集但没有任何 season 节点
+        // series-x：5 集，PC 按 Q-2 已落真实 season(num=1) 节点
         simpleNode("series-x", "tvseries", "无季剧", "tvseries", null, 2_000L)
+        simpleNode("season-x-1", "season", "无季剧", null, 1, 2_050L)
+        db.importDao().insertEdges(listOf(IpEdgeEntity("series-x", "season-x-1", "series_season", 1)))
         repeat(5) { index ->
             val epId = "x-ep-${index + 1}"
             simpleNode(epId, "episode", "无季剧", "episode", index + 1, 2_100L + index)
             attachMaterial(epId, "mat-$epId", "media/video/$epId.mp4", "synced")
-            db.importDao().insertEdges(listOf(IpEdgeEntity("series-x", epId, "season_episode", index + 1)))
+            db.importDao().insertEdges(
+                listOf(
+                    IpEdgeEntity("series-x", epId, "season_episode", index + 1),
+                    IpEdgeEntity("season-x-1", epId, "season_episode", index + 1),
+                ),
+            )
         }
 
         val seasonRowsBefore = countSeasons()
@@ -114,8 +121,114 @@ class LibraryDetailTest {
         assertEquals(listOf("第 1 集", "第 2 集", "第 3 集", "第 4 集", "第 5 集"), group.items.map { it.title })
 
         val tv = service.browse("tvseries", null, "recent", PageQuery())
-        assertTrue("无季剧要以虚拟第 1 季出现：${tv.items.map { it.title }}", tv.items.any { it.title.contains("第 1 季") })
-        assertEquals("虚拟季不得落表", seasonRowsBefore, countSeasons())
+        assertTrue("无季剧以第 1 季出现：${tv.items.map { it.title }}", tv.items.any { it.title.contains("第 1 季") })
+        assertEquals("查询层不新增季节点", seasonRowsBefore, countSeasons())
+        val source = java.io.File("src/main/java/com/keeper/library/LibraryService.kt").readText() +
+            java.io.File("src/main/java/com/keeper/library/db/LibraryDao.kt").readText()
+        assertFalse("查询层不得再合成虚拟季", source.contains("virtualSeason"))
+    }
+
+    // TC-048 本集信息：简介 / 年份 / 播出日期 / 导演 / 出演五类都有输出
+    @Test
+    fun tc_048_episodeInfoFiveFields() = runBlocking {
+        db.libraryDao().upsertIp(
+            IpNodeEntity("ep-info", "episode", "episode", "张启山出场", "Nine Gates", "p.jpg", 1, 0, 1L, 1L, 2024, "本集简介", "2024-05-01"),
+        )
+        simpleNode("per-a", "person", "甲", null, null, 1L)
+        simpleNode("char-a", "person", "张启山", null, null, 1L)
+        simpleNode("per-d", "person", "柏杉", null, null, 1L)
+        db.openHelper.writableDatabase.execSQL(
+            "INSERT INTO cast_pair (id, ip_id, character_id, actor_id, role, ord) VALUES ('cp-a','ep-info','char-a','per-a','lead',1)",
+        )
+        db.importDao().insertEdges(listOf(IpEdgeEntity("ep-info", "per-d", "ip_director", 1)))
+
+        val detail = service.getDetail("ep-info")
+        assertNotNull(detail)
+        assertEquals("本集简介", detail!!.overview)
+        assertEquals(2024, detail.year)
+        assertEquals("2024-05-01", detail.airDate)
+        assertEquals(listOf("柏杉"), detail.directors)
+        assertEquals(1, detail.cast.size)
+        assertEquals("张启山 - 甲", detail.cast[0].line())
+        assertEquals("lead", detail.cast[0].role)
+        assertEquals(1, detail.cast[0].ord)
+        assertTrue("本集信息：sections 仍含 credits", detail.sections.any { it.kind == "credits" })
+        assertTrue("本集信息：credits 行非空", detail.sections.first { it.kind == "credits" }.rows.isNotEmpty())
+    }
+
+    // TC-050 季页人物回退 TVSeries；两者都无则 sections 不含 credits
+    @Test
+    fun tc_050_seasonFallsBackToSeries() = runBlocking {
+        simpleNode("series-f", "tvseries", "权力的游戏", "tvseries", null, 1L)
+        simpleNode("season-f", "season", "权力的游戏", null, 7, 2L)
+        db.importDao().insertEdges(listOf(IpEdgeEntity("series-f", "season-f", "series_season", 7)))
+        simpleNode("per-f", "person", "艾米莉亚", null, null, 1L)
+        simpleNode("char-f", "person", "丹妮莉丝", null, null, 1L)
+        simpleNode("dir-f", "person", "大卫", null, null, 1L)
+        db.openHelper.writableDatabase.execSQL(
+            "INSERT INTO cast_pair (id, ip_id, character_id, actor_id, role, ord) VALUES ('cp-f','series-f','char-f','per-f','lead',1)",
+        )
+        db.importDao().insertEdges(listOf(IpEdgeEntity("series-f", "dir-f", "ip_director", 1)))
+
+        val inherited = service.getDetail("season-f")
+        assertNotNull(inherited)
+        assertEquals("季人物回退 TVSeries 导演", listOf("大卫"), inherited!!.directors)
+        assertEquals("丹妮莉丝 - 艾米莉亚", inherited.cast.firstOrNull()?.line())
+        assertTrue("回退后仍渲染 credits", inherited.sections.any { it.kind == "credits" })
+
+        simpleNode("series-g", "tvseries", "无人剧", "tvseries", null, 1L)
+        simpleNode("season-g", "season", "无人剧", null, 1, 2L)
+        db.importDao().insertEdges(listOf(IpEdgeEntity("series-g", "season-g", "series_season", 1)))
+        val none = service.getDetail("season-g")
+        assertNotNull(none)
+        assertTrue("两者都无则不渲染 credits", none!!.sections.none { it.kind == "credits" })
+        assertTrue(none.directors.isEmpty() && none.cast.isEmpty())
+    }
+
+    // TC-051 缺失字段不渲染 null 字面量、不出现前导 / 悬空分隔符
+    @Test
+    fun tc_051_missingFieldsNoNullLiteral() = runBlocking {
+        simpleNode("mv-plain", "movie", "无信息电影", "movie", null, 1L)
+        val detail = service.getDetail("mv-plain")
+        assertNotNull(detail)
+        assertNull(detail!!.overview)
+        assertNull(detail.year)
+        assertNull(detail.airDate)
+        assertEquals("", detail.metaLine)
+        val texts = listOf(
+            detail.metaLine,
+            detail.overview.orEmpty(),
+            detail.directors.joinToString(" / "),
+            detail.cast.joinToString(" / ") { it.line() },
+        )
+        for (text in texts) {
+            assertFalse("no null literal: $text", text.contains("null"))
+            assertFalse("no dangling separator: $text", text.startsWith("·") || text.endsWith("·"))
+        }
+
+        db.libraryDao().upsertIp(IpNodeEntity("mv-year", "movie", "movie", "只有年份", null, null, null, 0, 1L, 1L, 2020))
+        val yearOnly = service.getDetail("mv-year")
+        assertEquals("2020", yearOnly!!.metaLine)
+        assertFalse(yearOnly.metaLine.endsWith("·"))
+    }
+
+    // TC-052 单集标题兜底「第 N 集」；air_date 有值按 YYYY-MM-DD 输出、无值不渲染
+    @Test
+    fun tc_052_episodeFallbackTitleAndAirDate() = runBlocking {
+        db.libraryDao().upsertIp(
+            IpNodeEntity("ep-blank", "episode", "episode", "", null, null, 3, 0, 1L, 1L, 2024, null, "2024-05-01"),
+        )
+        val dated = service.getDetail("ep-blank")
+        assertNotNull(dated)
+        assertEquals("第 3 集", dated!!.hero.title)
+        assertTrue("有 air_date 要输出 YYYY-MM-DD", dated.metaLine.contains("2024-05-01"))
+        assertEquals("2024-05-01", dated.airDate)
+
+        db.libraryDao().upsertIp(IpNodeEntity("ep-nodate", "episode", "episode", "", null, null, 4, 0, 1L, 1L, null, null, null))
+        val noDate = service.getDetail("ep-nodate")
+        assertNull(noDate!!.airDate)
+        assertFalse("无 air_date 不渲染", noDate.metaLine.contains("null") || noDate.metaLine.contains("·"))
+        assertEquals("第 4 集", noDate.hero.title)
     }
 
     private fun countSeasons(): Int {

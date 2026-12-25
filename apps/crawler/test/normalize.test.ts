@@ -37,6 +37,96 @@ test('P5.1 TC-B0-09 missing episodes is Movie', () => {
   assert.equal(targetOf({ ...seriesRaw, episodes: -1 }), 'Movie')
 })
 
+const gotRecipe = {
+  id: 'x', name: 'x',
+  engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } },
+  entry: { detail: { url: '{{url}}' } },
+  fields: {
+    title: { from: 'css' as const, selector: 'h1' },
+    year: { from: 'css' as const, selector: '.year' },
+    directors: { from: 'css' as const, selector: 'd1' },
+    cast: { from: 'css' as const, selector: 'c1' },
+  },
+  normalize: { target: 'auto' as const },
+}
+
+// PRD §1.3 实测样本（脱敏）：权力的游戏 第七季
+const gotRaw = {
+  title: '权力的游戏 第七季 Game of Thrones Season 7',
+  year: 2017,
+  episodes: null,
+  directors: ['大卫·贝尼奥夫', 'D.B. 威斯', '阿兰·泰勒', '米格尔·萨普什尼克'],
+  cast: ['艾米莉亚·克拉克', '基特·哈灵顿', '彼特·丁拉基', '琳娜·海蒂', '尼古拉·科斯特-瓦尔道'],
+}
+
+test('TC-020 权力的游戏 第七季 season=7 target=Season', () => {
+  const out = normalizeRecipe(gotRecipe, gotRaw)
+  assert.equal(out.season, 7, 'season=7')
+  assert.equal(out.episodes, null, 'episodes === null')
+  assert.equal(out.target, 'Season', 'target === Season')
+  assert.notEqual(out.target, 'Movie')
+  assert.notEqual(out.target, 'TVSeries')
+  assert.ok(out.foreignName !== null && out.foreignName.includes('Game of Thrones'), 'foreignName 含 Game of Thrones')
+  assert.equal(out.directors.length, 4)
+  assert.equal(out.cast.length, 5)
+  assert.deepEqual(
+    { title: out.title, season: out.season, episodes: out.episodes, target: out.target },
+    { title: '权力的游戏 Game of Thrones', season: 7, episodes: null, target: 'Season' },
+    'season=7 / 基础标题拆出 / target 三分',
+  )
+  // characters 全空时 cast[].character 留空串，不编造
+  for (const row of out.cast) assert.equal(row.character, '', 'character empty stays empty')
+})
+
+test('TC-022 targetOf Season / Episode / TVSeries / Movie', () => {
+  assert.equal(targetOf({ title: '权力的游戏 第七季', episodes: null }), 'Season')
+  assert.equal(targetOf({ title: '九门 第1集' }), 'Episode')
+  assert.equal(targetOf({ title: '九门', episodes: 24 }), 'TVSeries')
+  assert.equal(targetOf({ title: '九门' }), 'Movie')
+  assert.equal(targetOf({ title: '九门', season: 7, episodes: 24 }), 'Season', '显式季号优先于集数')
+  assert.equal(targetOf({ title: '九门', season: 7 }, 'TVSeries'), 'TVSeries', '显式 target 覆盖自动')
+})
+
+test('TC-023 missing stays null and character empty stays empty', () => {
+  const minimal = {
+    id: 'x', name: 'x',
+    engine: { type: 'browser' as const, wait: { selector: '#info', timeoutMs: 20000 } },
+    entry: { detail: { url: '{{url}}' } },
+    fields: { title: { from: 'css' as const, selector: 'h1' } },
+    normalize: { target: 'auto' as const },
+  }
+  const out = normalizeRecipe(minimal, { title: '九门' })
+  assert.equal(out.title, '九门')
+  assert.equal(out.season, null, 'missing stays null: season')
+  assert.equal(out.episode, null, 'missing stays null: episode')
+  assert.equal(out.overview, null, 'missing stays null: overview')
+  assert.equal(out.airDate, null, 'missing stays null: airDate')
+  assert.equal(out.episodes, null, 'missing stays null: episodes')
+  assert.equal(out.foreignName, null, 'missing stays null: foreignName')
+  assert.equal(out.target, 'Movie')
+
+  const blank = normalizeRecipe(minimal, { title: '九门', overview: '  ', airDate: '', episodes: '' })
+  assert.equal(blank.overview, null, '空串一律归一成 null')
+  assert.equal(blank.airDate, null, '空串一律归一成 null')
+  assert.equal(blank.episodes, null, 'missing stays null: episodes 空串')
+
+  const got = normalizeRecipe(gotRecipe, gotRaw)
+  for (const row of got.cast) assert.equal(row.character, '', 'character empty stays empty')
+  assert.notEqual(got.title, gotRaw.title, 'title 不保留整串带季号原标题')
+  assert.equal(got.title, '权力的游戏 Game of Thrones')
+})
+
+test('TC-024 unknown target throws and RECIPE_TARGETS has Season / Episode', () => {
+  assert.throws(() => targetOf({ title: '九门' }, 'Director' as never), /normalize\.target 只能是/)
+  assert.throws(() => targetOf({ title: '九门' }, 'tv' as never), /^Error: normalize\.target 只能是/)
+  assert.equal(targetOf({ title: '九门' }, 'auto'), 'Movie', 'auto 走自动分支不抛错')
+  for (const t of ['Season', 'Episode']) {
+    assert.ok((RECIPE_TARGETS as readonly string[]).includes(t), `RECIPE_TARGETS 含 ${t}`)
+  }
+  assert.equal(targetOf({ title: '九门' }, 'Season'), 'Season', 'Season 可作显式值')
+  assert.equal(targetOf({ title: '九门' }, 'Episode'), 'Episode', 'Episode 可作显式值')
+})
+
 test('P5.1 TC-B0-09 unknown target keyPath', () => {
   const v2Sample = {
     id: 'x', name: 'x',

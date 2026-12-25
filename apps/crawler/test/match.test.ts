@@ -25,10 +25,19 @@ type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
 
 const ENTRY = 'https://example.com/list?page=1'
 
-function seedIp(libraryDb: DatabaseSync, id: string, title: string, year: number | null): void {
+function seedIp(
+  libraryDb: DatabaseSync,
+  id: string,
+  title: string,
+  year: number | null,
+  season: number | null = null,
+  episode: number | null = null,
+): void {
   libraryDb
-    .prepare('INSERT INTO library_ip (id, kind, content_type, title, year, shard, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?)')
-    .run(id, year === null ? 'movie' : 'movie', title, year, '', 1)
+    .prepare(
+      'INSERT INTO library_ip (id, kind, content_type, title, year, season, episode, shard, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(id, season === null ? 'movie' : 'episode', title, year, season, episode, '', 1)
 }
 
 function seedResult(db: DatabaseSync, id: string, payload: Record<string, unknown>): void {
@@ -59,7 +68,9 @@ test('P5 TC-B2-01 unique hit becomes matched', async () => {
   const call = client(h)
   try {
     seedIp(h.libraryDb, 'ip-wandering', '流浪地球', 2019)
-    assert.deepEqual(listCandidates(h.libraryDb), [{ id: 'ip-wandering', title: '流浪地球', year: 2019 }])
+    assert.deepEqual(listCandidates(h.libraryDb), [
+      { id: 'ip-wandering', title: '流浪地球', year: 2019, season: null, episode: null },
+    ])
 
     const jobId = await runOneJob(call, h.db)
     const rows = h.db.prepare('SELECT * FROM crawl_result WHERE job_id = ?').all(jobId) as Record<string, unknown>[]
@@ -144,6 +155,32 @@ test('P5 TC-B2-03 confidence thresholds', async () => {
     assert.equal(row.match_status, 'pending', '0.667 < 0.8 不进 matched')
     assert.equal(row.confidence, 0.667)
     assert.ok((row.confidence as number) <= 1, '存库是 0–1 浮点，不出现 79 / 80 百分数')
+  } finally {
+    await h.close()
+  }
+})
+
+test('TC-028 base title + year + season / episode match', async () => {
+  const h = await startHarness()
+  try {
+    seedIp(h.libraryDb, 'ip-got-s7', '权力的游戏', 2017, 7, null)
+    const candidates = listCandidates(h.libraryDb)
+    assert.equal(candidates[0].season, 7, '候选取 season 新列')
+    assert.equal(candidates[0].episode, null, '候选取 episode 新列')
+
+    const matched = judgeMatch({ title: '权力的游戏', year: 2017, season: 7, episode: null }, candidates)
+    assert.equal(matched.status, 'matched', '基础标题 + 年份 + 季号命中 → matched')
+    assert.equal(matched.matchedIpId, 'ip-got-s7')
+    assert.ok((matched.confidence ?? 0) >= 0.8, '门槛不放松')
+
+    // 同标题多季候选 → 不随便挑，仍 pending
+    seedIp(h.libraryDb, 'ip-got-s8', '权力的游戏', 2017, 8, null)
+    const multi = judgeMatch(
+      { title: '权力的游戏', year: 2017, season: 7, episode: null },
+      listCandidates(h.libraryDb),
+    )
+    assert.equal(multi.status, 'pending', '同标题多候选 → pending')
+    assert.equal(multi.matchedIpId, null)
   } finally {
     await h.close()
   }

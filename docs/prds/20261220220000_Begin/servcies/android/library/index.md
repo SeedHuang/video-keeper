@@ -70,6 +70,9 @@ CREATE TABLE ip_node (
   poster        TEXT,                          -- 相对路径或 URL
   num           INTEGER,                       -- season.num / episode.num / music.num / audiobook.num
   is_character  INTEGER NOT NULL DEFAULT 0,    -- person 专用：虚构角色为 1
+  year          INTEGER,                       -- 年份（2026-12-25 修订：Q-3）
+  overview      TEXT,                          -- 简介，缺省 NULL 不编造（2026-12-25 修订：Q-3）
+  air_date      TEXT,                          -- 播出日期 YYYY-MM-DD，仅 episode（2026-12-25 修订：Q-5）
   created_at    INTEGER NOT NULL,              -- UTC 毫秒
   updated_at    INTEGER NOT NULL               -- UTC 毫秒
 );
@@ -94,6 +97,8 @@ CREATE TABLE cast_pair (
   ip_id         TEXT NOT NULL,
   character_id  TEXT,
   actor_id      TEXT,
+  role          TEXT,                          -- 主演 / 配角 / 客串 / 龙套 / 本人 / 旁白（2026-12-25 修订：Q-4）
+  ord           INTEGER NOT NULL DEFAULT 0,    -- 番位，1 起（2026-12-25 修订：Q-4）
   CHECK (character_id IS NOT NULL OR actor_id IS NOT NULL)
 );
 CREATE INDEX idx_cast_ip ON cast_pair(ip_id);
@@ -242,7 +247,7 @@ erDiagram
 | 存储按作品 | `material_binding` 按 `ip_id` 聚合 `size_bytes`，勾选删除时下钻到物料 |
 | 存储按文件 | `material` 直接分页，带 `ip_id` 与时长 |
 
-> 季的「虚拟第 1 季」在查询层合成，不落 `ip_node`，与 [album 页](../../../ui/android/pages/album/index.md) 的规则一致。
+> 无季剧集的「虚拟第 1 季」由 PC 生成分片时落为真实 `season` 节点（`num=1`，`ip_` + hash(kind + 上级 id + 季号)），该节点落 ip_node，与 [album 页](../../../ui/android/pages/album/index.md) 的规则一致。（2026-12-25 修订：Q-2，原「查询层合成、不落 ip_node」条款废止）
 
 ## 五、数据所有权
 

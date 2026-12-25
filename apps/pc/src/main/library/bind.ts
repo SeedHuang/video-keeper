@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { computeIpId, normalizeTitle, parseMediaName, type IpKind } from './identity.ts'
+import { computeGroupId, computeIpId, normalizeTitle, parseMediaName, shouldKeepOldId, type IpKind } from './identity.ts'
 import { reapplyMergeOverrides } from './merge.ts'
 
 interface FileRow {
@@ -21,15 +21,17 @@ const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/'))
 const baseOf = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 const extOf = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '')
 
-function ipKind(kind: string, season: number | null): IpKind {
+function ipKind(kind: string, episode: number | null): IpKind {
   if (kind === 'audio') return 'music'
-  return season ? 'episode' : 'movie'
+  return episode !== null ? 'episode' : 'movie'
 }
 
 /**
  * 物料与 IP 绑定（`library/index.md:78-90`）：
- * 视频/音频绑自身 IP；字幕按同目录同标题挂到视频；歌词挂到同目录音频；
- * 找不到可绑对象的标 `orphan`，同语言重名保留 `srt`、其余标 `rejected`。
+ * 有集号的视频生成 `tvseries → season → episode` 层级与两条边（无季落真实第 1 季，Q-2 / Q-8）；
+ * 无集号视频绑 `movie`；字幕按同目录同标题挂到视频；歌词挂到同目录音频；
+ * 找不到可绑对象的标 `orphan`，同语言重名保留 `srt`、其余标 `rejected`；
+ * 已有绑定的旧物料不重算 id（Q-9）。
  */
 export function bindAll(db: DatabaseSync, now: number): BindResult {
   const rows = db
@@ -37,9 +39,18 @@ export function bindAll(db: DatabaseSync, now: number): BindResult {
     .all() as unknown as FileRow[]
 
   const upsertIp = db.prepare(
-    `INSERT INTO library_ip (id, kind, content_type, title, year, shard, updated_at)
-     VALUES (?, ?, NULL, ?, ?, '', ?)
-     ON CONFLICT(id) DO UPDATE SET title = excluded.title, year = excluded.year, updated_at = excluded.updated_at`,
+    `INSERT INTO library_ip (id, kind, content_type, title, year, num, season, episode, shard, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+     ON CONFLICT(id) DO UPDATE SET
+       title = excluded.title,
+       year = excluded.year,
+       num = COALESCE(excluded.num, library_ip.num),
+       season = COALESCE(excluded.season, library_ip.season),
+       episode = COALESCE(excluded.episode, library_ip.episode),
+       updated_at = excluded.updated_at`,
+  )
+  const insertEdge = db.prepare(
+    `INSERT OR IGNORE INTO library_edge (parent_id, child_id, relation, ord) VALUES (?, ?, ?, ?)`,
   )
   const bind = db.prepare(
     `INSERT INTO library_binding (material_id, ip_id, role, ord) VALUES (?, ?, ?, ?)
@@ -48,6 +59,7 @@ export function bindAll(db: DatabaseSync, now: number): BindResult {
   const setState = db.prepare('UPDATE library_file SET state = ?, updated_at = ? WHERE id = ?')
   const setLang = db.prepare('UPDATE library_file SET lang = ? WHERE id = ?')
   const dropBind = db.prepare('DELETE FROM library_binding WHERE material_id = ?')
+  const ipExists = db.prepare('SELECT 1 AS x FROM library_ip WHERE id = ?')
 
   const result: BindResult = { primary: 0, subtitle: 0, lyric: 0, orphan: 0, rejected: 0 }
 
@@ -57,6 +69,15 @@ export function bindAll(db: DatabaseSync, now: number): BindResult {
     (db.prepare("SELECT material_id FROM library_binding WHERE role = 'subtitle'").all() as unknown as {
       material_id: string
     }[]).map((row) => row.material_id),
+  )
+  // 旧文件保护：已有 primary 绑定的物料不重算 id
+  const primaryBindings = new Map(
+    (
+      db.prepare("SELECT material_id, ip_id FROM library_binding WHERE role = 'primary'").all() as unknown as {
+        material_id: string
+        ip_id: string
+      }[]
+    ).map((row) => [row.material_id, row.ip_id]),
   )
 
   db.exec('BEGIN')
@@ -82,14 +103,50 @@ export function bindAll(db: DatabaseSync, now: number): BindResult {
         }
       }
 
-      const id = computeIpId({
-        kind: ipKind(row.kind, parsed.season),
-        title: parsed.title,
-        year: parsed.year,
-        season: parsed.season,
-        episode: parsed.episode,
-      })
-      upsertIp.run(id, ipKind(row.kind, parsed.season), parsed.title, parsed.year, now)
+      // 旧文件保护：已绑定且旧 IP 仍在库里，保留旧 id（不新建分组层级）
+      const oldIp = primaryBindings.get(row.id)
+      if (oldIp !== undefined && shouldKeepOldId(true) && ipExists.get(oldIp) !== undefined) {
+        bind.run(row.id, oldIp, 'primary', 0)
+        primaryByKey.set(`${dir}|${titleNorm}`, oldIp)
+        if (row.kind === 'video') {
+          const list = videoByDir.get(dir) ?? []
+          list.push({ title: titleNorm, ip: oldIp })
+          videoByDir.set(dir, list)
+        }
+        if (row.state !== 'usable') setState.run('usable', now, row.id)
+        result.primary += 1
+        continue
+      }
+
+      const episode = row.kind === 'video' ? parsed.episode : null
+      const kind = ipKind(row.kind, episode)
+      let id: string
+      if (kind === 'episode' && episode !== null) {
+        const seasonNum = parsed.season ?? 1
+        const seriesId = computeGroupId('tvseries', '', normalizeTitle(parsed.title))
+        const seasonId = computeGroupId('season', seriesId, String(seasonNum))
+        id = computeIpId({
+          kind: 'episode',
+          title: parsed.title,
+          year: parsed.year,
+          season: seasonNum,
+          episode,
+        })
+        upsertIp.run(seriesId, 'tvseries', null, parsed.title, parsed.year, null, null, null, now)
+        upsertIp.run(seasonId, 'season', null, parsed.title, parsed.year, seasonNum, seasonNum, null, now)
+        upsertIp.run(id, 'episode', 'episode', parsed.title, parsed.year, episode, seasonNum, episode, now)
+        insertEdge.run(seriesId, seasonId, 'series_season', seasonNum)
+        insertEdge.run(seasonId, id, 'season_episode', episode)
+      } else {
+        id = computeIpId({
+          kind,
+          title: parsed.title,
+          year: parsed.year,
+          season: null,
+          episode: null,
+        })
+        upsertIp.run(id, kind, null, parsed.title, parsed.year, null, null, null, now)
+      }
       bind.run(row.id, id, 'primary', 0)
       primaryByKey.set(`${dir}|${titleNorm}`, id)
       if (row.kind === 'video') {

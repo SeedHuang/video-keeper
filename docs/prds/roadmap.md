@@ -117,3 +117,4 @@ PRD 进入 `designing-testcase-first` 前逐条打勾：
 | P5 | 已定稿 | 2026-12-24 | 设计完成（76 TC / 72 R / 21 Task）；21 个 Task 全部提交（B0 → B4），PC 侧 165 用例、`packages/protocol` 与 `apps/crawler` 全绿，`pnpm check` 末行 `check 全部通过` | 实现完成（自动化面；遗留人工 `TC-B4-09/10/11` 按两份 `preview.html` 逐区截图对照） |
 | P6 | 已定稿 | 2026-12-24 | 14 个 Task 全部落地并提交（B0 `80813cb` → B4 `f746d5a`）；全量 `gradlew test` 18 个测试类 / 87 用例 / failures 0；`tc_b0_01`..`tc_b4_10` 命中 | 实现完成（自动化面）；遗留人工项 `TC-B3-14`、`TC-B4-01/04/07/08` 需真机对照九个 `preview.html` 截图 |
 | P7 | 未开 | — | — | — |
+| P7 前置 | 进行中 | 2026-12-25 | 本 PRD 出口通过：`docs/prds/20261225094535-ip-model-alignment/index.md`（Q-10 采用 A，P7 按最终契约 `schemaVersion=2` 与新 `ip_node` 列执行） | — |

@@ -1,5 +1,7 @@
 # PC 渲染层迁移到 UmiJS Max + React + TS 单页应用（PRD）
 
+> **被本 PRD 修订**：`docs/prds/20261225094535-ip-model-alignment/index.md`（Q-1 采用 A；本文件正文不改写，仅增本指向）
+
 > **状态**：已定稿
 > **定稿**：2026-12-24（用户确认，designing-testcase-first 代签）
 > **创建**：2026-12-24 19:39:11

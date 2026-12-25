@@ -82,7 +82,7 @@ class LibrarySchemaTest {
         expected.forEach { assertTrue("缺表 $it，现有=$tables", tables.contains(it)) }
 
         assertEquals(
-            listOf("id", "kind", "content_type", "zh_name", "foreign_name", "poster", "num", "is_character", "created_at", "updated_at"),
+            listOf("id", "kind", "content_type", "zh_name", "foreign_name", "poster", "num", "is_character", "created_at", "updated_at", "year", "overview", "air_date"),
             columnNames("ip_node"),
         )
         assertEquals(
@@ -159,7 +159,7 @@ class LibrarySchemaTest {
         val versionThird = fileDb.openHelper.readableDatabase.version
         fileDb.close()
 
-        assertEquals(1, versionFirst)
+        assertEquals(2, versionFirst)
         assertEquals(versionFirst, versionSecond)
         assertEquals(versionFirst, versionThird)
         assertEquals(tablesFirst, tablesSecond)
@@ -211,6 +211,77 @@ class LibrarySchemaTest {
         val banned = listOf("fts" + "5", "UN" + "INDEXED", "token" + "ize")
         val hits = ktFiles().filter { file -> banned.any { file.readText().contains(it) } }
         assertEquals("源码不得出现被禁字面量：$hits", emptyList<File>(), hits)
+    }
+
+    // TC-042 Room 2：ip_node 三新列、cast_pair role/ord，schema 2.json 落盘 1.json 保留
+    @Test
+    fun tc_042_room2ColumnsAndSchema() {
+        val ipColumns = columnNames("ip_node")
+        assertTrue("ip_node 缺 year", ipColumns.contains("year"))
+        assertTrue("ip_node 缺 overview", ipColumns.contains("overview"))
+        assertTrue("ip_node 缺 air_date", ipColumns.contains("air_date"))
+        val castColumns = columnNames("cast_pair")
+        assertEquals(listOf("id", "ip_id", "character_id", "actor_id", "role", "ord"), castColumns)
+
+        val schemaDir = File(moduleDir, "schemas/com.keeper.library.db.KeeperLibraryDatabase")
+        assertTrue("1.json 必须保留", File(schemaDir, "1.json").isFile)
+        assertTrue("2.json 必须落盘", File(schemaDir, "2.json").isFile)
+        val source = File(moduleDir, "src/main/java/com/keeper/library/db/KeeperLibraryDatabase.kt").readText()
+        assertTrue("version 必须为 2", source.contains("version = 2"))
+    }
+
+    // TC-046 迁移 1 -> 2 只加列，旧行保留且新列为 NULL
+    @Test
+    fun tc_046_migration1To2KeepsRows() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "keeper-mig-${System.nanoTime()}")
+        assertTrue(dir.mkdirs())
+        val path = File(dir, "keeper-library.db").absolutePath
+        buildV1Database(path)
+
+        val migrated = Room.databaseBuilder(RuntimeEnvironment.getApplication(), KeeperLibraryDatabase::class.java, path)
+            .addMigrations(*KeeperLibraryDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        val v = migrated.openHelper.readableDatabase.version
+        assertEquals(2, v)
+        migrated.openHelper.readableDatabase.query("SELECT zh_name, year, overview, air_date FROM ip_node WHERE id='ip-old'").use { c ->
+            assertTrue("旧行必须保留", c.moveToFirst())
+            assertEquals("旧片", c.getString(0))
+            assertTrue("year 旧行为 NULL", c.isNull(1))
+            assertTrue("overview 旧行为 NULL", c.isNull(2))
+            assertTrue("air_date 旧行为 NULL", c.isNull(3))
+        }
+        migrated.openHelper.readableDatabase.query("SELECT role, ord FROM cast_pair WHERE id='cp-old'").use { c ->
+            assertTrue("旧 cast_pair 行必须保留", c.moveToFirst())
+            assertTrue("role 旧行为 NULL", c.isNull(0))
+            assertTrue("ord 旧行为 NULL", c.isNull(1))
+        }
+        migrated.close()
+    }
+
+    private fun buildV1Database(path: String) {
+        val schemaFile = File(moduleDir, "schemas/com.keeper.library.db.KeeperLibraryDatabase/1.json")
+        val schema = org.json.JSONObject(schemaFile.readText())
+        val dbObj = schema.getJSONObject("database")
+        val sql = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(path, null)
+        val entities = dbObj.getJSONArray("entities")
+        for (i in 0 until entities.length()) {
+            val e = entities.getJSONObject(i)
+            val table = e.getString("tableName")
+            sql.execSQL(e.getString("createSql").replace("\${TABLE_NAME}", table))
+            if (e.has("indices")) {
+                val idx = e.getJSONArray("indices")
+                for (j in 0 until idx.length()) {
+                    sql.execSQL(idx.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+            }
+        }
+        sql.execSQL("INSERT INTO ip_node (id, kind, content_type, zh_name, foreign_name, poster, num, is_character, created_at, updated_at) VALUES ('ip-old','movie','movie','旧片',NULL,NULL,NULL,0,1,1)")
+        sql.execSQL("INSERT INTO cast_pair (id, ip_id, character_id, actor_id) VALUES ('cp-old','ip-old','c1','a1')")
+        sql.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+        sql.execSQL("INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, '${dbObj.getString("identityHash")}')")
+        sql.execSQL("PRAGMA user_version = 1")
+        sql.close()
     }
 
     private fun ktFiles(): List<File> =

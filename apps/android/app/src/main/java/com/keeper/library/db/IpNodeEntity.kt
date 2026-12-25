@@ -25,4 +25,10 @@ data class IpNodeEntity(
     @ColumnInfo(name = "is_character", defaultValue = "0") val isCharacter: Int,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    /** 年份（TC-042 / Q-3）；旧库升级后为 NULL */
+    val year: Int? = null,
+    /** 简介，缺省 NULL 不编造（TC-042 / Q-3） */
+    val overview: String? = null,
+    /** 播出日期 YYYY-MM-DD，仅 episode（TC-042 / Q-5） */
+    @ColumnInfo(name = "air_date") val airDate: String? = null,
 )

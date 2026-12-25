@@ -55,16 +55,11 @@ class LibraryService(
         val filter = scopeFilter(scope)
         val limit = if (page.limit <= 0) PageQuery.DEFAULT_PAGE_LIMIT else page.limit
         val offset = if (page.offset < 0) 0 else page.offset
-        val virtualSeasons = if (normalizeScope(scope) == "tvseries" && offset == 0) {
-            dao.virtualSeasonCandidates().map { it.toVirtualSeasonCard() }
-        } else {
-            emptyList()
-        }
-        val total = dao.countBrowse(filter.kind, filter.type, filter.collection) +
-            if (normalizeScope(scope) == "tvseries" && offset == 0) virtualSeasons.size else 0
+        // 无季剧集的虚拟第 1 季已由 PC 落为真实 season 节点（Q-2），查询层不再合成
+        val total = dao.countBrowse(filter.kind, filter.type, filter.collection)
         if (offset >= total) return PageResult(emptyList(), total, false)
-        val real = query(filter, if (sort == "name") "name" else "recent", limit - virtualSeasons.size, offset)
-        val items = real.map { it.toCard() } + virtualSeasons
+        val real = query(filter, if (sort == "name") "name" else "recent", limit, offset)
+        val items = real.map { it.toCard() }
         return PageResult(items, total, offset + items.size < total)
     }
 
@@ -87,17 +82,46 @@ class LibraryService(
         } else {
             emptyList()
         }
-        val credits = dao.creditsRows(ipId).map { it.toCard() }
+        // 人物：先取当前节点；季自身没有则回退所属 TVSeries；两者都无则季页不打 credits 段（TC-050）
+        var peopleOwner = ipId
+        var directors = dao.directorNames(ipId)
+        var castRows = dao.castRows(ipId)
+        if (node.kind == "season" && directors.isEmpty() && castRows.isEmpty()) {
+            val seriesId = dao.seriesOfSeason(ipId)
+            if (seriesId != null) {
+                peopleOwner = seriesId
+                directors = dao.directorNames(seriesId)
+                castRows = dao.castRows(seriesId)
+            }
+        }
+        val cast = castRows.map { CastVM(it.characterName, it.actorName, it.role, it.ord) }
+        val credits = dao.creditsRows(peopleOwner).map { it.toCard() }
+        val sections = if (node.kind == "season" && directors.isEmpty() && cast.isEmpty() && credits.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(SectionVM("credits", "演职人员", credits))
+        }
+        val metaLine = listOfNotNull(node.year?.toString(), node.airDate?.takeIf { it.isNotBlank() }).joinToString(" · ")
         return DetailPageData(
             id = node.id,
-            hero = CardVM(node.id, node.zhName, node.poster, node.kind),
+            hero = CardVM(node.id, episodeDisplayTitle(node), node.poster, node.kind),
             tabs = tabs,
             activeTab = if (isEpisode) "episodes" else null,
             list = episodes,
-            sections = listOf(SectionVM("credits", "演职人员", credits)),
+            sections = sections,
             materials = playableMaterials(ipId),
+            overview = node.overview?.takeIf { it.isNotBlank() },
+            year = node.year,
+            airDate = node.airDate?.takeIf { it.isNotBlank() },
+            directors = directors,
+            cast = cast,
+            metaLine = metaLine,
         )
     }
+
+    /** 单集标题兜底：zh_name 缺失时展示「第 N 集」（TC-052） */
+    fun episodeDisplayTitle(node: com.keeper.library.db.IpNodeEntity): String =
+        if (node.zhName.isBlank() && node.kind == "episode" && node.num != null) "第 ${node.num} 集" else node.zhName
 
     suspend fun getAlbumGroup(nodeId: String): AlbumPageData? {
         if (nodeId.isBlank()) return null
@@ -191,9 +215,6 @@ class LibraryService(
         val title = if (kind == "season" && num != null) "$title 第 $num 季" else title
         return CardVM(id = id, title = title, poster = poster, kind = kind)
     }
-
-    private fun BrowseRow.toVirtualSeasonCard(): CardVM =
-        CardVM(id = "virtual-season:$id", title = "$title 第 1 季", poster = poster, kind = kind)
 
     private fun ChildRow.toCard(): CardVM {
         val title = if (kind == "episode" && num != null && num > 0) "第 $num 集" else title

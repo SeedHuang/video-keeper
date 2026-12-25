@@ -69,6 +69,10 @@ interface IPBase {
   foreignName?: string;
   /** 海报地址 */
   poster?: string;
+  /** 年份（2026-12-25 修订：Q-3，IP 公共字段） */
+  year?: number;
+  /** 简介（2026-12-25 修订：Q-3，IP 公共字段） */
+  overview?: string;
 }
 
 /**
@@ -153,6 +157,10 @@ interface CastMember {
   character?: Person;
   /** 演员 */
   actor?: Person;
+  /** 出演定位：主演 / 配角 / 客串 / 龙套 / 本人 / 旁白（2026-12-25 修订：Q-4） */
+  role?: "lead" | "supporting" | "guest" | "cameo" | "self" | "narrator";
+  /** 番位，1 起（2026-12-25 修订：Q-4） */
+  ord?: number;
 }
 
 /**
@@ -193,10 +201,13 @@ interface Season extends IPBase {
  * 剧集单集，终端可播放 IP
  */
 interface Episode extends VideoIP {
-  /** 所属季 */
+  /** 所属季（2026-12-25 修订：Q-2，无季剧集的虚拟第 1 季同样落为真实 Season(num=1) 节点） */
   season: Season;
   /** 第几集，季内唯一 */
   num: number;
+  /** 播出日期 `YYYY-MM-DD`（2026-12-25 修订：Q-5） */
+  airDate?: string;
+  // 单集标题：`zhName` 为单集标题，缺失时展示「第 N 集」；剧照复用继承的 `poster`（2026-12-25 修订：Q-5）
   /** 内容类型 */
   contentType: "episode";
 }

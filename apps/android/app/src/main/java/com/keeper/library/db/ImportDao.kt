@@ -15,6 +15,12 @@ interface ImportDao {
     suspend fun insertEdges(rows: List<IpEdgeEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCastPairs(rows: List<CastPairEntity>)
+
+    @Query("SELECT COUNT(*) FROM cast_pair")
+    suspend fun countCastPairs(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMaterials(rows: List<MaterialEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

@@ -112,6 +112,8 @@ PC 端的**资源库**：扫描 `resource`、探测媒体、维护物料与绑�
 3. 低置信度不覆盖已有值；冲突写进待确认，不静默选一边。
 4. 合并成功后重新生成受影响分片，`dataVersion+1`。
 5. 同一 `source_url` 二次确认幂等，不重复写入。
+6. 合并写回字段：`title / year / overview / foreign_name / air_date` 与人物关系（导演 / 演员 / 角色）、季集关系（`series_season / season_episode`）、标签；缺字段写 `NULL`，不编造（2026-12-25 修订：Q-7）。
+7. 人物关系唯一权威为 `library_person + library_credit`，`library_cast_pair` 只做分片导出用的派生投影（2026-12-25 修订：Q-7 / Q-4）。
 
 - 抓取服务只写自己的 `crawl_*` 表；`ipinfo` 与 `library_*` 只由本服务写。
 - 抓取到的图片先落 `ipinfo/images`，再由本服务引用；不引用外链。
@@ -155,12 +157,32 @@ CREATE TABLE library_ip (
   id           TEXT PRIMARY KEY,              -- ip_ + hash(kind + 标题 + 年份 + 季集)
   kind         TEXT NOT NULL,                 -- movie | tvseries | season | episode | shortVideo | music | album | audiobook
   content_type TEXT,
-  title        TEXT NOT NULL,
+  title        TEXT NOT NULL,                 -- 分片输出时映射为 ip_node.zh_name
   year         INTEGER,
+  overview     TEXT,                          -- 简介，缺省 NULL（2026-12-25 修订：Q-3）
+  air_date     TEXT,                          -- 播出日期 YYYY-MM-DD（2026-12-25 修订：Q-5）
+  num          INTEGER,                       -- 季号 / 集号（2026-12-25 修订：Q-3）
+  is_character INTEGER,                       -- 旧行缺省 NULL（2026-12-25 修订：Q-3）
+  foreign_name TEXT, poster TEXT,
+  season       INTEGER, episode INTEGER,      -- 匹配用季集号（2026-12-25 修订：Q-6）
   shard        TEXT NOT NULL,                 -- 所在分片文件名
   updated_at   INTEGER NOT NULL
 );
 CREATE INDEX idx_lip_kind ON library_ip(kind, updated_at DESC);
+
+-- 同构于分片的层级边 / 派生出演投影 / 标签（2026-12-25 修订：Q-2 / Q-4 / Q-7）
+CREATE TABLE library_edge (
+  parent_id TEXT NOT NULL, child_id TEXT NOT NULL, relation TEXT NOT NULL,
+  ord INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (parent_id, child_id, relation)
+);
+CREATE TABLE library_cast_pair (
+  id TEXT PRIMARY KEY, ip_id TEXT NOT NULL, character_id TEXT, actor_id TEXT,
+  role TEXT, ord INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE library_tag (id TEXT PRIMARY KEY, zh_name TEXT NOT NULL, foreign_name TEXT);
+CREATE TABLE library_ip_tag (ip_id TEXT NOT NULL, tag_id TEXT NOT NULL, ord INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ip_id, tag_id));
 
 -- 绑定：一条物料只绑一个 IP
 CREATE TABLE library_binding (

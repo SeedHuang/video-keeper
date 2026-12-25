@@ -33,6 +33,20 @@ export function computeIpId(input: IpInput): string {
   return `ip_${createHash('sha256').update(payload).digest('hex').slice(0, 32)}`
 }
 
+/**
+ * 分组节点身份：`ip_` + hash(kind + 上级 id + 序号 / 名称)（`library/index.md:38`）。
+ * 剧集用规范化标题；季用剧 id + 季号；虚拟第 1 季与真实第 1 季同 key。
+ */
+export function computeGroupId(kind: 'tvseries' | 'season' | 'album', parentId: string, key: string): string {
+  const payload = [kind, parentId, key].join('|')
+  return `ip_${createHash('sha256').update(payload).digest('hex').slice(0, 32)}`
+}
+
+/** 旧文件保护：已有绑定的物料不重算 id（Q-9 / Q-11 风险对策） */
+export function shouldKeepOldId(hasExistingBinding: boolean): boolean {
+  return hasExistingBinding
+}
+
 const LANG_TOKENS = ['zh', 'chs', 'cht', 'en', 'ja', 'und']
 
 export interface ParsedName {
@@ -43,7 +57,13 @@ export interface ParsedName {
   lang: string | null
 }
 
-/** 从文件名解析标题、年份、季集号与语言后缀；取不到就留空，不猜 */
+/** release 词：分辨率 / 编码 / 片源，占位但不进标题，也不参与年份与集号判定 */
+const RELEASE_RE = /(?:^|[.\s_-])(H\.?26[45]|x26[45]|1080p|2160p|720p|480p|4k|bluray|web[-.]?dl|webrip|hdtv)(?=$|[.\s_-])/gi
+
+/**
+ * 从文件名解析标题、年份、季集号与语言后缀；取不到就留空，不猜（Q-8）。
+ * 集号白名单：`S01E01`、独立 `E01`、`第N集`；后两者季号落虚拟第 1 季（season=1）。
+ */
 export function parseMediaName(fileName: string): ParsedName {
   const noExt = fileName.replace(/\.[^.]+$/, '')
   const segs = noExt.split('.')
@@ -57,22 +77,36 @@ export function parseMediaName(fileName: string): ParsedName {
   let base = segs.join('.')
   let season: number | null = null
   let episode: number | null = null
-  const ep = base.match(/[Ss](\d{1,2})[Ee](\d{1,3})/)
-  if (ep?.index !== undefined) {
-    season = Number(ep[1])
-    episode = Number(ep[2])
-    base = base.slice(0, ep.index)
+  const sxxexx = base.match(/[Ss](\d{1,2})[Ee](\d{1,3})/)
+  if (sxxexx?.index !== undefined) {
+    season = Number(sxxexx[1])
+    episode = Number(sxxexx[2])
+    base = base.slice(0, sxxexx.index)
+  } else {
+    const eOnly = base.match(/(?<![A-Za-z0-9])[Ee](\d{1,3})(?![0-9])/)
+    const zhEp = base.match(/第\s*(\d{1,3})\s*集/)
+    const hit = eOnly ?? zhEp
+    if (hit?.index !== undefined) {
+      season = 1
+      episode = Number(hit[1])
+      base = base.slice(0, hit.index)
+    }
   }
 
+  // 年份：最后一个非分辨率 4 位年（紧邻 p/P 的 2160p / 1080p 不算）
   let year: number | null = null
-  const y = base.match(/[.(](\d{4})[).]?$/)
-  if (y) {
-    year = Number(y[1])
-    base = base.slice(0, y.index)
+  const yearRe = /(?<![0-9])(19|20)\d{2}(?![0-9pP])/g
+  let found: RegExpExecArray | null
+  while ((found = yearRe.exec(base)) !== null) {
+    year = Number(found[0])
+  }
+  if (year !== null) {
+    base = base.replace(new RegExp(`(?<![0-9])${year}(?![0-9pP])`), ' ')
   }
 
-  const title = base.replace(/[._]+/g, ' ').trim()
-  return { title: title || noExt, year, season, episode, lang }
+  // 清理 release 词与分隔符；清不出标题时回退原始文件名
+  const cleaned = base.replace(RELEASE_RE, ' ').replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return { title: cleaned || noExt, year, season, episode, lang }
 }
 
 export function insertPendingFile(

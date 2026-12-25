@@ -48,9 +48,19 @@ interface LibraryDao {
             SELECT 1 FROM ip_edge e JOIN ip_node c ON c.id = e.child_id
             WHERE e.parent_id = n.id AND e.relation = 'album_item' AND c.content_type = :collectionType
           ))
-          AND EXISTS (
-            SELECT 1 FROM material_binding b JOIN material m ON m.id = b.material_id
-            WHERE b.ip_id = n.id AND m.sync_state = 'synced'
+          AND (
+            EXISTS (
+              SELECT 1 FROM material_binding b JOIN material m ON m.id = b.material_id
+              WHERE b.ip_id = n.id AND m.sync_state = 'synced'
+            )
+            OR (
+              n.kind = 'season' AND EXISTS (
+                SELECT 1 FROM ip_edge e
+                JOIN material_binding b ON b.ip_id = e.child_id
+                JOIN material m ON m.id = b.material_id
+                WHERE e.parent_id = n.id AND e.relation = 'season_episode' AND m.sync_state = 'synced'
+              )
+            )
           )
         ORDER BY CASE WHEN :sort = 'name' THEN n.zh_name END ASC, n.created_at DESC
         LIMIT :limit OFFSET :offset
@@ -75,9 +85,19 @@ interface LibraryDao {
             SELECT 1 FROM ip_edge e JOIN ip_node c ON c.id = e.child_id
             WHERE e.parent_id = n.id AND e.relation = 'album_item' AND c.content_type = :collectionType
           ))
-          AND EXISTS (
-            SELECT 1 FROM material_binding b JOIN material m ON m.id = b.material_id
-            WHERE b.ip_id = n.id AND m.sync_state = 'synced'
+          AND (
+            EXISTS (
+              SELECT 1 FROM material_binding b JOIN material m ON m.id = b.material_id
+              WHERE b.ip_id = n.id AND m.sync_state = 'synced'
+            )
+            OR (
+              n.kind = 'season' AND EXISTS (
+                SELECT 1 FROM ip_edge e
+                JOIN material_binding b ON b.ip_id = e.child_id
+                JOIN material m ON m.id = b.material_id
+                WHERE e.parent_id = n.id AND e.relation = 'season_episode' AND m.sync_state = 'synced'
+              )
+            )
           )
         """,
     )
@@ -134,24 +154,6 @@ interface LibraryDao {
     @Query("SELECT parent_id FROM ip_edge WHERE child_id = :childId AND relation = 'season_episode' LIMIT 1")
     suspend fun seasonOfEpisode(childId: String): String?
 
-    /** 没有季节点的剧（虚拟第 1 季候选）：剧下至少有一集可播 */
-    @Query(
-        """
-        SELECT n.id AS id, n.zh_name AS title, n.poster AS poster, n.kind AS kind, n.num AS num
-        FROM ip_node n
-        WHERE n.kind = 'tvseries'
-          AND NOT EXISTS (SELECT 1 FROM ip_edge e WHERE e.parent_id = n.id AND e.relation = 'series_season')
-          AND EXISTS (
-            SELECT 1 FROM ip_edge e2
-            JOIN material_binding b ON b.ip_id = e2.child_id
-            JOIN material m ON m.id = b.material_id
-            WHERE e2.parent_id = n.id AND e2.relation = 'season_episode' AND m.sync_state = 'synced'
-          )
-        ORDER BY n.created_at DESC
-        """,
-    )
-    suspend fun virtualSeasonCandidates(): List<BrowseRow>
-
     /** 演员 / 角色行：`cast_pair` 回表 `ip_node` */
     @Query(
         """
@@ -161,6 +163,33 @@ interface LibraryDao {
         """,
     )
     suspend fun creditsRows(ipId: String): List<BrowseRow>
+
+    /** 出演关系带角色 / 演员 / role / ord（TC-048） */
+    @Query(
+        """
+        SELECT p.zh_name AS characterName, a.zh_name AS actorName, c.role AS role, c.ord AS ord
+        FROM cast_pair c
+        LEFT JOIN ip_node p ON p.id = c.character_id
+        LEFT JOIN ip_node a ON a.id = c.actor_id
+        WHERE c.ip_id = :ipId
+        ORDER BY COALESCE(c.ord, 0), c.id
+        """,
+    )
+    suspend fun castRows(ipId: String): List<CastRow>
+
+    /** 导演名：`ip_edge.ip_director` 回表 person（TC-048 / TC-050） */
+    @Query(
+        """
+        SELECT n.zh_name FROM ip_edge e JOIN ip_node n ON n.id = e.child_id
+        WHERE e.parent_id = :ipId AND e.relation = 'ip_director'
+        ORDER BY e.ord, n.zh_name
+        """,
+    )
+    suspend fun directorNames(ipId: String): List<String>
+
+    /** 季所属的剧（季人物回退取剧集级，TC-050） */
+    @Query("SELECT parent_id FROM ip_edge WHERE child_id = :seasonId AND relation = 'series_season' LIMIT 1")
+    suspend fun seriesOfSeason(seasonId: String): String?
 
     /** 终端 IP 的所属组（季 / 专辑），无父组返回空 */
     @Query(

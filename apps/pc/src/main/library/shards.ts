@@ -4,11 +4,26 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { atomicWriteJson } from '../config/atomic-json.ts'
 
-export const SHARD_SCHEMA_VERSION = '1'
+export const SHARD_SCHEMA_VERSION = '2'
 export const SHARD_MAX_BYTES = 8 * 1024 * 1024
 
+/** `ip_node` 列与 Android `ip_node` 表同构（不含时间戳，避免二次确认导致 hash 抖动，TC-031） */
+export interface ShardIpNode {
+  id: string
+  kind: string
+  content_type: string | null
+  zh_name: string
+  foreign_name: string | null
+  poster: string | null
+  num: number | null
+  is_character: number | null
+  year: number | null
+  overview: string | null
+  air_date: string | null
+}
+
 export interface ShardPayload {
-  ip_node: unknown[]
+  ip_node: ShardIpNode[]
   ip_edge: unknown[]
   cast_pair: unknown[]
   tag: unknown[]
@@ -41,7 +56,20 @@ export interface BuildShardOpts {
 
 /** 从库里取分片内容：孤立物料与未探测成功的行不进分片 */
 export function collectShardPayload(db: DatabaseSync): ShardPayload {
-  const ipNode = db.prepare('SELECT id, kind, title, year FROM library_ip ORDER BY id').all()
+  const ipNode = db
+    .prepare(
+      `SELECT id, kind, content_type, title AS zh_name, foreign_name, poster, num, is_character,
+              year, overview, air_date
+       FROM library_ip ORDER BY id`,
+    )
+    .all() as unknown as ShardIpNode[]
+  const ipEdge = db
+    .prepare('SELECT parent_id, child_id, relation, ord FROM library_edge ORDER BY parent_id, child_id, relation')
+    .all()
+  const castPair = db
+    .prepare('SELECT id, ip_id, character_id, actor_id, role, ord FROM library_cast_pair ORDER BY id')
+    .all()
+  const tag = db.prepare('SELECT id, zh_name, foreign_name FROM library_tag ORDER BY id').all()
   const material = db
     .prepare(
       `SELECT id, path, kind, format, size_bytes, mtime, probe_state
@@ -55,7 +83,7 @@ export function collectShardPayload(db: DatabaseSync): ShardPayload {
        WHERE f.state = 'usable' AND f.probe_state = 'ok' ORDER BY b.material_id`,
     )
     .all()
-  return { ip_node: ipNode, ip_edge: [], cast_pair: [], tag: [], material, material_binding: binding }
+  return { ip_node: ipNode, ip_edge: ipEdge, cast_pair: castPair, tag, material, material_binding: binding }
 }
 
 function hashOf(payload: ShardPayload): string {
@@ -117,11 +145,15 @@ export function buildShards(db: DatabaseSync, resourceRoot: string, opts: BuildS
       buckets[key] = empty()
     }
     const bucketOf = (row: unknown): string => {
-      const id = String((row as { id?: string }).id ?? (row as { material_id?: string }).material_id ?? '')
+      const r = row as { id?: string; material_id?: string; child_id?: string; parent_id?: string; ip_id?: string }
+      const id = String(r.id ?? r.material_id ?? r.child_id ?? r.parent_id ?? r.ip_id ?? '')
       const last = id.slice(-1)
       return /[0-9a-f]/.test(last) ? last : '0'
     }
     for (const row of payload.ip_node) buckets[bucketOf(row)].ip_node.push(row)
+    for (const row of payload.ip_edge) buckets[bucketOf(row)].ip_edge.push(row)
+    for (const row of payload.cast_pair) buckets[bucketOf(row)].cast_pair.push(row)
+    for (const row of payload.tag) buckets[bucketOf(row)].tag.push(row)
     for (const row of payload.material) buckets[bucketOf(row)].material.push(row)
     for (const row of payload.material_binding) buckets[bucketOf(row)].material_binding.push(row)
     mkdirSync(join(dataDir, 'library'), { recursive: true })
