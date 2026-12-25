@@ -130,3 +130,50 @@ test('TC-DS-PL4 ip_id 映射稳定 key；未绑定文件匹配已有 IP 走 rebi
   assert.equal(plan.counts.objects, 0, 'rebind 不计入 DeepSeek 对象')
   db.close()
 })
+
+test('TC-DS-PL5 kind=unknown 且 status=failed：增量与全量都跳过', () => {
+  const { db } = rootWith(['media/video/未知失败.2020.mp4'])
+  const ipId = (db.prepare('SELECT id FROM library_ip WHERE title = ?').get('未知失败') as { id: string }).id
+  const key = syncRootKey('未知失败', 2020)
+  db.prepare(
+    'INSERT INTO library_deepseek_sync (key, ip_id, kind, status, error, fail_count, updated_at) VALUES (?,?,?,?,?,?,1)',
+  ).run(key, ipId, 'unknown', 'failed', 'E_NOT_FOUND', 0)
+
+  const inc = buildPlan(db, 'incremental')
+  assert.equal(inc.items.some((i) => i.key === key), false, 'unknown 增量跳过：即使 status=failed 且 fail_count 未达上限')
+  assert.equal(inc.counts.objects, 0)
+
+  const full = buildPlan(db, 'full')
+  assert.equal(full.items.some((i) => i.key === key), false, 'unknown 全量也跳过')
+  assert.equal(full.counts.objects, 0)
+  db.close()
+})
+
+test('TC-DS-PL6 全量：rebind 对象转为可执行 sync 并保留 materialIds；增量保持 rebind', () => {
+  const { db } = rootWith(['media/video/九门.2026.mp4'])
+  const ipId = (db.prepare('SELECT id FROM library_ip WHERE title = ?').get('九门') as { id: string }).id
+  db.prepare('UPDATE library_ip SET title = ? WHERE id = ?').run('模型改过的名字', ipId)
+  db.prepare(
+    'INSERT INTO library_deepseek_sync (key, ip_id, kind, status, fail_count, updated_at) VALUES (?,?,?,?,0,1)',
+  ).run('root|原名|2026', ipId, 'movie', 'success')
+  const now = 2
+  insertPendingFile(db, { relPath: 'media/video/原名.2026.mkv', kind: 'video', format: 'mkv', size: 10, mtime: now, now })
+
+  const inc = buildPlan(db, 'incremental')
+  const incItem = inc.items.find((i) => i.key === 'root|原名|2026')
+  assert.equal(incItem?.action, 'rebind', '增量保持 rebind，不重查已成功的已绑定 IP')
+  assert.equal(incItem?.materialIds.length, 1)
+  assert.equal(inc.counts.objects, 0)
+
+  const full = buildPlan(db, 'full')
+  const fullItem = full.items.find((i) => i.key === 'root|原名|2026')
+  assert.equal(fullItem?.action, 'sync', '全量把 rebind 升回可执行 sync')
+  assert.equal(fullItem?.ipId, ipId)
+  assert.equal(fullItem?.detailKind, 'movie')
+  assert.equal(fullItem?.materialIds.length, 1, '保留 rebind 累计的物料')
+  assert.equal(full.counts.roots, 1)
+  assert.equal(full.counts.objects, 1)
+  assert.equal(full.counts.byKind.movie, 1)
+  assert.equal(full.counts.unboundFiles, 0, '已绑定 IP 累计的物料不计未绑定文件')
+  db.close()
+})

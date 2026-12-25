@@ -245,6 +245,8 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
 
   // 4) detailKind 推导 + 增量/全量过滤
   for (const item of [...items.values()]) {
+    // 全量重查：已绑定 IP 收到新未绑定文件被标为 rebind 时，升回可执行 sync（保留累计物料）
+    if (item.action === 'rebind' && mode === 'full') item.action = 'sync'
     if (item.action !== 'sync') continue
     if (isEpisodeKey(item.key)) item.detailKind = 'episode'
     else if (item.kind) item.detailKind = detailKindOfKind(item.kind)
@@ -254,7 +256,7 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
     if (!sync) continue
     if (item.kind === null && sync.kind) item.kind = sync.kind as ClassifyType
     if (mode === 'incremental') {
-      if (sync.status === 'success' || sync.status === 'skipped') {
+      if (sync.status === 'success' || sync.status === 'skipped' || sync.kind === 'unknown') {
         items.delete(item.key)
         continue
       }
