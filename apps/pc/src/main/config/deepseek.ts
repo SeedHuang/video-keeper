@@ -34,6 +34,31 @@ export type DeepSeekTestResult =
   | { ok: true; latencyMs: number }
   | { ok: false; kind: 'unauthorized' | 'http' | 'timeout' | 'network'; status?: number; message: string }
 
+export type ChatJsonOutcome =
+  | { ok: true; content: string; finishReason: string }
+  | { ok: false; kind: 'not_configured' }
+  | { ok: false; kind: 'unauthorized'; status: number }
+  | { ok: false; kind: 'rate_limited'; status: number; retryAfterMs: number | null }
+  | { ok: false; kind: 'http'; status: number }
+  | { ok: false; kind: 'network' | 'timeout' | 'cancelled'; message: string }
+
+export interface ChatJsonOptions {
+  messages: Array<{ role: 'system' | 'user'; content: string }>
+  maxTokens: number
+  signal?: AbortSignal
+  timeoutMs?: number
+}
+
+/** Retry-After 支持秒数或 HTTP 日期；非法返回 null */
+export function parseRetryAfter(value: string | null): number | null {
+  if (value === null) return null
+  const trimmed = value.trim()
+  if (trimmed === '') return null
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000
+  const at = Date.parse(trimmed)
+  return Number.isNaN(at) ? null : Math.max(0, at - Date.now())
+}
+
 export class DeepSeekValidationError extends Error {
   constructor(message: string) {
     super(message)
@@ -214,6 +239,52 @@ export class DeepSeekConfig {
         return { ok: false, kind: 'timeout', message: '连接超时，请检查网络或 Base URL 后重试' }
       }
       return { ok: false, kind: 'network', message: '网络不可达，请检查网络或 Base URL' }
+    }
+  }
+
+  /** 内部 chat 调用：Key 只在本方法内使用，返回值与错误文案永不携带 Key */
+  async chatJson(opts: ChatJsonOptions): Promise<ChatJsonOutcome> {
+    this.ensureLoaded()
+    const key = this.memoryKey
+    if (key === null) return { ok: false, kind: 'not_configured' }
+    const timeoutSignal = AbortSignal.timeout(opts.timeoutMs ?? 60_000)
+    const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal
+    try {
+      const res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: this.model,
+          messages: opts.messages,
+          max_tokens: opts.maxTokens,
+          temperature: 0,
+          response_format: { type: 'json_object' },
+          stream: false,
+        }),
+        signal,
+      })
+      if (res.status === 401 || res.status === 403) return { ok: false, kind: 'unauthorized', status: res.status }
+      if (res.status === 429) {
+        return { ok: false, kind: 'rate_limited', status: 429, retryAfterMs: parseRetryAfter(res.headers.get('retry-after')) }
+      }
+      if (!res.ok) return { ok: false, kind: 'http', status: res.status }
+      const body = (await res.json().catch(() => null)) as
+        | { choices?: Array<{ message?: { content?: unknown }; finish_reason?: unknown }> }
+        | null
+      const choice = body?.choices?.[0]
+      if (!choice || typeof choice.message?.content !== 'string') return { ok: false, kind: 'http', status: res.status }
+      return {
+        ok: true,
+        content: choice.message.content,
+        finishReason: typeof choice.finish_reason === 'string' ? choice.finish_reason : 'stop',
+      }
+    } catch (err) {
+      if (opts.signal?.aborted) return { ok: false, kind: 'cancelled', message: '已取消' }
+      const name = err instanceof Error ? err.name : ''
+      if (timeoutSignal.aborted || name === 'TimeoutError' || name === 'AbortError') {
+        return { ok: false, kind: 'timeout', message: '请求超时' }
+      }
+      return { ok: false, kind: 'network', message: '网络不可达' }
     }
   }
 
