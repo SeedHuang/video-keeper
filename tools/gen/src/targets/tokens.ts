@@ -29,7 +29,7 @@ export function renderTokensCss(): string {
 
 export function renderTokensKt(): string {
   const lines = Object.entries(table())
-    .map(([k, v]) => `    val ${k.replaceAll('.', '_')} = "${v}"`)
+    .map(([k, v]) => `    val ${k.replaceAll('.', '_').replaceAll('-', '_')} = "${v}"`)
     .join('\n')
   return `package com.keeper.core\n\nobject Tokens {\n${lines}\n}\n`
 }
