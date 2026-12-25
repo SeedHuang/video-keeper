@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useNavigate } from '@umijs/max'
-import { Alert, App as AntdApp, Button, Card, Empty, Statistic, Table } from 'antd'
+import { Alert, App as AntdApp, Button, Card, Empty, Statistic, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { api } from '@/services/api'
 
@@ -351,7 +351,7 @@ export default function Overview() {
       dataIndex: 'kind',
       key: 'kind',
       width: '14%',
-      render: (kind?: string) => <span className="badge">{kind ?? ''}</span>,
+      render: (kind?: string) => <Tag>{kind ?? ''}</Tag>,
     },
     {
       title: '大小',

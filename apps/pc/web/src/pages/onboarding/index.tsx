@@ -77,12 +77,14 @@ export default function Onboarding() {
   const [paired, setPaired] = useState(false)
   const [qr, setQr] = useState<QrState>(EMPTY_QR)
   const [now, setNow] = useState(0)
+  const [toastText, setToastText] = useState('')
 
   const movedRef = useRef(false)
   const pairLoadedRef = useRef(false)
   const rootInputRef = useRef<InputRef>(null)
 
   const showToast = useCallback((text: string) => {
+    setToastText(text)
     message.open({ content: text, type: 'error', key: TOAST_KEY, duration: 2.6 })
   }, [message])
 
@@ -624,7 +626,9 @@ export default function Onboarding() {
           </div>
         </section>
       </main>
-      <div data-testid="onboarding.toast" hidden />
+      <div data-testid="onboarding.toast" role="status" aria-live="polite" className="sr-only">
+        {toastText}
+      </div>
     </div>
   )
 }

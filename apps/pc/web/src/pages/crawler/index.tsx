@@ -16,6 +16,7 @@ import {
   Skeleton,
   Table,
   Tabs,
+  Tag,
 } from 'antd'
 import type { TableColumnsType, TableProps } from 'antd'
 import { api } from '@/services/api'
@@ -1194,7 +1195,7 @@ export default function Crawler() {
       title: '状态',
       key: 'enabled',
       render: (_: unknown, row: Row) =>
-        row.enabled === true ? <span className="badge green">启用</span> : <span className="badge">停用</span>,
+        row.enabled === true ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>,
     },
     {
       title: '版本',
@@ -1315,7 +1316,7 @@ export default function Crawler() {
               items={TABS.map((key) => ({
                 key,
                 label: (
-                  <span data-testid={`crawler.tab.${key}`} data-tab={key} onClick={() => switchTab(key)}>
+                  <span data-testid={`crawler.tab.${key}`} data-tab={key}>
                     {TAB_LABEL[key]}{' '}
                     <span className="count" data-count={countText(key)}>
                       {countText(key)}

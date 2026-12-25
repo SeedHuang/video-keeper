@@ -1,7 +1,7 @@
 // src/pages/sync/index.tsx
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, HTMLAttributes } from 'react'
-import { Alert, App as AntdApp, Button, Empty, Modal, Table } from 'antd'
+import { Alert, App as AntdApp, Button, Card, Empty, Modal, Statistic, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { api } from '@/services/api'
 
@@ -390,7 +390,7 @@ export default function Sync() {
       title: '状态',
       key: 'paused',
       render: (_: unknown, device: DeviceRow) =>
-        device.paused === 1 ? <span className="badge yellow">已暂停</span> : <span className="badge green">正常</span>,
+        device.paused === 1 ? <Tag color="yellow">已暂停</Tag> : <Tag color="green">正常</Tag>,
     },
     {
       title: '操作',
@@ -469,26 +469,22 @@ export default function Sync() {
         <p className="hintline">同步由手机发起，这里只显示连接与授权，不显示手机侧任务进度，也没有「开始同步」。</p>
 
         <div className="stats" data-testid="sync.stats-sync" style={{ marginTop: 'var(--space-4)' }}>
-          <div className="stat cyan">
-            <div className="label">登录状态</div>
-            <div className="value">{loggedIn ? '本机已登录' : '未登录'}</div>
+          <Card className="stat cyan">
+            <Statistic title="登录状态" value={loggedIn ? '本机已登录' : '未登录'} />
             <div className="hint">本机会话</div>
-          </div>
-          <div className="stat">
-            <div className="label">服务端口</div>
-            <div className="value">7311</div>
+          </Card>
+          <Card className="stat">
+            <Statistic title="服务端口" value="7311" />
             <div className="hint">仅本机监听</div>
-          </div>
-          <div className="stat">
-            <div className="label">已绑定手机</div>
-            <div className="value">{devices.length}</div>
+          </Card>
+          <Card className="stat">
+            <Statistic title="已绑定手机" value={devices.length} />
             <div className="hint">可随时解绑</div>
-          </div>
-          <div className="stat yellow">
-            <div className="label">拒收文件</div>
-            <div className="value">{rejects.length}</div>
+          </Card>
+          <Card className="stat yellow">
+            <Statistic title="拒收文件" value={rejects.length} />
             <div className="hint">本机已删除</div>
-          </div>
+          </Card>
         </div>
 
         <div className="cols">

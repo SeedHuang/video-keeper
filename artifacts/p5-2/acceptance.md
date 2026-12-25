@@ -41,7 +41,7 @@
 ## G-1 视觉签收
 
 - 安装版截图 7 张均已由 `e2e:installed` 重新生成：`artifacts/ui-parity/{login,onboarding,overview,library,crawler,recipes,sync}.png`，全部 `Length > 10240`（最小 `login.png` 28556 B / 27.9 KB）。
-- 差异例外表在 `docs/prds/20261224193911-p5-2-pc-renderer-umi-spa/override-list.md`（存在，1 条覆写行：`.btn` / Button）。
+- 差异例外表在 `docs/prds/20261224193911-p5-2-pc-renderer-umi-spa/override-list.md`（历史值：1 条覆写行：`.btn` / Button；antd 全量替换后见本文件「补充验收：antd-first 全量替换」与 `override-list.md` 当前 37 行）。
 - 人工逐项视觉签收（G-1 出口）由用户对照上述 7 张截图与 `override-list.md` 完成，本记录只提供可核的自动门证据。
 
 ## 交付签名基线
@@ -53,20 +53,20 @@
 ## 补充验收：antd-first 全量替换（2026-12-25）
 
 > 背景：初版交付的 6 个业务页仍为手写原生 DOM/自写弹窗与 Toast，未落实 `docs/prds/20261224193911-p5-2-pc-renderer-umi-spa/index.md:127` 的「antd-first」目标；本补充验收记录全量替换后的结果。
-> 提交范围：`35c207b..82a80db`（`63c2ed1` 主题/覆写层、`648c01b` 概览+引导、`051f1ed` 资源、`8c3a3a4` 抓取、`82a80db` 配方+同步）｜执行时间：2026-12-25 08:42–08:45｜执行人：TraeCode（SDD controller，子 agent 分页实现）
+> 提交范围：`35c207b..82a80db`（`63c2ed1` 主题/覆写层、`648c01b` 概览+引导、`051f1ed` 资源、`8c3a3a4` 抓取、`82a80db` 配方+同步）｜执行时间：2026-12-25 08:42–08:57（含徽标与统计卡修补复跑）｜执行人：TraeCode（SDD controller，子 agent 分页实现 + 本轮针对性修补）
 
 | 项 | 命令 | 输出末行 / 关键值 | 退出码 |
 |---|---|---|---|
-| 全页 antd 化 | 7 个 `pages/*/index.tsx` 统计 `from 'antd'`、原生 `<button>/<input>/<select>/<table>` 计数 | 7 页均 `antdImport>=1`；原生 `button/input/select/table` 计数全部为 `0`；引用 antd 的源码文件 17 个（含测试） | 0 |
+| 全页 antd 化 | 7 个业务/登录页（不含 not-found）的 `pages/*/index.tsx` 统计 `from 'antd'`、原生 `<button>/<input>/<select>/<table>` 计数 | 7 页均 `antdImport>=1`；原生 `button/input/select/table` 计数全部为 `0`；引用 antd 的源码文件 17 个（含测试） | 0 |
 | 主题与覆写 | `pnpm --filter @keeper/pc-web test:theme` | `72/72 accounted`；`Test Files 1 passed (1)` / `Tests 6 passed (6)`；`components.css` 的 `.ant-` 规则 503 处，`override-list.md` 覆写行 37 行 | 0 |
 | 类型检查 | `pnpm --filter @keeper/pc-web typecheck` | `tsc --noEmit` 无报错 | 0 |
 | 全量单测 | `pnpm --filter @keeper/pc-web test` | `Test Files 14 passed (14)` / `Tests 150 passed (150)` | 0 |
 | parity | `pnpm --filter @keeper/pc-web test:parity` | `parity summary: 177/177 (control/container/copy) · 177/177 (48/91/38) · missing=0`；`Tests 26 passed (26)` | 0 |
-| E2E | `pnpm --filter @keeper/pc-web e2e` | `6 passed (9.5s)`（冒烟 2 + 路由 4） | 0 |
+| E2E | `pnpm --filter @keeper/pc-web e2e` | `6 passed (12.4s)`（冒烟 2 + 路由 4） | 0 |
 | 安装版 E2E | `pnpm --filter @keeper/pc-web e2e:installed` | 重打 `release\win-unpacked\守藏.exe` 后 `2 passed (7.6s)` | 0 |
-| 安装版截图 | `Get-ChildItem .\artifacts\ui-parity\*.png` | 7 张：`crawler.png 48666`、`library.png 58385`、`login.png 28434`、`onboarding.png 48372`、`overview.png 82997`、`recipes.png 45985`、`sync.png 104894`；最小 28434 B（27.8 KB）> 10240 | 0 |
+| 安装版截图 | `Get-ChildItem .\artifacts\ui-parity\*.png` | 7 张：`crawler.png 48666`、`library.png 58385`、`login.png 28144`、`onboarding.png 48372`、`overview.png 82997`、`recipes.png 45985`、`sync.png 105548`（合计 418097 B）；最小 28144 B（27.5 KB）> 10240 | 0 |
 | 全量门 | `pnpm check` | 末行 `check 全部通过` | 0 |
 
-- 替换范围：6 页全部按钮→antd `Button`；输入/文本域/下拉→`Input`/`Input.TextArea`/`Select`；6 张列表→`Table`（含 `rowSelection` 勾选与三视图列）；crawler 页签→`Tabs`、分页→`Pagination`；library/crawler/recipes 抽屉→`Drawer`（`forceRender` 保 parity 锚点）；自写弹窗→`Modal`；自写 Toast→`App.useApp().message`；空态/提示/进度/步骤条/筛选→`Empty`/`Alert`/`Progress`/`Steps`/`Segmented`/`Tag.CheckableTag`。
+- 替换范围：6 页全部按钮→antd `Button`；输入/文本域/下拉→`Input`/`Input.TextArea`/`Select`；6 张列表→`Table`（含 `rowSelection` 勾选与三视图列）；crawler 页签→`Tabs`、分页→`Pagination`；library/crawler/recipes 抽屉→`Drawer`（`forceRender` 保 parity 锚点）；自写弹窗→`Modal`；自写 Toast→`App.useApp().message`；空态/提示/进度/步骤条/筛选→`Empty`/`Alert`/`Progress`/`Steps`/`Segmented`/`Tag.CheckableTag`；状态/角色/类型徽标→`Tag`；同步与资源页统计卡→`Card` + `Statistic`。
 - 视觉：controller 已逐张查看重生成的 7 张安装版截图，深色赛博风格（深底、青色高亮、切角按钮、深色表格/弹窗/抽屉）保持，无默认亮色 antd 控件或明显错位。
 - 差异例外表已同步：`docs/prds/20261224193911-p5-2-pc-renderer-umi-spa/override-list.md` 37 行（G-1 续签以该文件为准）。

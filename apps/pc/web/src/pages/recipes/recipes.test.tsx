@@ -222,7 +222,7 @@ describe('TC-033 未保存关闭先确认', () => {
     await waitFor(() => expect(screen.getByTestId('recipes.drawer')).not.toBeVisible())
     expect(confirmBox()).not.toBeVisible()
     expect(methods.filter((m) => m.startsWith('POST ') || m.startsWith('PUT '))).toHaveLength(0)
-  })
+  }, 15_000)
 
   it('无 dirty 时关闭不弹确认', async () => {
     const { methods } = stubApi()

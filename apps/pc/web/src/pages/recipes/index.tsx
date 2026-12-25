@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HTMLAttributes } from 'react'
 import { useSearchParams } from '@umijs/max'
-import { Alert, App as AntdApp, Button, Drawer, Input, Modal, Pagination, Table } from 'antd'
+import { Alert, App as AntdApp, Button, Drawer, Input, Modal, Pagination, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { api } from '@/services/api'
 import type { KeeperBridge } from '@/types/keeper'
@@ -737,7 +737,7 @@ export default function Recipes() {
       title: '状态',
       key: 'enabled',
       render: (_: unknown, item: RecipeRow) =>
-        item.enabled === true ? <span className="badge green">启用</span> : <span className="badge">停用</span>,
+        item.enabled === true ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>,
     },
     {
       title: '版本',

@@ -6,6 +6,7 @@ import {
   Alert,
   App as AntdApp,
   Button,
+  Card,
   Drawer,
   Empty,
   Input,
@@ -13,6 +14,7 @@ import {
   Progress,
   Segmented,
   Select,
+  Statistic,
   Table,
   Tag,
 } from 'antd'
@@ -215,9 +217,9 @@ function RoleBadges({ roles }: { roles: unknown }) {
   return (
     <>
       {roleValues(roles).map((role, index) => (
-        <span className="badge" key={`${role}-${index}`}>
+        <Tag key={`${role}-${index}`}>
           {ROLE_LABEL[role] ?? role}
-        </span>
+        </Tag>
       ))}
     </>
   )
@@ -225,9 +227,9 @@ function RoleBadges({ roles }: { roles: unknown }) {
 
 function StatusBadge({ row }: { row: Row }) {
   const state = asString(row.state)
-  if (state === 'orphan') return <span className="badge yellow">孤立</span>
-  if (state === 'missing') return <span className="badge red">缺失</span>
-  if (state === 'rejected') return <span className="badge">重复</span>
+  if (state === 'orphan') return <Tag color="yellow">孤立</Tag>
+  if (state === 'missing') return <Tag color="red">缺失</Tag>
+  if (state === 'rejected') return <Tag>重复</Tag>
   return null
 }
 
@@ -1138,7 +1140,7 @@ export default function Library() {
             title: '类型',
             key: 'kind',
             render: (_: unknown, row: Row) => (
-              <span className="badge cyan">{IP_KIND_LABEL[asString(row.kind)] ?? asString(row.kind)}</span>
+              <Tag color="cyan">{IP_KIND_LABEL[asString(row.kind)] ?? asString(row.kind)}</Tag>
             ),
           },
           {
@@ -1230,7 +1232,7 @@ export default function Library() {
             {
               title: '类型',
               key: 'kind',
-              render: (_: unknown, row: Row) => <span className="badge cyan">{asString(row.kind)}</span>,
+              render: (_: unknown, row: Row) => <Tag color="cyan">{asString(row.kind)}</Tag>,
             },
             {
               title: '语言',
@@ -1304,26 +1306,22 @@ export default function Library() {
         </section>
 
         <div className="stats row" data-testid="library.stats-library">
-          <div className="stat">
-            <div className="label">已用</div>
-            <div className="value">{fmtBytes(summary?.usedBytes)}</div>
+          <Card className="stat">
+            <Statistic title="已用" value={fmtBytes(summary?.usedBytes)} />
             <div className="hint">资源目录占用</div>
-          </div>
-          <div className="stat">
-            <div className="label">可释放</div>
-            <div className="value">{fmtBytes(summary?.reclaimableBytes)}</div>
+          </Card>
+          <Card className="stat">
+            <Statistic title="可释放" value={fmtBytes(summary?.reclaimableBytes)} />
             <div className="hint">孤立与重复</div>
-          </div>
-          <div className="stat cyan">
-            <div className="label">作品</div>
-            <div className="value">{summary?.ipCount ?? 0}</div>
+          </Card>
+          <Card className="stat cyan">
+            <Statistic title="作品" value={summary?.ipCount ?? 0} />
             <div className="hint">按作品归并</div>
-          </div>
-          <div className="stat">
-            <div className="label">文件</div>
-            <div className="value">{summary?.fileCount ?? 0}</div>
+          </Card>
+          <Card className="stat">
+            <Statistic title="文件" value={summary?.fileCount ?? 0} />
             <div className="hint">已进索引</div>
-          </div>
+          </Card>
         </div>
 
         <div className="toolbar">
@@ -1527,7 +1525,7 @@ export default function Library() {
                         className="mrow"
                         key={`${asString(credit.person_id)}-${asString(credit.role)}-${index}`}
                       >
-                        <span className="badge">{ROLE_LABEL[asString(credit.role)] ?? asString(credit.role)}</span>
+                        <Tag>{ROLE_LABEL[asString(credit.role)] ?? asString(credit.role)}</Tag>
                         <span>{asString(credit.name)}</span>
                         <Button
                           type="link"
