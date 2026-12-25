@@ -2989,3 +2989,25 @@ textarea.ant-input {
   padding: 0;
   border-top: 0;
 }
+
+/* ---------- antd 覆写层：配方页抽屉体 / 抽屉内输入组 ---------- */
+.recipes-drawer .ant-drawer-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.inp .ant-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  clip-path: none;
+}
+
+.inp .ant-input[disabled] {
+  background: transparent;
+  color: var(--text-3);
+}

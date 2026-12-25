@@ -2,7 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, configure, getConfig, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { App as AntdApp } from 'antd'
 import Sync from './index'
+
+// jsdom 对 getComputedStyle 的伪元素参数只报 not implemented（antd Table 量滚动条宽会触发），忽略第二参即可
+const rawGetComputedStyle = window.getComputedStyle.bind(window)
+window.getComputedStyle = ((elt: Element, pseudoElt?: string | null) =>
+  pseudoElt ? rawGetComputedStyle(elt) : rawGetComputedStyle(elt, pseudoElt)) as typeof window.getComputedStyle
+
+/** Toast 改用 antd message：key 固定 sync-toast，同一时刻至多一条通知；无通知时为 null */
+function toastText(): string | null {
+  const node = document.querySelector('.ant-message-notice-content')
+  return node === null ? null : (node.textContent ?? '')
+}
 
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status < 400, status, json: async () => body } as Response
@@ -10,9 +22,11 @@ function jsonResponse(body: unknown, status = 200) {
 
 function renderSync() {
   return render(
-    <MemoryRouter>
-      <Sync />
-    </MemoryRouter>,
+    <AntdApp>
+      <MemoryRouter>
+        <Sync />
+      </MemoryRouter>
+    </AntdApp>,
   )
 }
 
@@ -133,6 +147,10 @@ describe('TC-035 配对过期换「重新生成」，解除拒收给 Toast', () 
     expect(screen.getByTestId('sync.pair-qr')).toHaveAttribute('data-expired', 'false')
     expect(screen.getByTestId('sync.pair')).toHaveTextContent('生成配对码')
 
+    // antd Button 的点击波纹会排一帧 rAF（16ms 级）；推进一小段假时间让它走完（不足 1s，配对倒计时不受影响），
+    // 这样卸载后仍能严格断言 0 个残留 timer
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+
     view.unmount()
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -174,7 +192,7 @@ describe('TC-035 配对过期换「重新生成」，解除拒收给 Toast', () 
     expect(within(dialog).getByRole('button', { name: '取消' })).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: '解除' }))
 
-    await waitFor(() => expect(screen.getByTestId('sync.toast').textContent).toBe('已解除：手机下次同步会重新上传'))
+    await waitFor(() => expect(toastText()).toBe('已解除：手机下次同步会重新上传'))
     expect(deletes).toHaveLength(1)
     expect(deletes[0].method).toBe('DELETE')
     expect(deletes[0].url).toContain(`/sync/rejected?path=${encodeURIComponent(REJECT_ROW.path)}`)
@@ -201,7 +219,7 @@ describe('TC-035 配对过期换「重新生成」，解除拒收给 Toast', () 
     )
     expect(deletes).toHaveLength(0)
     expect(screen.getByTestId(`sync.release.${REJECT_ROW.path}`)).toBeInTheDocument()
-    expect(screen.getByTestId('sync.toast').textContent).toBe('')
+    expect(toastText()).toBeNull()
   })
 
   it('解除失败给可读提示，不移除行也不弹成功 Toast', async () => {
@@ -219,7 +237,7 @@ describe('TC-035 配对过期换「重新生成」，解除拒收给 Toast', () 
     await user.click(within(alert).getByRole('button', { name: '知道了' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '解除失败' })).toBeNull())
     expect(screen.getByTestId(`sync.release.${REJECT_ROW.path}`)).toBeInTheDocument()
-    expect(screen.getByTestId('sync.toast').textContent).toBe('')
+    expect(toastText()).toBeNull()
   })
 })
 
@@ -347,7 +365,7 @@ describe('配对码、文案与接口失败可读兜底', () => {
     vi.stubGlobal('fetch', fetchMock)
     renderSync()
     await waitFor(() => expect(screen.getByTestId('sync.pair-result').textContent).toBe('生成失败，请重试'))
-    await waitFor(() => expect(screen.getByTestId('sync.toast').textContent).toMatch(/加载失败/))
+    await waitFor(() => expect(toastText() ?? '').toMatch(/加载失败/))
     expect(screen.getByTestId('sync.devices-empty')).toBeVisible()
     expect(screen.getByTestId('sync.rejected-empty')).toBeVisible()
     expect(screen.getByTestId('sync.pair-check').textContent).toBe('请点「重新生成」')

@@ -1,6 +1,9 @@
 // src/pages/recipes/index.tsx
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { HTMLAttributes } from 'react'
 import { useSearchParams } from '@umijs/max'
+import { Alert, App as AntdApp, Button, Drawer, Input, Modal, Pagination, Table } from 'antd'
+import type { TableColumnsType } from 'antd'
 import { api } from '@/services/api'
 import type { KeeperBridge } from '@/types/keeper'
 import { parseRecipeId } from './parse'
@@ -59,6 +62,7 @@ const PAGE_SIZE = 20
 const PARSE_DEBOUNCE_MS = 300
 const TRIAL_TIMEOUT_MS = 15000
 const TRIAL_TIMEOUT_MESSAGE = '试跑超时，可换入口或降低页数'
+const TOAST_KEY = 'recipes-toast'
 
 function asString(value: unknown, fallback = ''): string {
   if (typeof value === 'string') return value
@@ -96,13 +100,13 @@ function fieldLine(label: string, entry: unknown): string {
 
 export default function Recipes() {
   const [params] = useSearchParams()
+  const { message } = AntdApp.useApp()
 
   const aliveRef = useRef(true)
   const openSeq = useRef(0)
   const parseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const trialTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const trialController = useRef<AbortController | null>(null)
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [items, setItems] = useState<RecipeRow[]>([])
   const [listLoaded, setListLoaded] = useState(false)
@@ -110,7 +114,6 @@ export default function Recipes() {
   const [keyword, setKeyword] = useState('')
   const [page, setPage] = useState(1)
   const [importHint, setImportHint] = useState('')
-  const [toast, setToast] = useState<string | null>(null)
 
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<Mode>('create')
@@ -152,19 +155,23 @@ export default function Recipes() {
       openSeq.current += 1
       if (parseTimer.current !== null) clearTimeout(parseTimer.current)
       if (trialTimer.current !== null) clearTimeout(trialTimer.current)
-      if (toastTimer.current !== null) clearTimeout(toastTimer.current)
       trialController.current?.abort()
     }
   }, [])
 
-  function showToast(text: string): void {
-    setToast(text)
-    if (toastTimer.current !== null) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => {
-      setToast(null)
-      toastTimer.current = null
-    }, 2600)
-  }
+  const showToast = useCallback(
+    (text: string) => {
+      message.open({ content: text, type: 'success', key: TOAST_KEY, duration: 2.6 })
+    },
+    [message],
+  )
+
+  useEffect(
+    () => () => {
+      message.destroy(TOAST_KEY)
+    },
+    [message],
+  )
 
   // ---------- 页内对话框（替代旧页 ui.js 的 confirmDialog / alertDialog） ----------
 
@@ -277,7 +284,9 @@ export default function Recipes() {
     }
     setRunFields(raw as Row)
     const list = Array.isArray(body.fieldErrors) ? body.fieldErrors : []
-    setRunFieldErrors(list.map((entry) => (typeof entry === 'string' ? entry : asString(asRow(entry).message) || '校验失败')))
+    setRunFieldErrors(
+      list.map((entry) => (typeof entry === 'string' ? entry : asString(asRow(entry).message) || '校验失败')),
+    )
   }
 
   async function parseRecipe(values: RecipeDraft): Promise<void> {
@@ -711,6 +720,84 @@ export default function Recipes() {
     }
   }
 
+  const columns: TableColumnsType<RecipeRow> = [
+    {
+      title: '名称 / ID',
+      key: 'name',
+      render: (_: unknown, item: RecipeRow) => (
+        <>
+          <div className="name">{asString(item.name)}</div>
+          <div className="meta">{asString(item.id)}</div>
+        </>
+      ),
+    },
+    { title: '引擎', key: 'engine', render: (_: unknown, item: RecipeRow) => asString(item.engine) },
+    { title: '匹配', key: 'match', render: (_: unknown, item: RecipeRow) => asString(item.match) },
+    {
+      title: '状态',
+      key: 'enabled',
+      render: (_: unknown, item: RecipeRow) =>
+        item.enabled === true ? <span className="badge green">启用</span> : <span className="badge">停用</span>,
+    },
+    {
+      title: '版本',
+      key: 'version',
+      render: (_: unknown, item: RecipeRow) => `${asString(item.form) || 'v1'} · 修订 ${asString(item.version)}`,
+    },
+    {
+      title: '更新时间',
+      key: 'updatedAt',
+      render: (_: unknown, item: RecipeRow) => new Date(item.updatedAt ?? 0).toLocaleString(),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      render: (_: unknown, item: RecipeRow) => {
+        const id = asString(item.id)
+        return (
+          <div className="ops">
+            <Button
+              size="small"
+              autoInsertSpace={false}
+              data-testid={`recipes.edit.${id}`}
+              onClick={() => void openDrawer('edit', id)}
+            >
+              编辑
+            </Button>
+            <Button
+              size="small"
+              autoInsertSpace={false}
+              data-testid={`recipes.copy.${id}`}
+              onClick={() => void openDrawer('copy', id)}
+            >
+              复制
+            </Button>
+            <Button
+              size="small"
+              autoInsertSpace={false}
+              data-testid={`recipes.toggle.${id}`}
+              onClick={() => void toggleRecipe(item)}
+            >
+              {item.enabled === true ? '停用' : '启用'}
+            </Button>
+            <Button
+              size="small"
+              autoInsertSpace={false}
+              danger
+              data-testid={`recipes.delete.${id}`}
+              onClick={() => void removeRecipe(item)}
+            >
+              删除
+            </Button>
+          </div>
+        )
+      },
+    },
+  ]
+
+  const rowProps = (item: RecipeRow): HTMLAttributes<HTMLTableRowElement> =>
+    ({ 'data-testid': `recipes.row.${asString(item.id)}` }) as HTMLAttributes<HTMLTableRowElement>
+
   return (
     <div
       className="recipes"
@@ -723,18 +810,18 @@ export default function Recipes() {
             <h1>配方库</h1>
           </div>
           <div className="top-actions">
-            <button type="button" className="btn ghost" data-testid="recipes.import" onClick={() => void importRecipe()}>
+            <Button autoInsertSpace={false} data-testid="recipes.import" onClick={() => void importRecipe()}>
               导入配方
-            </button>
-            <button type="button" className="btn primary" data-testid="recipes.new" onClick={openNew}>
+            </Button>
+            <Button type="primary" autoInsertSpace={false} data-testid="recipes.new" onClick={openNew}>
               新建配方
-            </button>
+            </Button>
           </div>
         </header>
 
         <div className="toolbar">
           <label className="search">
-            <input
+            <Input
               type="search"
               data-testid="recipes.search"
               placeholder="搜索名称或 ID"
@@ -745,81 +832,25 @@ export default function Recipes() {
               }}
             />
           </label>
-          <span className="hintline" data-testid="recipes.import-hint" hidden={importHint === ''}>
-            {importHint}
-          </span>
+          <div
+            className="hintline"
+            data-testid="recipes.import-hint"
+            hidden={importHint === ''}
+            style={{ flex: 1, minWidth: 0, marginTop: 0 }}
+          >
+            {importHint === '' ? null : <Alert type="error" showIcon message={importHint} />}
+          </div>
         </div>
 
         <div className="tablewrap" data-testid="recipes.table-recipes">
-          <table>
-            <thead>
-              <tr>
-                <th>名称 / ID</th>
-                <th>引擎</th>
-                <th>匹配</th>
-                <th>状态</th>
-                <th>版本</th>
-                <th>更新时间</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pageItems.map((item) => {
-                const id = asString(item.id)
-                return (
-                  <tr key={id} data-testid={`recipes.row.${id}`}>
-                    <td>
-                      <div className="name">{asString(item.name)}</div>
-                      <div className="meta">{id}</div>
-                    </td>
-                    <td>{asString(item.engine)}</td>
-                    <td>{asString(item.match)}</td>
-                    <td>
-                      {item.enabled === true ? <span className="badge green">启用</span> : <span className="badge">停用</span>}
-                    </td>
-                    <td>{`${asString(item.form) || 'v1'} · 修订 ${asString(item.version)}`}</td>
-                    <td>{new Date(item.updatedAt ?? 0).toLocaleString()}</td>
-                    <td>
-                      <div className="ops">
-                        <button
-                          type="button"
-                          className="btn sm ghost"
-                          data-testid={`recipes.edit.${id}`}
-                          onClick={() => void openDrawer('edit', id)}
-                        >
-                          编辑
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm ghost"
-                          data-testid={`recipes.copy.${id}`}
-                          onClick={() => void openDrawer('copy', id)}
-                        >
-                          复制
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm ghost"
-                          data-testid={`recipes.toggle.${id}`}
-                          onClick={() => void toggleRecipe(item)}
-                        >
-                          {item.enabled === true ? '停用' : '启用'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm danger"
-                          data-testid={`recipes.delete.${id}`}
-                          onClick={() => void removeRecipe(item)}
-                        >
-                          删除
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          <Table<RecipeRow>
+            rowKey={(item) => asString(item.id)}
+            columns={columns}
+            dataSource={pageItems}
+            pagination={false}
+            locale={{ emptyText: null }}
+            onRow={rowProps}
+          />
           <p className="empty" hidden={pageItems.length > 0}>
             {keywordTrim === ''
               ? '还没有配方，先新建或导入一个'
@@ -829,58 +860,76 @@ export default function Recipes() {
 
         <div className="toolbar" style={{ borderBottom: 0, borderTop: '1px solid var(--line)' }}>
           <div className="pager" data-testid="recipes.pager-recipes" hidden={total <= PAGE_SIZE}>
-            <button
-              type="button"
-              className="btn sm ghost"
-              disabled={safePage <= 1}
-              onClick={() => setPage(safePage - 1)}
-            >
-              上一页
-            </button>
-            <span className="pager-info">
-              第 {safePage} / {pages} 页 · 共 {total} 条
-            </span>
-            <button
-              type="button"
-              className="btn sm ghost"
-              disabled={safePage >= pages}
-              onClick={() => setPage(safePage + 1)}
-            >
-              下一页
-            </button>
+            <Pagination
+              current={safePage}
+              pageSize={PAGE_SIZE}
+              total={total}
+              showSizeChanger={false}
+              showTotal={(count) => `共 ${count} 条`}
+              onChange={(nextPage) => setPage(nextPage)}
+            />
           </div>
         </div>
 
-        <aside
-          className={`drawer${open ? ' on' : ''}`}
+        <Drawer
+          open={open}
+          onClose={requestClose}
+          forceRender
+          keyboard={false}
+          maskClosable={false}
+          closable={false}
+          width={900}
+          rootClassName="recipes-drawer"
+          rootStyle={{ display: open ? undefined : 'none' }}
           data-testid="recipes.drawer"
-          role="dialog"
-          aria-modal="true"
-          aria-hidden={!open}
-          hidden={!open}
-          style={{ width: 900, maxWidth: '92vw', display: open ? 'flex' : 'none' }}
-        >
-          <div className="drawer-head">
-            <div>
-              <h3>{mode === 'edit' ? asString(draft.name) || '编辑' : '新建'}</h3>
-              <div className="s">YAML 源</div>
+          title={
+            <div className="drawer-head">
+              <div>
+                <h3>{mode === 'edit' ? asString(draft.name) || '编辑' : '新建'}</h3>
+                <div className="s">YAML 源</div>
+              </div>
             </div>
-            <button
-              type="button"
-              className="btn sm ghost x"
+          }
+          extra={
+            <Button
+              size="small"
+              autoInsertSpace={false}
+              className="x"
               data-testid="recipes.close"
               onClick={requestClose}
             >
               关闭
-            </button>
-          </div>
-
+            </Button>
+          }
+          footer={
+            <div className="drawer-foot">
+              <span className="hintline" data-testid="recipes.foot-note">
+                保存前先通过校验
+              </span>
+              <div className="grow">
+                <Button
+                  type="primary"
+                  autoInsertSpace={false}
+                  data-testid="recipes.save"
+                  disabled={errors.length > 0 || saving}
+                  aria-describedby={errors.length > 0 ? 'parse-error-0' : 'parse-status'}
+                  onClick={() => void saveRecipe()}
+                >
+                  保存
+                </Button>
+                <Button autoInsertSpace={false} data-testid="recipes.cancel" onClick={requestClose}>
+                  取消
+                </Button>
+              </div>
+            </div>
+          }
+        >
           <div className="drawer-body">
             <div className="row2" data-testid="recipes.fields-recipe" style={{ display: 'flex', gap: 12 }}>
               <div className="field" style={{ flex: 1 }}>
                 <label htmlFor="recipe-id">ID（小写字母 / 数字 / 连字符）</label>
                 <div className="inp">
-                  <input
+                  <Input
                     id="recipe-id"
                     autoComplete="off"
                     data-testid="recipes.id"
@@ -897,7 +946,7 @@ export default function Recipes() {
               <div className="field" style={{ flex: 1 }}>
                 <label htmlFor="recipe-name">名称</label>
                 <div className="inp">
-                  <input
+                  <Input
                     id="recipe-name"
                     autoComplete="off"
                     data-testid="recipes.name"
@@ -941,7 +990,7 @@ export default function Recipes() {
                 >
                   {gutterText}
                 </pre>
-                <textarea
+                <Input.TextArea
                   className="yaml"
                   data-testid="recipes.yaml"
                   spellCheck={false}
@@ -1015,7 +1064,7 @@ export default function Recipes() {
                 入口地址
               </p>
               <div className="inp">
-                <input
+                <Input
                   data-testid="recipes.trial-url"
                   placeholder="https://example.com/list?page=1"
                   value={trialUrl}
@@ -1023,19 +1072,19 @@ export default function Recipes() {
                 />
               </div>
               <div className="acts" style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="btn sm ghost"
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
                   data-testid="recipes.trial-run"
                   disabled={trialRunning}
                   onClick={() => void runTrial()}
                 >
                   {trialRunning ? '试跑中…' : '开始试跑'}
-                </button>
+                </Button>
               </div>
-              <p className="hintline" data-testid="recipes.trial-error" hidden={trialError === ''}>
-                {trialError === '' ? TRIAL_TIMEOUT_MESSAGE : trialError}
-              </p>
+              <div className="hintline" data-testid="recipes.trial-error" hidden={trialError === ''}>
+                {trialError === '' ? TRIAL_TIMEOUT_MESSAGE : <Alert type="error" showIcon message={trialError} />}
+              </div>
               <section
                 className="trial"
                 data-testid="recipes.fields-panel"
@@ -1049,9 +1098,11 @@ export default function Recipes() {
                     <li key={index}>{line}</li>
                   ))}
                 </ul>
-                <p className="hintline" data-testid="recipes.fields-error" hidden={runFieldErrors.length === 0}>
-                  {runFieldErrors.join('；')}
-                </p>
+                <div className="hintline" data-testid="recipes.fields-error" hidden={runFieldErrors.length === 0}>
+                  {runFieldErrors.length === 0 ? null : (
+                    <Alert type="error" showIcon message={runFieldErrors.join('；')} />
+                  )}
+                </div>
               </section>
               <ol className="muted" data-testid="recipes.trial-samples" hidden={runFields !== null}>
                 {trialSamples.map((sample, index) => (
@@ -1060,85 +1111,45 @@ export default function Recipes() {
               </ol>
             </details>
 
-            <p
-              className="drawer-error"
-              data-testid="recipes.drawer-error"
-              hidden={drawerError === ''}
-              style={{ color: 'var(--red)', fontSize: 12, marginTop: 10 }}
-            >
-              {drawerError}
-            </p>
-          </div>
-
-          <div className="drawer-foot">
-            <span className="hintline" data-testid="recipes.foot-note">
-              保存前先通过校验
-            </span>
-            <div className="grow">
-              <button
-                type="button"
-                className="btn primary"
-                data-testid="recipes.save"
-                disabled={errors.length > 0 || saving}
-                aria-describedby={errors.length > 0 ? 'parse-error-0' : 'parse-status'}
-                onClick={() => void saveRecipe()}
-              >
-                保存
-              </button>
-              <button type="button" className="btn ghost" data-testid="recipes.cancel" onClick={requestClose}>
-                取消
-              </button>
+            <div className="err-alert" data-testid="recipes.drawer-error" hidden={drawerError === ''}>
+              {drawerError === '' ? null : <Alert type="error" showIcon message={drawerError} />}
             </div>
           </div>
-        </aside>
+        </Drawer>
 
-        <div
-          className="modal"
-          data-testid="recipes.confirm"
-          hidden={modal === null}
-          style={
-            modal === null
-              ? { display: 'none' }
-              : {
-                  display: 'flex',
-                  position: 'absolute',
-                  inset: 0,
-                  zIndex: 70,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'var(--overlay)',
-                }
-          }
-        >
-          {modal !== null ? (
-            <div
-              className={`dialog${modal.kind === 'confirm' && modal.danger ? ' danger' : ''}`}
-              role="dialog"
-              aria-modal="true"
-              aria-label={modal.title}
-            >
-              <h3>{modal.title}</h3>
-              <p>{modal.message}</p>
-              <div className="btns" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
-                {modal.kind === 'confirm' ? (
-                  <button type="button" className="btn ghost" onClick={cancelModal}>
-                    取消
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className={modal.kind === 'confirm' && modal.danger ? 'btn danger' : 'btn primary'}
-                  onClick={submitModal}
-                >
-                  {modal.okText}
-                </button>
-              </div>
-            </div>
-          ) : null}
-        </div>
-
-        <div className={`toast${toast !== null ? ' show' : ''}`} role="status">
-          {toast ?? ''}
+        <div data-testid="recipes.confirm" hidden={modal === null}>
+          <Modal
+            open={modal !== null}
+            title={modal?.title}
+            onCancel={cancelModal}
+            keyboard={false}
+            maskClosable={false}
+            closable={false}
+            forceRender
+            getContainer={false}
+            footer={
+              modal === null ? null : (
+                <>
+                  {modal.kind === 'confirm' ? (
+                    <Button autoInsertSpace={false} onClick={cancelModal}>
+                      取消
+                    </Button>
+                  ) : null}
+                  <Button
+                    autoInsertSpace={false}
+                    type={modal.kind === 'confirm' && modal.danger ? 'default' : 'primary'}
+                    danger={modal.kind === 'confirm' && modal.danger}
+                    autoFocus
+                    onClick={submitModal}
+                  >
+                    {modal.okText}
+                  </Button>
+                </>
+              )
+            }
+          >
+            {modal === null ? null : <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{modal.message}</p>}
+          </Modal>
         </div>
       </main>
     </div>

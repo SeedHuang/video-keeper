@@ -1,6 +1,8 @@
 // src/pages/sync/index.tsx
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, HTMLAttributes } from 'react'
+import { Alert, App as AntdApp, Button, Empty, Modal, Table } from 'antd'
+import type { TableColumnsType } from 'antd'
 import { api } from '@/services/api'
 
 interface DeviceRow {
@@ -40,11 +42,6 @@ interface PairInfo {
 
 type ToastKind = 'ok' | 'warn' | 'error'
 
-interface ToastState {
-  text: string
-  kind: ToastKind
-}
-
 interface ModalState {
   kind: 'confirm' | 'alert'
   title: string
@@ -56,6 +53,7 @@ interface ModalState {
 
 const PAIR_CODE_EMPTY = '······'
 const NOTICE_NO_ROOT = '尚未选择资源目录，同步不会启动；请先到概览页选择目录'
+const TOAST_KEY = 'sync-toast'
 
 const railStyle = { '--rail-width': '360px' } as CSSProperties
 
@@ -78,8 +76,8 @@ function asString(value: unknown): string {
 }
 
 export default function Sync() {
+  const { message } = AntdApp.useApp()
   const aliveRef = useRef(true)
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [now, setNow] = useState<number>(() => Date.now())
   const [pair, setPair] = useState<PairInfo>({ state: 'idle', html: '', checkCode: '', expiresAt: 0 })
@@ -93,23 +91,25 @@ export default function Sync() {
   const [loggedIn, setLoggedIn] = useState(false)
   const [notice, setNotice] = useState('')
 
-  const [toast, setToast] = useState<ToastState | null>(null)
   const [modal, setModal] = useState<ModalState | null>(null)
 
-  const showToast = useCallback((text: string, kind: ToastKind = 'ok') => {
-    setToast({ text, kind })
-    if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = setTimeout(() => {
-      setToast(null)
-      toastTimerRef.current = null
-    }, 2600)
-  }, [])
+  const showToast = useCallback(
+    (text: string, kind: ToastKind = 'ok') => {
+      message.open({
+        content: text,
+        type: kind === 'error' ? 'error' : kind === 'warn' ? 'warning' : 'success',
+        key: TOAST_KEY,
+        duration: 2.6,
+      })
+    },
+    [message],
+  )
 
   useEffect(
     () => () => {
-      if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
+      message.destroy(TOAST_KEY)
     },
-    [],
+    [message],
   )
 
   // 旧 sync.js:176-194：1 秒一跳；到期置过期态并停表，二维码保留在 DOM 里
@@ -360,6 +360,97 @@ export default function Sync() {
   const pairButtonText = pairBusy ? '生成中…' : pair.state === 'expired' || pair.state === 'failed' ? '重新生成' : '生成配对码'
   const qrExpired = pair.state === 'expired'
   const visibleRejects = rejectedExpanded ? rejects : rejects.slice(0, 5)
+  // 旧表行 key 在 device_id 缺失时回落 index；antd Table 的 rowKey 不再给 index，这里先算好
+  const deviceRecords = devices.map((device, index) => ({
+    ...device,
+    __rowKey: asString(device.device_id) === '' ? `device-${index}` : asString(device.device_id),
+  }))
+
+  const deviceColumns: TableColumnsType<DeviceRow & { __rowKey: string }> = [
+    {
+      title: '设备',
+      key: 'device',
+      render: (_: unknown, device: DeviceRow) => {
+        const id = asString(device.device_id)
+        return (
+          <>
+            <div className="name">{device.device_name ?? '未命名设备'}</div>
+            {id !== '' ? <div className="meta">{id}</div> : null}
+          </>
+        )
+      },
+    },
+    {
+      title: '绑定时间',
+      key: 'bound_at',
+      render: (_: unknown, device: DeviceRow) =>
+        device.bound_at ? new Date(device.bound_at).toLocaleString() : '—',
+    },
+    {
+      title: '状态',
+      key: 'paused',
+      render: (_: unknown, device: DeviceRow) =>
+        device.paused === 1 ? <span className="badge yellow">已暂停</span> : <span className="badge green">正常</span>,
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      render: (_: unknown, device: DeviceRow) => (
+        <Button size="small" autoInsertSpace={false} onClick={() => void unbind(device)}>
+          解绑
+        </Button>
+      ),
+    },
+  ]
+
+  const rejectColumns: TableColumnsType<RejectRow> = [
+    {
+      title: '路径',
+      key: 'path',
+      render: (_: unknown, row: RejectRow) => (
+        <>
+          <div className="name">{row.path.split('/').pop() ?? row.path}</div>
+          <div className="meta">{row.path}</div>
+        </>
+      ),
+    },
+    {
+      title: '大小',
+      key: 'sizeBytes',
+      align: 'right',
+      className: 'num',
+      render: (_: unknown, row: RejectRow) => fmtBytes(row.sizeBytes),
+    },
+    {
+      title: '来源手机',
+      key: 'originDeviceId',
+      render: (_: unknown, row: RejectRow) => row.originDeviceId ?? '本机',
+    },
+    {
+      title: '时间',
+      key: 'rejectedAt',
+      render: (_: unknown, row: RejectRow) =>
+        typeof row.rejectedAt === 'number' ? new Date(row.rejectedAt).toLocaleString() : '—',
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      render: (_: unknown, row: RejectRow) => (
+        <Button
+          danger
+          size="small"
+          autoInsertSpace={false}
+          data-testid="sync.reject-release"
+          onClick={() => void unreject(row)}
+        >
+          <span data-testid={`sync.release.${row.path}`}>解除</span>
+        </Button>
+      ),
+    },
+  ]
+
+  const deviceRowProps = (device: DeviceRow & { __rowKey: string }): HTMLAttributes<HTMLTableRowElement> =>
+    ({ 'data-testid': `sync.device.${asString(device.device_id)}` }) as HTMLAttributes<HTMLTableRowElement>
 
   return (
     <div className="main" data-testid="page.sync">
@@ -370,9 +461,9 @@ export default function Sync() {
         </div>
       </header>
 
-      <p className={`notice warn${notice !== '' ? ' show' : ''}`} data-testid="sync.notice" hidden={notice === ''}>
-        {notice}
-      </p>
+      <div className="notice-wrap" data-testid="sync.notice" hidden={notice === ''}>
+        {notice === '' ? null : <Alert type="warning" showIcon message={notice} />}
+      </div>
 
       <div className="scroll">
         <p className="hintline">同步由手机发起，这里只显示连接与授权，不显示手机侧任务进度，也没有「开始同步」。</p>
@@ -408,46 +499,18 @@ export default function Sync() {
                 <span className="count">{devices.length}</span>
               </div>
               <div data-testid="sync.table-devices">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>设备</th>
-                      <th>绑定时间</th>
-                      <th>状态</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {devices.map((device, index) => {
-                      const id = asString(device.device_id)
-                      return (
-                        <tr key={id === '' ? `device-${index}` : id} data-testid={`sync.device.${id}`}>
-                          <td>
-                            <div className="name">{device.device_name ?? '未命名设备'}</div>
-                            {id !== '' ? <div className="meta">{id}</div> : null}
-                          </td>
-                          <td>{device.bound_at ? new Date(device.bound_at).toLocaleString() : '—'}</td>
-                          <td>
-                            {device.paused === 1 ? (
-                              <span className="badge yellow">已暂停</span>
-                            ) : (
-                              <span className="badge green">正常</span>
-                            )}
-                          </td>
-                          <td>
-                            <button type="button" className="btn sm ghost" onClick={() => void unbind(device)}>
-                              解绑
-                            </button>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
+                <Table<DeviceRow & { __rowKey: string }>
+                  rowKey={(device) => device.__rowKey}
+                  columns={deviceColumns}
+                  dataSource={deviceRecords}
+                  pagination={false}
+                  locale={{ emptyText: null }}
+                  onRow={deviceRowProps}
+                />
               </div>
-              <p className="empty" data-testid="sync.devices-empty" hidden={devices.length > 0}>
-                还没有绑定手机
-              </p>
+              <div className="empty" data-testid="sync.devices-empty" hidden={devices.length > 0}>
+                <Empty image={false} description="还没有绑定手机" />
+              </div>
             </div>
 
             <div className="panel">
@@ -455,60 +518,31 @@ export default function Sync() {
                 <h3>拒收的文件</h3>
                 <span className="count">{rejects.length}</span>
                 <div className="right">
-                  <button
-                    type="button"
-                    className="btn sm ghost"
+                  <Button
+                    size="small"
+                    autoInsertSpace={false}
                     hidden={rejects.length <= 5}
                     onClick={() => setRejectedExpanded((value) => !value)}
                   >
                     {rejectedExpanded ? '收起' : `查看全部（${rejects.length}）`}
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div className="panel-body" style={{ paddingBottom: 0 }}>
                 <p className="hintline">这些文件在 PC 上被删除过，手机再次上传会被挡下。解除后才允许重新上传。</p>
               </div>
               <div data-testid="sync.table-rejected">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>路径</th>
-                      <th className="num">大小</th>
-                      <th>来源手机</th>
-                      <th>时间</th>
-                      <th>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleRejects.map((row) => (
-                      <tr key={row.path}>
-                        <td>
-                          <div className="name">{row.path.split('/').pop() ?? row.path}</div>
-                          <div className="meta">{row.path}</div>
-                        </td>
-                        <td className="num">{fmtBytes(row.sizeBytes)}</td>
-                        <td>{row.originDeviceId ?? '本机'}</td>
-                        <td>
-                          {typeof row.rejectedAt === 'number' ? new Date(row.rejectedAt).toLocaleString() : '—'}
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn sm danger"
-                            data-testid="sync.reject-release"
-                            onClick={() => void unreject(row)}
-                          >
-                            <span data-testid={`sync.release.${row.path}`}>解除</span>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <Table<RejectRow>
+                  rowKey={(row) => row.path}
+                  columns={rejectColumns}
+                  dataSource={visibleRejects}
+                  pagination={false}
+                  locale={{ emptyText: null }}
+                />
               </div>
-              <p className="empty" data-testid="sync.rejected-empty" hidden={visibleRejects.length > 0}>
-                没有拒收记录
-              </p>
+              <div className="empty" data-testid="sync.rejected-empty" hidden={visibleRejects.length > 0}>
+                <Empty image={false} description="没有拒收记录" />
+              </div>
             </div>
           </div>
 
@@ -526,8 +560,10 @@ export default function Sync() {
                 >
                   {pair.html !== '' ? (
                     <span dangerouslySetInnerHTML={{ __html: pair.html }} />
+                  ) : pair.state === 'failed' ? (
+                    <Alert type="error" message="二维码生成失败" />
                   ) : (
-                    <span className="placeholder">{pair.state === 'failed' ? '二维码生成失败' : '二维码'}</span>
+                    <span className="placeholder">二维码</span>
                   )}
                 </div>
                 <p
@@ -553,15 +589,15 @@ export default function Sync() {
                 </div>
                 <p className="hintline">先用手机扫上面的二维码（2 分钟），或在手机上输入 6 位配对码（5 分钟）。</p>
                 <div className="acts" style={{ marginTop: 14 }}>
-                  <button
-                    type="button"
-                    className="btn primary"
+                  <Button
+                    type="primary"
+                    autoInsertSpace={false}
                     data-testid="sync.pair"
                     disabled={pairBusy}
                     onClick={() => void refreshPairing()}
                   >
                     {pairButtonText}
-                  </button>
+                  </Button>
                 </div>
                 <p className="meta" data-testid="sync.pair-result">
                   {pairResult}
@@ -572,42 +608,36 @@ export default function Sync() {
         </div>
       </div>
 
-      <div
-        className={`toast${toast === null ? '' : ` show${toast.kind === 'error' ? ' error' : toast.kind === 'warn' ? ' warn' : ''}`}`}
-        role="status"
-        data-testid="sync.toast"
-      >
-        {toast?.text ?? ''}
-      </div>
-
-      {modal !== null ? (
-        <div className="modal show">
-          <div
-            className={`dialog${modal.kind === 'confirm' && modal.danger ? ' danger' : ''}`}
-            role="dialog"
-            aria-modal="true"
-            aria-label={modal.title}
-          >
-            <h3>{modal.title}</h3>
-            <p>{modal.message}</p>
-            <div className="btns">
+      <Modal
+        open={modal !== null}
+        title={modal?.title}
+        onCancel={cancelModal}
+        keyboard={false}
+        maskClosable={false}
+        footer={
+          modal === null ? null : (
+            <>
               {modal.kind === 'confirm' ? (
-                <button type="button" className="btn sm ghost" onClick={cancelModal}>
+                <Button size="small" autoInsertSpace={false} onClick={cancelModal}>
                   取消
-                </button>
+                </Button>
               ) : null}
-              <button
-                type="button"
-                className={`btn sm${modal.kind === 'confirm' && modal.danger ? ' danger' : ' primary'}`}
+              <Button
+                size="small"
+                autoInsertSpace={false}
+                type={modal.kind === 'confirm' && modal.danger ? 'default' : 'primary'}
+                danger={modal.kind === 'confirm' && modal.danger}
                 autoFocus
                 onClick={submitModal}
               >
                 {modal.okText}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+              </Button>
+            </>
+          )
+        }
+      >
+        {modal === null ? null : <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{modal.message}</p>}
+      </Modal>
     </div>
   )
 }
