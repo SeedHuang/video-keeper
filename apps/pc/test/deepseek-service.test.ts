@@ -9,7 +9,9 @@ import { scanAll } from '../src/main/library/scan.ts'
 import { bindAll } from '../src/main/library/bind.ts'
 import { DeepSeekConfig } from '../src/main/config/deepseek.ts'
 import { DeepSeekSyncService } from '../src/main/library/deepseek-sync/service.ts'
-import { syncRootKey } from '../src/main/library/deepseek-sync/normalize.ts'
+import { MIN_INTERVAL_MS } from '../src/main/library/deepseek-sync/client.ts'
+import { buildPlan } from '../src/main/library/deepseek-sync/planner.ts'
+import { syncEpisodeKey, syncRootKey } from '../src/main/library/deepseek-sync/normalize.ts'
 
 interface Reply {
   status?: number
@@ -287,4 +289,149 @@ test('TC-DS-SV5 取消/竞态 409/limit/401/未配置/崩溃恢复', async () =>
   const crashedItem = un.db.prepare("SELECT status FROM library_sync_item WHERE run_id = 'run_crash'").get() as { status: string }
   assert.equal(crashedItem.status, 'ambiguous')
   un.db.close()
+})
+
+test('TC-DS-SV6 根分类失败：集对象记 failed 非 skipped/unknown，下次增量仍纳入计划', async () => {
+  let mode: 'fail' | 'ok' = 'fail'
+  const env = makeEnv(['media/video/九门.S01E01.mkv'], (req) => {
+    if (mode === 'fail') return { status: 500, content: '' }
+    const items = req.user.items as Array<{ key: string }>
+    if (req.system.includes('分类器')) {
+      return { content: JSON.stringify({ items: items.map((i) => ({ key: i.key, type: 'tvseries' })) }) }
+    }
+    if (req.user.kind === 'tvseries') {
+      return { content: JSON.stringify({ items: items.map((i) => ({ key: i.key, status: 'ok', data: { zhName: '九门' }, candidates: [], error: null })) }) }
+    }
+    return { content: JSON.stringify({ items: items.map((i) => ({ key: i.key, status: 'ok', data: { zhName: '第一集' }, candidates: [], error: null })) }) }
+  })
+  const rootKey = syncRootKey('九门', null)
+  const epKey = syncEpisodeKey(rootKey, 1, 1)
+  env.service.start('incremental')
+  await env.service.waitForIdle()
+  assert.equal(env.calls(), 3, '根分类批次重试耗尽后失败')
+  const st = env.service.state()
+  assert.equal(st.latest?.status, 'succeeded')
+  assert.equal(st.latest?.failed, 2)
+  assert.equal(st.latest?.skipped, 0)
+  const itemRows = env.db.prepare('SELECT key, status, error FROM library_sync_item ORDER BY key').all() as { key: string; status: string; error: string | null }[]
+  assert.equal(itemRows.length, 2)
+  assert.ok(itemRows.every((r) => r.status === 'failed' && r.error === 'E_BATCH_FAILED'))
+  const epSync = env.db.prepare('SELECT status, kind, error FROM library_deepseek_sync WHERE key = ?').get(epKey) as { status: string; kind: string; error: string }
+  assert.equal(epSync.status, 'failed')
+  assert.equal(epSync.kind, 'tvseries')
+  assert.equal(epSync.error, 'E_BATCH_FAILED')
+  const plan = buildPlan(env.db, 'incremental')
+  assert.equal(plan.counts.objects, 2, '失败项下次增量仍纳入计划')
+  assert.ok(plan.items.some((i) => i.key === epKey && i.action === 'sync'))
+  assert.equal(env.service.preview('incremental').objects, 2)
+
+  mode = 'ok'
+  env.service.start('incremental')
+  await env.service.waitForIdle()
+  assert.equal(env.service.state().latest?.succeeded, 2)
+  const epDone = env.db.prepare('SELECT status, kind FROM library_deepseek_sync WHERE key = ?').get(epKey) as { status: string; kind: string }
+  assert.equal(epDone.status, 'success')
+  assert.equal(epDone.kind, 'tvseries')
+  env.db.close()
+})
+
+test('TC-DS-SV7 run/choose 共享单客户端串行：在途 ≤1 且相邻请求间隔 ≥1200ms', async () => {
+  const candFor = (key: string) => [
+    { title: key.includes('并发甲') ? '甲候选' : '乙候选', foreignName: null, year: 2024, type: 'movie', overview: null },
+  ]
+  let phase: 'ambiguous' | 'burst' = 'ambiguous'
+  let releaseRun!: () => void
+  let markStarted!: () => void
+  const runGate = new Promise<void>((resolve) => {
+    releaseRun = resolve
+  })
+  const runStarted = new Promise<void>((resolve) => {
+    markStarted = resolve
+  })
+  const root = mkdtempSync(join(tmpdir(), 'keeper-dssvc-serial-'))
+  for (const d of ['media/video', 'media/audio', 'media/subtitles']) mkdirSync(join(root, ...d.split('/')), { recursive: true })
+  for (const f of ['media/video/并发甲.2024.mp4', 'media/video/并发乙.2024.mp4']) writeFileSync(join(root, ...f.split('/')), Buffer.alloc(128))
+  ensureDatabases(root)
+  const db = new DatabaseSync(join(root, 'library.db'))
+  scanAll(db, root)
+  db.prepare("UPDATE library_file SET probe_state = 'ok', probe_json = '{}'").run()
+  bindAll(db, 10)
+
+  let clock = 1_000
+  const sleeps: number[] = []
+  const callTimes: number[] = []
+  let inFlight = 0
+  let maxInFlight = 0
+  const fetchImpl = (async (_url: string, init?: RequestInit) => {
+    inFlight += 1
+    maxInFlight = Math.max(maxInFlight, inFlight)
+    callTimes.push(clock)
+    try {
+      const req = extractRequest(init)
+      const items = req.user.items as Array<{ key: string; chosen?: unknown }>
+      let content: string
+      if (req.system.includes('分类器')) {
+        content = JSON.stringify({ items: items.map((i) => ({ key: i.key, type: 'movie' })) })
+      } else if (items[0].chosen) {
+        content = JSON.stringify({
+          items: items.map((i) => ({ key: i.key, status: 'ok', data: { zhName: '选中片', overview: '选中简介' }, candidates: [], error: null })),
+        })
+      } else if (phase === 'burst') {
+        markStarted()
+        await runGate
+        content = JSON.stringify({ items: items.map((i) => ({ key: i.key, status: 'ok', data: { zhName: '全量片' }, candidates: [], error: null })) })
+      } else {
+        content = JSON.stringify({
+          items: items.map((i) => ({ key: i.key, status: 'ambiguous', data: null, candidates: candFor(i.key), error: null })),
+        })
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    } finally {
+      inFlight -= 1
+    }
+  }) as unknown as typeof fetch
+  const config = new DeepSeekConfig({ dir: join(root, 'cfg'), cipher: null, fetchImpl })
+  config.update({ apiKey: 'sk-svc-serial' })
+  const service = new DeepSeekSyncService({
+    db,
+    deepseek: config,
+    getResourceRoot: () => root,
+    now: () => clock,
+    sleep: async (ms: number) => {
+      sleeps.push(ms)
+      clock += ms
+    },
+  })
+
+  const keyA = syncRootKey('并发甲', 2024)
+  const keyB = syncRootKey('并发乙', 2024)
+  service.start('incremental')
+  await service.waitForIdle()
+  assert.equal(service.state().pendingChoices.length, 2)
+
+  phase = 'burst'
+  assert.equal(service.start('full').ok, true)
+  await runStarted
+  assert.equal(inFlight, 1, 'run 的详情请求在途')
+  assert.deepEqual(service.choose(keyA, candFor(keyA)[0]), { ok: true, status: 'choosing' })
+  assert.deepEqual(service.choose(keyB, candFor(keyB)[0]), { ok: true, status: 'choosing' })
+  assert.equal(inFlight, 1, 'choose 排队期间不新增在途请求')
+  releaseRun()
+  await service.waitForIdle()
+
+  assert.equal(maxInFlight, 1, '任意时刻最多 1 个在途请求')
+  assert.equal(inFlight, 0)
+  assert.equal(callTimes.length, 5, '分类 1 + 详情 1 + 全量详情 1 + 两次 choose 各 1')
+  for (let i = 1; i < callTimes.length; i += 1) {
+    assert.ok(callTimes[i] - callTimes[i - 1] >= MIN_INTERVAL_MS, `相邻请求间隔 ≥ ${MIN_INTERVAL_MS}ms`)
+  }
+  assert.equal(sleeps.length, 4)
+  assert.ok(sleeps.every((ms) => ms >= MIN_INTERVAL_MS))
+  const rows = db.prepare('SELECT status FROM library_deepseek_sync').all() as { status: string }[]
+  assert.equal(rows.length, 2)
+  assert.ok(rows.every((r) => r.status === 'success'))
+  db.close()
 })

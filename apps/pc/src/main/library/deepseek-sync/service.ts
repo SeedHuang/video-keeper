@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { DeepSeekConfig } from '../../config/deepseek.ts'
-import { DeepSeekClient } from './client.ts'
+import { DeepSeekClient, type ParsedOutcome } from './client.ts'
 import { applyDetailResult, bindMaterial, ensureEpisodeIp, ensureLeafIp, ensureSeriesRoot } from './merge.ts'
 import { parseSyncKey, resolveEpisodeRootKey } from './normalize.ts'
 import { buildPlan, detailKindOfKind, type PlanAction, type PlanItem, type SyncMode } from './planner.ts'
@@ -224,10 +224,15 @@ export class DeepSeekSyncService {
   private running: string | null = null
   private runTask: Promise<void> | null = null
   private lastWrote = false
+  /** 服务级唯一客户端：run 与 choose 共享，保证任意相邻请求由同一 client 落实最小间隔 */
+  private readonly client: DeepSeekClient
+  /** 服务级串行队列：任意时刻最多 1 个在途请求 */
+  private queue: Promise<unknown> = Promise.resolve()
 
   constructor(deps: DeepSeekSyncDeps) {
     this.deps = deps
     this.now = deps.now ?? Date.now
+    this.client = new DeepSeekClient({ config: deps.deepseek, sleep: deps.sleep, now: this.now })
     this.recover()
   }
 
@@ -401,6 +406,20 @@ export class DeepSeekSyncService {
 
   // ---------- 执行 ----------
 
+  /** 所有 DeepSeek 请求经服务级队列串行；排队期间已取消则直接返回 cancelled，不吞掉 signal 语义 */
+  private enqueueRequest<T>(signal: AbortSignal, task: () => Promise<ParsedOutcome<T>>): Promise<ParsedOutcome<T>> {
+    const start = async (): Promise<ParsedOutcome<T>> => {
+      if (signal.aborted) return { ok: false, kind: 'cancelled' }
+      return task()
+    }
+    const result = this.queue.then(start, start)
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
+  }
+
   private async execute(
     runId: string,
     planItems: PlanItem[],
@@ -408,7 +427,7 @@ export class DeepSeekSyncService {
     maxRequests: number | null,
   ): Promise<void> {
     const db = this.deps.db
-    const client = new DeepSeekClient({ config: this.deps.deepseek, sleep: this.deps.sleep, now: this.now, maxRequests })
+    this.client.setMaxRequests(maxRequests)
     let wrote = false
     let stop: 'none' | 'cancelled' | 'unauthorized' | 'limit' = 'none'
     this.lastWrote = false
@@ -442,7 +461,7 @@ export class DeepSeekSyncService {
       for (const batch of chunk([...toClassify].sort(byKey), 20)) {
         if (stop !== 'none') break
         for (const it of batch) this.updateItem(runId, it.key, { status: 'classifying', stage: 'classify' })
-        const res = await this.classifyWithSplit(runId, batch, client, signal)
+        const res = await this.classifyWithSplit(runId, batch, signal)
         if ('stop' in res) {
           stop = res.stop
           break
@@ -472,7 +491,11 @@ export class DeepSeekSyncService {
             const rootKey = resolveEpisodeRootKey(it.key)
             const k = rootKey ? rootKind.get(rootKey) ?? this.cachedKindOf(rootKey) : null
             if (k === 'tvseries') it.detailKind = 'episode'
-            else {
+            else if (k === null) {
+              // 根本次分类失败或未能得到分类（无缓存）：按可重试失败落库，不写 unknown/skipped（否则 planner 会永久跳过）
+              it.detailKind = null
+              this.failItem(runId, it, 'episode', 'E_BATCH_FAILED')
+            } else {
               it.detailKind = null
               this.writeSyncRow({ key: it.key, ipId: it.ipId, kind: 'unknown', status: 'skipped', now: this.now() })
               this.updateItem(runId, it.key, { status: 'skipped', stage: 'done' })
@@ -501,7 +524,7 @@ export class DeepSeekSyncService {
           for (const batch of chunk([...group].sort(byKey), 5)) {
             if (stop !== 'none') break outer
             for (const it of batch) this.updateItem(runId, it.key, { status: 'querying', stage: 'detail' })
-            const r = await this.detailWithSplit(runId, kind, batch, client, signal)
+            const r = await this.detailWithSplit(runId, kind, batch, signal)
             if (r !== 'ok') {
               stop = r
               break outer
@@ -542,6 +565,7 @@ export class DeepSeekSyncService {
         this.now(),
         runId,
       )
+      this.client.setMaxRequests(null)
       this.lastWrote = false
     }
   }
@@ -549,20 +573,21 @@ export class DeepSeekSyncService {
   private async classifyWithSplit(
     runId: string,
     batch: PlanItem[],
-    client: DeepSeekClient,
     signal: AbortSignal,
   ): Promise<{ kinds: Record<string, ClassifyType> } | { stop: 'cancelled' | 'unauthorized' | 'limit' }> {
     const keys = batch.map((i) => i.key)
     const req = buildClassifyRequest(
       batch.map((it) => ({ key: it.key, name: it.label, year: it.year, hint: it.year === null ? 'file' : 'video' })),
     )
-    const out = await client.requestParsed<Record<string, ClassifyType>>(
-      req,
-      (content) => {
-        const p = parseClassifyResponse(content, keys)
-        return p.ok ? { ok: true, value: p.kinds } : { ok: false }
-      },
-      signal,
+    const out = await this.enqueueRequest(signal, () =>
+      this.client.requestParsed<Record<string, ClassifyType>>(
+        req,
+        (content) => {
+          const p = parseClassifyResponse(content, keys)
+          return p.ok ? { ok: true, value: p.kinds } : { ok: false }
+        },
+        signal,
+      ),
     )
     if (out.ok) return { kinds: out.value }
     if (out.kind === 'unauthorized') {
@@ -579,9 +604,9 @@ export class DeepSeekSyncService {
     }
     if (out.kind === 'split' && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2)
-      const left = await this.classifyWithSplit(runId, batch.slice(0, mid), client, signal)
+      const left = await this.classifyWithSplit(runId, batch.slice(0, mid), signal)
       if ('stop' in left) return left
-      const right = await this.classifyWithSplit(runId, batch.slice(mid), client, signal)
+      const right = await this.classifyWithSplit(runId, batch.slice(mid), signal)
       if ('stop' in right) return right
       return { kinds: { ...left.kinds, ...right.kinds } }
     }
@@ -593,18 +618,19 @@ export class DeepSeekSyncService {
     runId: string,
     kind: DetailKind,
     batch: PlanItem[],
-    client: DeepSeekClient,
     signal: AbortSignal,
   ): Promise<'ok' | 'cancelled' | 'unauthorized' | 'limit'> {
     const keys = batch.map((i) => i.key)
     const req = buildDetailRequest(kind, batch.map((it) => this.toDetailRequestItem(it)))
-    const out = await client.requestParsed<ParsedDetail[]>(
-      req,
-      (content) => {
-        const p = parseDetailResponse(content, keys, () => kind)
-        return p.ok ? { ok: true, value: p.items } : { ok: false }
-      },
-      signal,
+    const out = await this.enqueueRequest(signal, () =>
+      this.client.requestParsed<ParsedDetail[]>(
+        req,
+        (content) => {
+          const p = parseDetailResponse(content, keys, () => kind)
+          return p.ok ? { ok: true, value: p.items } : { ok: false }
+        },
+        signal,
+      ),
     )
     if (out.ok) {
       for (const parsed of out.value) {
@@ -627,9 +653,9 @@ export class DeepSeekSyncService {
     }
     if (out.kind === 'split' && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2)
-      const left = await this.detailWithSplit(runId, kind, batch.slice(0, mid), client, signal)
+      const left = await this.detailWithSplit(runId, kind, batch.slice(0, mid), signal)
       if (left !== 'ok') return left
-      return this.detailWithSplit(runId, kind, batch.slice(mid), client, signal)
+      return this.detailWithSplit(runId, kind, batch.slice(mid), signal)
     }
     this.failBatch(runId, batch, out.kind === 'split' ? 'E_BATCH_INVALID' : 'E_BATCH_FAILED')
     return 'ok'
@@ -788,17 +814,19 @@ export class DeepSeekSyncService {
         materialIds: this.materialIdsByPaths(sourcePaths),
         sourcePaths,
       }
-      const client = new DeepSeekClient({ config: this.deps.deepseek, sleep: this.deps.sleep, now: this.now })
+      const signal = new AbortController().signal
       const req = buildDetailRequest(kind, [
         { key, name: parsed.title, year: parsed.year, season: parsed.season, episode: parsed.episode, candidate },
       ])
-      const out = await client.requestParsed<ParsedDetail>(
-        req,
-        (content) => {
-          const p = parseDetailResponse(content, [key], () => kind)
-          return p.ok ? { ok: true, value: p.items[0] } : { ok: false }
-        },
-        new AbortController().signal,
+      const out = await this.enqueueRequest(signal, () =>
+        this.client.requestParsed<ParsedDetail>(
+          req,
+          (content) => {
+            const p = parseDetailResponse(content, [key], () => kind)
+            return p.ok ? { ok: true, value: p.items[0] } : { ok: false }
+          },
+          signal,
+        ),
       )
       if (out.ok && out.value.status === 'ok' && out.value.data) {
         try {

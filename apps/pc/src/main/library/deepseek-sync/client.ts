@@ -49,7 +49,7 @@ export class DeepSeekClient {
   private readonly config: DeepSeekConfig
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>
   private readonly now: () => number
-  private readonly maxRequests: number | null
+  private maxRequests: number | null
   private lastEndedAt = Number.NEGATIVE_INFINITY
   private requestCount = 0
 
@@ -62,6 +62,12 @@ export class DeepSeekClient {
 
   get requests(): number {
     return this.requestCount
+  }
+
+  /** 调整本轮请求次数上限并清零计数；传 null 表示不设限（服务共享 client 时由 run 生命周期设置/复原） */
+  setMaxRequests(limit: number | null): void {
+    this.maxRequests = limit
+    this.requestCount = 0
   }
 
   private async single(req: BatchRequest, signal: AbortSignal): Promise<ChatJsonOutcome> {
