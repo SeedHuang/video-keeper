@@ -173,4 +173,83 @@ describe('IP 同步页', () => {
     })
     expect(screen.getByTestId('ip-sync.error')).toHaveTextContent('取消失败，任务可能已结束')
   })
+
+  it('切换到历史 run 后进度/状态与 retry 目标均指向该历史 run', async () => {
+    const latestRun = { ...RUN, id: 'run_new', mode: 'incremental', status: 'succeeded', total: 4, done: 4, succeeded: 4 }
+    const oldRun = {
+      ...RUN,
+      id: 'run_old',
+      mode: 'full',
+      status: 'cancelled',
+      total: 5,
+      done: 3,
+      succeeded: 2,
+      failed: 1,
+      cancelled: 1,
+    }
+    stateBody = { active: null, latest: latestRun, pendingChoices: [], runs: [latestRun, oldRun] }
+    mount()
+    await waitFor(() => expect(screen.getByTestId('ip-sync.progress')).toHaveTextContent('已完成 4/4 · 成功 4'))
+    expect(screen.getByTestId('ip-sync.run-status')).toHaveTextContent('已完成')
+
+    const selector = document.querySelector('[data-testid="ip-sync.runs"] .ant-select-selector')
+    expect(selector).not.toBeNull()
+    fireEvent.mouseDown(selector as Element)
+    const option = await screen.findByText(/全量 · 已取消/)
+    fireEvent.click(option)
+    await waitFor(() => expect(screen.getByTestId('ip-sync.progress')).toHaveTextContent('已完成 3/5 · 成功 2 · 失败 1'))
+    expect(screen.getByTestId('ip-sync.run-status')).toHaveTextContent('已取消')
+
+    fireEvent.click(screen.getByTestId('ip-sync.retry'))
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find((c) => String(c[0]).includes('/retry'))
+      expect(call).toBeDefined()
+      expect(String((call as [RequestInfo, RequestInit])[0])).toContain('/api/library/deepseek-sync/run_old/retry')
+      expect((call as [RequestInfo, RequestInit])[1]?.method).toBe('POST')
+    })
+  })
+
+  it('候选弹窗展示对象名称/本地当前名称/候选数，待选择卡片显示候选数', async () => {
+    const pending = { key: 'root|九门|0000', label: '九门.E01.mkv', localTitle: '九门', candidates: CANDIDATES }
+    stateBody = { active: null, latest: { ...RUN, ambiguous: 1 }, pendingChoices: [pending], runs: [{ ...RUN, ambiguous: 1 }] }
+    mount()
+    await waitFor(() => expect(screen.getByTestId('ip-sync.choice-summary')).toBeInTheDocument())
+    const summary = screen.getByTestId('ip-sync.choice-summary')
+    expect(summary).toHaveTextContent('对象名称：九门.E01.mkv')
+    expect(summary).toHaveTextContent('本地当前名称：九门')
+    expect(summary).toHaveTextContent('候选数：2')
+    expect(screen.getByTestId('ip-sync.pending-count')).toHaveTextContent('候选 2 个')
+  })
+
+  it('明细分页按服务端 page/total 翻页并请求下一页', async () => {
+    const pageItems = (page: number) =>
+      Array.from({ length: page === 1 ? 20 : 5 }, (_, index) => ({
+        ...ITEMS[0],
+        key: `k-${page}-${index}`,
+        label: page === 1 ? `第一页项-${index}` : `第二页项-${index}`,
+      }))
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/library/deepseek-sync/state')) return jsonResponse(stateBody)
+      if (url.includes('/api/library/deepseek-sync/items')) {
+        const page = Number(new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('page') ?? '1')
+        return jsonResponse({ items: pageItems(page), total: 25, page, pageSize: 20, counts: { success: 25 } })
+      }
+      return jsonResponse({})
+    })
+    mount()
+    await waitFor(() => expect(screen.getByTestId('ip-sync.items')).toHaveTextContent('第一页项-0'))
+    const page2 = document.querySelector('.ant-pagination-item-2')
+    expect(page2).not.toBeNull()
+    fireEvent.click(page2 as Element)
+    await waitFor(() => expect(screen.getByTestId('ip-sync.items')).toHaveTextContent('第二页项-0'))
+    const itemCall = fetchMock.mock.calls
+      .map((call) => String(call[0]))
+      .filter((url) => url.includes('/api/library/deepseek-sync/items'))
+      .some((url) => url.includes('page=2'))
+    expect(itemCall).toBe(true)
+    const firstRequest = fetchMock.mock.calls.map((c) => String(c[0])).find((u) => u.includes('/items'))
+    expect(firstRequest).toContain('page=1')
+    expect(firstRequest).toContain('pageSize=20')
+  })
 })

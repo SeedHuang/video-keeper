@@ -76,6 +76,8 @@ const ITEM_STATUS_LABEL: Record<string, string> = {
   skipped: '已跳过',
   cancelled: '已取消',
 }
+/** 明细表每页条数：服务端分页由 page/pageSize 与 total 驱动 */
+const ITEM_PAGE_SIZE = 20
 const STAGE_LABEL: Record<string, string> = { classify: '分类', detail: '详情', done: '完成' }
 const KIND_LABEL: Record<string, string> = {
   movie: '电影',
@@ -105,9 +107,13 @@ export default function IpSync() {
   const [actionError, setActionError] = useState('')
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [items, setItems] = useState<SyncItemVM[]>([])
+  const [itemsTotal, setItemsTotal] = useState(0)
+  const [itemPage, setItemPage] = useState(1)
   const [choice, setChoice] = useState<{ pending: PendingChoice; index: number } | null>(null)
   const [busy, setBusy] = useState(false)
   choiceRef.current = choice
+  // 当前正在查看的运行：历史选择优先，回退到最近一次运行
+  const viewRun = state.runs.find((run) => run.id === selectedRunId) ?? state.latest
 
   const refreshState = useCallback(async () => {
     try {
@@ -130,13 +136,17 @@ export default function IpSync() {
     }
   }, [])
 
-  const refreshItems = useCallback(async (runId: string) => {
+  const refreshItems = useCallback(async (runId: string, page: number) => {
     try {
-      const res = await api(`/api/library/deepseek-sync/items?runId=${encodeURIComponent(runId)}&pageSize=200`)
+      const res = await api(
+        `/api/library/deepseek-sync/items?runId=${encodeURIComponent(runId)}&page=${page}&pageSize=${ITEM_PAGE_SIZE}`,
+      )
       if (!aliveRef.current || !res.ok) return
       const body = (await res.json()) as ItemsBlock
       if (!aliveRef.current) return
-      setItems(Array.isArray(body.items) ? body.items : [])
+      const list = Array.isArray(body.items) ? body.items : []
+      setItems(list)
+      setItemsTotal(typeof body.total === 'number' ? body.total : list.length)
     } catch {
       // 明细加载失败保留旧列表，下次刷新再试
     }
@@ -155,10 +165,18 @@ export default function IpSync() {
     }
   }, [refreshState])
 
+  // 切换查看的运行后回到第一页
   useEffect(() => {
-    if (selectedRunId !== null) void refreshItems(selectedRunId)
-    else setItems([])
-  }, [selectedRunId, refreshItems, state.latest?.done, state.latest?.status, state.latest?.id])
+    setItemPage(1)
+  }, [selectedRunId])
+
+  useEffect(() => {
+    if (selectedRunId !== null) void refreshItems(selectedRunId, itemPage)
+    else {
+      setItems([])
+      setItemsTotal(0)
+    }
+  }, [selectedRunId, itemPage, refreshItems, viewRun?.done, viewRun?.status, viewRun?.id])
 
   const polling = state.active?.status === 'running'
   usePolling(
@@ -169,8 +187,7 @@ export default function IpSync() {
     polling,
   )
 
-  const latest = state.latest
-  const percent = latest && latest.total > 0 ? Math.round((latest.done / latest.total) * 100) : 0
+  const percent = viewRun && viewRun.total > 0 ? Math.round((viewRun.done / viewRun.total) * 100) : 0
   const errorText = [loadError, actionError].filter((item) => item !== '').join('；')
 
   async function handleCancel() {
@@ -187,7 +204,7 @@ export default function IpSync() {
   }
 
   async function handleRetry() {
-    const runId = state.latest?.id
+    const runId = viewRun?.id
     if (!runId) return
     setActionError('')
     try {
@@ -199,7 +216,10 @@ export default function IpSync() {
         return
       }
       if (body.runId === null || body.runId === undefined) setActionError('没有可重试的对象')
-      else setSelectedRunId(body.runId)
+      else {
+        setSelectedRunId(body.runId)
+        setItemPage(1)
+      }
     } catch {
       setActionError('重试失败')
     }
@@ -289,13 +309,16 @@ export default function IpSync() {
                 style={{ minWidth: 280 }}
                 placeholder="同步记录"
                 value={selectedRunId ?? undefined}
-                onChange={(value: string) => setSelectedRunId(value)}
+                onChange={(value: string) => {
+                  setSelectedRunId(value)
+                  setItemPage(1)
+                }}
                 options={state.runs.map((run) => ({
                   value: run.id,
                   label: `${new Date(run.startedAt).toLocaleString()} · ${run.mode === 'full' ? '全量' : '增量'} · ${RUN_STATUS_LABEL[run.status] ?? run.status}`,
                 }))}
               />
-              {latest ? <Tag data-testid="ip-sync.run-status">{RUN_STATUS_LABEL[latest.status] ?? latest.status}</Tag> : null}
+              {viewRun ? <Tag data-testid="ip-sync.run-status">{RUN_STATUS_LABEL[viewRun.status] ?? viewRun.status}</Tag> : null}
               <span className="grow" />
               <Button
                 autoInsertSpace={false}
@@ -309,18 +332,18 @@ export default function IpSync() {
               <Button
                 autoInsertSpace={false}
                 data-testid="ip-sync.retry"
-                disabled={state.active !== null || latest === null}
+                disabled={state.active !== null || viewRun === null}
                 onClick={() => void handleRetry()}
               >
                 重试未完成项
               </Button>
             </div>
-            {latest ? (
+            {viewRun ? (
               <div data-testid="ip-sync.progress" style={{ marginTop: 12 }}>
-                <Progress percent={percent} status={latest.status === 'failed' ? 'exception' : undefined} />
+                <Progress percent={percent} status={viewRun.status === 'failed' ? 'exception' : undefined} />
                 <div className="meta">
-                  已完成 {latest.done}/{latest.total} · 成功 {latest.succeeded} · 失败 {latest.failed} · 待选择 {latest.ambiguous} · 跳过 {latest.skipped} · 取消 {latest.cancelled}
-                  {latest.error ? ` · 错误：${ERROR_TEXT[latest.error] ?? latest.error}` : ''}
+                  已完成 {viewRun.done}/{viewRun.total} · 成功 {viewRun.succeeded} · 失败 {viewRun.failed} · 待选择 {viewRun.ambiguous} · 跳过 {viewRun.skipped} · 取消 {viewRun.cancelled}
+                  {viewRun.error ? ` · 错误：${ERROR_TEXT[viewRun.error] ?? viewRun.error}` : ''}
                 </div>
               </div>
             ) : (
@@ -338,6 +361,9 @@ export default function IpSync() {
               <div className="mrow" key={pending.key} data-testid="ip-sync.pending-item">
                 <span>{pending.label}</span>
                 {pending.localTitle ? <span className="meta">本地：{pending.localTitle}</span> : null}
+                <span className="meta" data-testid="ip-sync.pending-count">
+                  候选 {pending.candidates.length} 个
+                </span>
                 <Button size="small" autoInsertSpace={false} onClick={() => setChoice({ pending, index: 0 })}>
                   选择
                 </Button>
@@ -351,7 +377,13 @@ export default function IpSync() {
               size="small"
               columns={columns}
               dataSource={items}
-              pagination={false}
+              pagination={{
+                current: itemPage,
+                pageSize: ITEM_PAGE_SIZE,
+                total: itemsTotal,
+                showSizeChanger: false,
+                onChange: (nextPage) => setItemPage(nextPage),
+              }}
               locale={{ emptyText: '暂无同步明细' }}
             />
           </Card>
@@ -370,20 +402,27 @@ export default function IpSync() {
           onCancel={dismissChoice}
         >
           {choice ? (
-            <Radio.Group
-              value={choice.index}
-              onChange={(event) => setChoice({ pending: choice.pending, index: Number(event.target.value) })}
-              style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-            >
-              {choice.pending.candidates.map((candidate, index) => (
-                <Radio key={`${candidate.title}-${index}`} value={index}>
-                  <b>{candidate.title}</b>
-                  {candidate.year ? ` (${candidate.year})` : ''} · {KIND_LABEL[candidate.type] ?? candidate.type}
-                  {candidate.foreignName ? ` · ${candidate.foreignName}` : ''}
-                  {candidate.overview ? <div className="meta">{candidate.overview}</div> : null}
-                </Radio>
-              ))}
-            </Radio.Group>
+            <>
+              <div data-testid="ip-sync.choice-summary" style={{ marginBottom: 12 }}>
+                <div>对象名称：{choice.pending.label}</div>
+                <div>本地当前名称：{choice.pending.localTitle ?? '—'}</div>
+                <div>候选数：{choice.pending.candidates.length}</div>
+              </div>
+              <Radio.Group
+                value={choice.index}
+                onChange={(event) => setChoice({ pending: choice.pending, index: Number(event.target.value) })}
+                style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+              >
+                {choice.pending.candidates.map((candidate, index) => (
+                  <Radio key={`${candidate.title}-${index}`} value={index}>
+                    <b>{candidate.title}</b>
+                    {candidate.year ? ` (${candidate.year})` : ''} · {KIND_LABEL[candidate.type] ?? candidate.type}
+                    {candidate.foreignName ? ` · ${candidate.foreignName}` : ''}
+                    {candidate.overview ? <div className="meta">{candidate.overview}</div> : null}
+                  </Radio>
+                ))}
+              </Radio.Group>
+            </>
           ) : null}
         </Modal>
       </div>
