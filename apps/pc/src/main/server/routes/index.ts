@@ -6,10 +6,12 @@ import { DeepSeekConfig } from '../../config/deepseek.ts'
 import { createConfigService, type ConfigService } from '../../config/settings.ts'
 import type { Logger } from '../../logging/logger.ts'
 import type { ImportService } from '../../library/import.ts'
+import { DeepSeekSyncService } from '../../library/deepseek-sync/service.ts'
 import { registerAccount } from './account.ts'
 import { registerAuth } from './auth.ts'
 import { registerConfigRoutes } from './config.ts'
 import { registerCrawler, type CrawlerSecrets, type CrawlerSidecar } from './crawler.ts'
+import { registerDeepSeekSync } from './deepseek-sync.ts'
 import { registerDevices } from './devices.ts'
 import { registerImports } from './imports.ts'
 import { registerLibrary } from './library.ts'
@@ -41,11 +43,15 @@ export interface RouteDeps {
   deepseek?: DeepSeekConfig
   /** 最近一次 root 切换失败原因：经 `GET /api/config` 可选回传 */
   getRootSwitchError?: () => string | null
+  /** DeepSeek 同步服务：缺省按 libraryDb + deepseek 新建（构造时会做崩溃恢复） */
+  deepseekSync?: DeepSeekSyncService
 }
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   const clock = deps.clock ?? systemClock
   const config = deps.config ?? createConfigService({ root: deps.root, logger: deps.logger })
+  const deepseek = deps.deepseek ?? new DeepSeekConfig()
+  const libraryDb = deps.libraryDb ?? deps.db
   registerAuth(app, { db: deps.db, clock })
   registerAccount(app, { db: deps.db, clock })
   registerPairing(app, { db: deps.db, clock })
@@ -58,11 +64,11 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     service: config,
     getRootSwitchError: deps.getRootSwitchError,
   })
-  registerSettings(app, { db: deps.db, clock, deepseek: deps.deepseek ?? new DeepSeekConfig() })
+  registerSettings(app, { db: deps.db, clock, deepseek })
   registerMedia(app, { db: deps.db, clock, config })
   registerLibrary(app, {
     db: deps.db,
-    libraryDb: deps.libraryDb ?? deps.db,
+    libraryDb,
     clock,
     config,
     deviceId: deps.deviceId ?? 'local-pc',
@@ -78,6 +84,16 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     dataRoot: deps.root,
     deviceId: deps.deviceId ?? 'local-pc',
   })
+  const deepseekSync =
+    deps.deepseekSync ??
+    new DeepSeekSyncService({
+      db: libraryDb,
+      deepseek,
+      getResourceRoot: () => config.getResourceRoot(),
+      deviceId: deps.deviceId ?? 'local-pc',
+      now: () => clock.now(),
+    })
+  registerDeepSeekSync(app, { db: deps.db, clock, service: deepseekSync })
   if (deps.importService) {
     registerImports(app, { db: deps.db, clock, service: deps.importService })
   }

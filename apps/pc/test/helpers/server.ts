@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { DeepSeekConfig } from '../../src/main/config/deepseek.ts'
+import type { DeepSeekSyncService } from '../../src/main/library/deepseek-sync/service.ts'
 import type { ImportService } from '../../src/main/library/import.ts'
 import { startServer } from '../../src/main/server/index.ts'
 import type { CrawlerSecrets, CrawlerSidecar } from '../../src/main/server/routes/crawler.ts'
@@ -15,6 +16,7 @@ export async function startTestServer(deps: {
   importService?: ImportService
   deepseek?: DeepSeekConfig
   getRootSwitchError?: () => string | null
+  deepseekSync?: DeepSeekSyncService
 }) {
   return startServer({
     port: 0,
@@ -30,6 +32,7 @@ export async function startTestServer(deps: {
         importService: deps.importService,
         deepseek: deps.deepseek,
         getRootSwitchError: deps.getRootSwitchError,
+        deepseekSync: deps.deepseekSync,
       }),
   })
 }

@@ -1067,6 +1067,10 @@ export class DeepSeekSyncService {
 
   /** 启动恢复：上次崩溃遗留的 running 改 interrupted；choosing 项退回 ambiguous */
   private recover(): void {
+    const hasTable = (name: string): boolean =>
+      this.deps.db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
+    // 单测里 libraryDb 缺省退回未建同步表的 user.db：无表即无可恢复，跳过
+    if (!hasTable('library_sync_run') || !hasTable('library_sync_item')) return
     const now = this.now()
     this.deps.db
       .prepare("UPDATE library_sync_run SET status = 'interrupted', error = 'E_INTERRUPTED', finished_at = ? WHERE status = 'running'")
