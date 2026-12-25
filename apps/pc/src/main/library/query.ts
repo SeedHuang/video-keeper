@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { fallbackChain, resolveIpParents } from './hierarchy.ts'
 
 export interface LibraryQueryInput {
   keyword?: string
@@ -221,16 +222,50 @@ export function listIps(db: DatabaseSync, q: IpQueryInput = {}): ListBlock<Libra
   return { items, total, page, pageSize, counts: {} }
 }
 
+export interface IpOriginDetail {
+  id: string
+  title: string
+  year: number | null
+  authors: string[]
+}
+
 export interface IpDetail {
-  ip: { id: string; kind: string; title: string; year: number | null } | null
+  ip: {
+    id: string
+    kind: string
+    title: string
+    year: number | null
+    foreignName: string | null
+    overview: string | null
+    poster: string | null
+    airDate: string | null
+  } | null
+  origin: IpOriginDetail | null
   materials: LibraryFileRow[]
 }
 
+function readOrigin(db: DatabaseSync, ipId: string): IpOriginDetail | null {
+  const row = db
+    .prepare(
+      `SELECT o.id, o.title, o.year FROM library_edge e JOIN library_ip o ON o.id = e.child_id
+       WHERE e.parent_id = ? AND e.relation = 'ip_origin' AND o.kind = 'origin' LIMIT 1`,
+    )
+    .get(ipId) as { id: string; title: string; year: number | null } | undefined
+  if (!row) return null
+  const authors = (
+    db
+      .prepare(
+        `SELECT p.name FROM library_credit c JOIN library_person p ON p.id = c.person_id
+         WHERE c.ip_id = ? AND c.role = 'author' ORDER BY c.ord, p.name`,
+      )
+      .all(row.id) as { name: string }[]
+  ).map((r) => r.name)
+  return { id: row.id, title: row.title, year: row.year, authors }
+}
+
 export function getIpDetail(db: DatabaseSync, ipId: string): IpDetail {
-  const ip = db.prepare('SELECT id, kind, title, year, season, episode FROM library_ip WHERE id = ?').get(ipId) as
-    | { id: string; kind: string; title: string; year: number | null; season: number | null; episode: number | null }
-    | undefined
-  if (!ip) return { ip: null, materials: [] }
+  const base = db.prepare('SELECT * FROM library_ip WHERE id = ?').get(ipId) as Record<string, unknown> | undefined
+  if (!base) return { ip: null, origin: null, materials: [] }
   const materials = db
     .prepare(
       `SELECT f.id, f.path, f.kind, f.format, f.size_bytes, f.mtime, f.probe_state, f.state, f.lang,
@@ -241,13 +276,36 @@ export function getIpDetail(db: DatabaseSync, ipId: string): IpDetail {
        WHERE b.ip_id = ? ORDER BY b.role, f.path`,
     )
     .all(ipId) as unknown as LibraryFileRow[]
+  const kind = String(base.kind)
+  const chain = fallbackChain(db, ipId, kind)
+  const effective = (field: string): unknown => {
+    for (const row of chain) {
+      const v = row[field]
+      if (v !== null && v !== undefined) return v
+    }
+    return null
+  }
+  const parents = resolveIpParents(db, ipId)
+  let origin = readOrigin(db, ipId)
+  if (!origin && kind === 'episode' && parents.seasonId) origin = readOrigin(db, parents.seasonId)
+  if (!origin && (kind === 'episode' || kind === 'season') && parents.seriesId) origin = readOrigin(db, parents.seriesId)
   return {
     ip: {
-      id: ip.id,
-      kind: ip.kind,
-      title: formatIpTitle({ kind: ip.kind, title: ip.title, season: ip.season, episode: ip.episode }),
-      year: ip.year,
+      id: String(base.id),
+      kind,
+      title: formatIpTitle({
+        kind,
+        title: String(base.title),
+        season: (base.season as number | null) ?? null,
+        episode: (base.episode as number | null) ?? null,
+      }),
+      year: (effective('year') as number | null) ?? null,
+      foreignName: (effective('foreign_name') as string | null) ?? null,
+      overview: (effective('overview') as string | null) ?? null,
+      poster: (effective('poster') as string | null) ?? null,
+      airDate: (base.air_date as string | null) ?? null,
     },
+    origin,
     materials,
   }
 }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { formatIpTitle, PLAYABLE_IP_KINDS, type ListBlock } from './query.ts'
+import { resolveIpParents } from './hierarchy.ts'
 
 /** 人物身份：演员 / 角色 / 导演 / 作者 / 歌手（声优） */
 export const CREDIT_ROLES = ['actor', 'character', 'director', 'author', 'voicer'] as const
@@ -256,4 +257,30 @@ export function getPersonDetail(
     title: formatIpTitle({ kind: work.kind, title: work.title, season, episode }),
   }))
   return { person, works }
+}
+
+/** 查询用人物关系：Episode/Season 自身缺 director 或 actor 时回退所属季/剧集；不写回库 */
+export function getEffectiveCredits(db: DatabaseSync, ipId: string): PersonCredit[] {
+  const row = db.prepare('SELECT kind FROM library_ip WHERE id = ?').get(ipId) as { kind: string } | undefined
+  if (!row) return []
+  const own = getIpCredits(db, ipId)
+  const parents = resolveIpParents(db, ipId)
+  const chain: string[] = []
+  if (row.kind === 'episode' && parents.seasonId) chain.push(parents.seasonId)
+  if ((row.kind === 'episode' || row.kind === 'season') && parents.seriesId) chain.push(parents.seriesId)
+  const out = [...own]
+  for (const role of ['director', 'actor'] as const) {
+    const hasOwn = own.some((c) => (role === 'actor' ? c.role === 'actor' : c.role === role))
+    if (hasOwn) continue
+    for (const parentId of chain) {
+      const inherited = getIpCredits(db, parentId).filter((c) =>
+        role === 'actor' ? c.role === 'actor' || c.role === 'character' : c.role === role,
+      )
+      if (inherited.length > 0) {
+        out.push(...inherited)
+        break
+      }
+    }
+  }
+  return out
 }

@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Clock } from '../../clock.ts'
 import { ConfigError, type ConfigService } from '../../config/settings.ts'
 import { bindAll } from '../../library/bind.ts'
-import { addCredit, getIpCredits, getPersonDetail, listPeople, removeCredit } from '../../library/people.ts'
+import { addCredit, getEffectiveCredits, getPersonDetail, listPeople, removeCredit } from '../../library/people.ts'
 import { getIpDetail, getStats, listFiles, listIps, type LibraryQueryInput } from '../../library/query.ts'
 import { buildShards } from '../../library/shards.ts'
 import { deleteFiles, getStorageSummary, removeFromIndex } from '../../library/storage.ts'
@@ -110,7 +110,7 @@ export function registerLibrary(app: FastifyInstance, deps: LibraryDeps) {
     }
     const { id } = req.params as { id: string }
     // 作品详情带人物关系：抽屉里能直接看到这部作品的演员 / 导演 / 角色
-    return { ...getIpDetail(data, id), credits: getIpCredits(data, id) }
+    return { ...getIpDetail(data, id), credits: getEffectiveCredits(data, id) }
   })
 
   app.get('/api/library/people', async (req, reply) => {

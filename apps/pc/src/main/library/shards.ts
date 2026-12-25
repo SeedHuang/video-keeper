@@ -54,21 +54,178 @@ export interface BuildShardOpts {
   write?: (path: string, value: unknown) => void
 }
 
+interface IpRow {
+  id: string
+  kind: string
+  content_type: string | null
+  title: string
+  year: number | null
+  overview: string | null
+  air_date: string | null
+  num: number | null
+  is_character: number | null
+  foreign_name: string | null
+  poster: string | null
+  season: number | null
+  episode: number | null
+}
+interface EdgeRow {
+  parent_id: string
+  child_id: string
+  relation: string
+  ord: number
+}
+interface CastPairRow {
+  id: string
+  ip_id: string
+  character_id: string | null
+  actor_id: string | null
+  role: string | null
+  ord: number
+}
+
 /** 从库里取分片内容：孤立物料与未探测成功的行不进分片 */
 export function collectShardPayload(db: DatabaseSync): ShardPayload {
-  const ipNode = db
+  const ipRows = db
     .prepare(
-      `SELECT id, kind, content_type, title AS zh_name, foreign_name, poster, num, is_character,
-              year, overview, air_date
+      `SELECT id, kind, content_type, title, year, overview, air_date, num, is_character, foreign_name, poster, season, episode
        FROM library_ip ORDER BY id`,
     )
-    .all() as unknown as ShardIpNode[]
-  const ipEdge = db
+    .all() as unknown as IpRow[]
+  const ipById = new Map(ipRows.map((r) => [r.id, r]))
+
+  const edgeRows = db
     .prepare('SELECT parent_id, child_id, relation, ord FROM library_edge ORDER BY parent_id, child_id, relation')
-    .all()
-  const castPair = db
+    .all() as unknown as EdgeRow[]
+  const seasonByEpisode = new Map<string, string>()
+  const seriesBySeason = new Map<string, string>()
+  for (const e of edgeRows) {
+    if (e.relation === 'season_episode') seasonByEpisode.set(e.child_id, e.parent_id)
+    if (e.relation === 'series_season') seriesBySeason.set(e.child_id, e.parent_id)
+  }
+  const parentsOf = (ipId: string): string[] => {
+    const out: string[] = []
+    const seasonId = seasonByEpisode.get(ipId)
+    if (seasonId) out.push(seasonId)
+    const seriesId = seriesBySeason.get(ipId) ?? (seasonId ? seriesBySeason.get(seasonId) : undefined)
+    if (seriesId && !out.includes(seriesId)) out.push(seriesId)
+    return out
+  }
+  const effective = (ipId: string, field: 'overview' | 'poster' | 'foreign_name' | 'year'): unknown => {
+    for (const id of [ipId, ...parentsOf(ipId)]) {
+      const row = ipById.get(id)
+      const value = row ? (row as unknown as Record<string, unknown>)[field] : null
+      if (value !== null && value !== undefined) return value
+    }
+    return null
+  }
+
+  // 剧集 / 季自身缺失的元数据沿 自身 → 季 → 剧集 回退
+  const ipNode: ShardIpNode[] = ipRows.map((row) => {
+    const inherits = row.kind === 'episode' || row.kind === 'season'
+    return {
+      id: row.id,
+      kind: row.kind,
+      content_type: row.content_type,
+      zh_name: row.title,
+      foreign_name: inherits ? (effective(row.id, 'foreign_name') as string | null) : row.foreign_name,
+      poster: inherits ? (effective(row.id, 'poster') as string | null) : row.poster,
+      num: row.num,
+      is_character: row.is_character,
+      year: inherits ? (effective(row.id, 'year') as number | null) : row.year,
+      overview: inherits ? (effective(row.id, 'overview') as string | null) : row.overview,
+      air_date: row.air_date,
+    }
+  })
+  // 人物（演员/角色/导演/作者/歌手）在分片里是 kind='person' 的节点
+  const personNodes = (
+    db.prepare('SELECT id, name, is_character FROM library_person ORDER BY id').all() as unknown as {
+      id: string
+      name: string
+      is_character: number
+    }[]
+  ).map<ShardIpNode>((p) => ({
+    id: p.id,
+    kind: 'person',
+    content_type: null,
+    zh_name: p.name,
+    foreign_name: null,
+    poster: null,
+    num: null,
+    is_character: p.is_character,
+    year: null,
+    overview: null,
+    air_date: null,
+  }))
+  ipNode.push(...personNodes)
+  ipNode.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+
+  const edgeSeen = new Set<string>()
+  const ipEdge: Array<Record<string, unknown>> = []
+  const pushEdge = (parentId: string, childId: string, relation: string, ord: number) => {
+    const k = `${parentId}|${childId}|${relation}`
+    if (edgeSeen.has(k)) return
+    edgeSeen.add(k)
+    ipEdge.push({ parent_id: parentId, child_id: childId, relation, ord })
+  }
+  for (const e of edgeRows) pushEdge(e.parent_id, e.child_id, e.relation, e.ord)
+
+  const personEdges = new Map<string, Array<{ child_id: string; ord: number }>>()
+  const credits = db
+    .prepare("SELECT ip_id, person_id, role, ord FROM library_credit WHERE role IN ('director','voicer') ORDER BY ip_id, ord")
+    .all() as unknown as { ip_id: string; person_id: string; role: string; ord: number }[]
+  for (const c of credits) {
+    const relation = c.role === 'director' ? 'ip_director' : 'ip_voicer'
+    const key = `${c.ip_id}|${relation}`
+    const list = personEdges.get(key) ?? []
+    list.push({ child_id: c.person_id, ord: c.ord })
+    personEdges.set(key, list)
+  }
+  for (const [key, entries] of personEdges) {
+    const sep = key.lastIndexOf('|')
+    const ipId = key.slice(0, sep)
+    const relation = key.slice(sep + 1)
+    for (const e of entries) pushEdge(ipId, e.child_id, relation, e.ord)
+  }
+  for (const row of ipRows) {
+    if (row.kind !== 'episode' && row.kind !== 'season') continue
+    for (const relation of ['ip_director', 'ip_voicer']) {
+      if (personEdges.has(`${row.id}|${relation}`)) continue
+      for (const parentId of parentsOf(row.id)) {
+        const inherited = personEdges.get(`${parentId}|${relation}`)
+        if (inherited && inherited.length > 0) {
+          for (const e of inherited) pushEdge(row.id, e.child_id, relation, e.ord)
+          break
+        }
+      }
+    }
+  }
+
+  const castRows = db
     .prepare('SELECT id, ip_id, character_id, actor_id, role, ord FROM library_cast_pair ORDER BY id')
-    .all()
+    .all() as unknown as CastPairRow[]
+  const castByIp = new Map<string, CastPairRow[]>()
+  for (const row of castRows) {
+    const list = castByIp.get(row.ip_id) ?? []
+    list.push(row)
+    castByIp.set(row.ip_id, list)
+  }
+  const castPair: Array<Record<string, unknown>> = castRows.map((r) => ({ ...r }))
+  for (const row of ipRows) {
+    if (row.kind !== 'episode' && row.kind !== 'season') continue
+    if ((castByIp.get(row.id) ?? []).length > 0) continue
+    for (const parentId of parentsOf(row.id)) {
+      const inherited = castByIp.get(parentId)
+      if (inherited && inherited.length > 0) {
+        for (const r of inherited) {
+          const id = 'cp_inh_' + createHash('sha256').update(`${row.id}|${r.id}`).digest('hex').slice(0, 24)
+          castPair.push({ id, ip_id: row.id, character_id: r.character_id, actor_id: r.actor_id, role: r.role, ord: r.ord })
+        }
+        break
+      }
+    }
+  }
+
   const tag = db.prepare('SELECT id, zh_name, foreign_name FROM library_tag ORDER BY id').all()
   const material = db
     .prepare(
