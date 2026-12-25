@@ -2948,3 +2948,44 @@ textarea.ant-input {
   background: var(--red-soft);
   border-color: transparent;
 }
+
+/* ---------- antd 覆写层：抓取页页签 / 提示条 / 抽屉布局 ---------- */
+.crawler-tabs .ant-tabs .ant-tabs-nav {
+  padding: 10px 20px 0;
+}
+
+.crawler-tabs .ant-tabs .ant-tabs-tab .count {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 11px;
+  margin-left: 5px;
+  color: var(--text-3);
+}
+
+.crawler-tabs .ant-tabs .ant-tabs-tab-active .count {
+  color: var(--cyan);
+}
+
+.banner .ant-alert,
+.error .ant-alert {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.ant-drawer .ant-drawer-body .drawer-body {
+  flex: none;
+  padding: 0;
+  overflow: visible;
+}
+
+.ant-drawer .ant-drawer-header .drawer-head {
+  padding: 0;
+  border-bottom: 0;
+}
+
+.ant-drawer .ant-drawer-footer .drawer-foot {
+  padding: 0;
+  border-top: 0;
+}

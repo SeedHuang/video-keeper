@@ -1,6 +1,23 @@
 // src/pages/crawler/index.tsx
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { cloneElement, isValidElement, useCallback, useEffect, useRef, useState } from 'react'
+import type { HTMLAttributes, ReactElement, ReactNode } from 'react'
 import { Link, useSearchParams } from '@umijs/max'
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Drawer,
+  Empty,
+  Input,
+  Modal,
+  Pagination,
+  Progress,
+  Select,
+  Skeleton,
+  Table,
+  Tabs,
+} from 'antd'
+import type { TableColumnsType, TableProps } from 'antd'
 import { api } from '@/services/api'
 import { usePolling } from '@/hooks/usePolling'
 import type { KeeperBridge } from '@/types/keeper'
@@ -21,12 +38,14 @@ export function resolveCrawlerTab(raw: string | null): CrawlerTab {
 }
 
 type Row = Record<string, unknown>
+type RowSelection = NonNullable<TableProps<Row>['rowSelection']>
 
 const PAGE_SIZE = 20
 const CONFIDENCE_MIN = 0.8
 const RETRYABLE = new Set(['failed', 'no_match'])
 const MATCH_LABEL: Record<string, string> = { pending: '待确认', matched: '已匹配', confirmed: '已确认', rejected: '已忽略' }
 const JOB_ACTIVE = new Set(['running', 'queued', 'paused', 'failed', 'interrupted'])
+const TOAST_KEY = 'crawler-toast'
 
 interface Quota {
   remaining?: number
@@ -61,10 +80,7 @@ interface PromptOpts {
   okText?: string
 }
 
-interface ToastState {
-  text: string
-  kind: 'ok' | 'warn' | 'error'
-}
+type ToastKind = 'ok' | 'warn' | 'error'
 
 type ModalState =
   | { kind: 'confirm'; title: string; message: string; okText: string; danger: boolean; resolve: (ok: boolean) => void }
@@ -97,6 +113,16 @@ function asNumber(value: unknown, fallback = 0): number {
 
 function asRow(value: unknown): Row {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {}
+}
+
+function rowTestId(row: Row): string {
+  return `crawler.row.${asString(row.id)}`
+}
+
+/** 把 antd 自带的表头全选复选框贴上旧页锚点（不替换 antd 的 checked/indeterminate/onChange） */
+function withSelectAllTestId(node: ReactNode, testid: string): ReactNode {
+  if (!isValidElement(node)) return node
+  return cloneElement(node as ReactElement<{ 'data-testid'?: string }>, { 'data-testid': testid })
 }
 
 function NameCell({ title, year, meta = '' }: { title: string; year?: unknown; meta?: string }) {
@@ -150,31 +176,29 @@ function Pager({
   pageSize: number
   onChange: (page: number) => void
 }) {
-  const pages = Math.max(1, Math.ceil(total / pageSize))
   return (
     <div className="pager" data-testid={testid} hidden={total <= pageSize}>
-      <button type="button" className="btn sm ghost" disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        上一页
-      </button>
-      <span className="pager-info">
-        第 {page} / {pages} 页 · 共 {total} 条
-      </span>
-      <button type="button" className="btn sm ghost" disabled={page >= pages} onClick={() => onChange(page + 1)}>
-        下一页
-      </button>
+      <Pagination
+        current={page}
+        pageSize={pageSize}
+        total={total}
+        showSizeChanger={false}
+        showTotal={(count) => `共 ${count} 条`}
+        onChange={onChange}
+      />
     </div>
   )
 }
 
 export default function Crawler() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { message } = AntdApp.useApp()
   const tab = resolveCrawlerTab(searchParams.get('tab'))
 
   const aliveRef = useRef(true)
   const overviewSeq = useRef(0)
   const sidecarDownRef = useRef(false)
   const tokenMissingRef = useRef<boolean | null>(null)
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [overview, setOverview] = useState<CrawlerOverview | null>(null)
   const [sidecarDown, setSidecarDown] = useState(false)
@@ -205,7 +229,6 @@ export default function Crawler() {
   const [sourcesPage, setSourcesPage] = useState(1)
   const [sourcesLoaded, setSourcesLoaded] = useState(false)
 
-  const [toast, setToast] = useState<ToastState | null>(null)
   const [modal, setModal] = useState<ModalState | null>(null)
 
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -219,20 +242,23 @@ export default function Crawler() {
   // 闭包里读最新值用（延时/异步回调不重读渲染期闭包）
   tokenMissingRef.current = tokenMissing
 
-  const showToast = useCallback((text: string, kind: ToastState['kind'] = 'ok') => {
-    setToast({ text, kind })
-    if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = setTimeout(() => {
-      setToast(null)
-      toastTimerRef.current = null
-    }, 2600)
-  }, [])
+  const showToast = useCallback(
+    (text: string, kind: ToastKind = 'ok') => {
+      message.open({
+        content: text,
+        type: kind === 'error' ? 'error' : kind === 'warn' ? 'warning' : 'success',
+        key: TOAST_KEY,
+        duration: 2.6,
+      })
+    },
+    [message],
+  )
 
   useEffect(
     () => () => {
-      if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
+      message.destroy(TOAST_KEY)
     },
-    [],
+    [message],
   )
 
   async function loadOverview(): Promise<{ ok: boolean; tokenMissing: boolean }> {
@@ -487,36 +513,8 @@ export default function Crawler() {
 
   // ---------- 选中状态 ----------
 
-  function toggleJobs(id: string): void {
-    setJobsSelected((prev) => (prev.includes(id) ? prev.filter((key) => key !== id) : [...prev, id]))
-  }
-
-  function togglePending(id: string): void {
-    setPendingSelected((prev) => (prev.includes(id) ? prev.filter((key) => key !== id) : [...prev, id]))
-  }
-
-  function toggleSubs(id: string): void {
-    setSubsSelected((prev) => (prev.includes(id) ? prev.filter((key) => key !== id) : [...prev, id]))
-  }
-
   function unselectPending(id: string): void {
     setPendingSelected((prev) => prev.filter((key) => key !== id))
-  }
-
-  const jobsAllSelected = jobs.length > 0 && jobs.every((row) => jobsSelected.includes(asString(row.id)))
-  const pendingAllSelected = pending.length > 0 && pending.every((row) => pendingSelected.includes(asString(row.id)))
-  const subsAllSelected = subs.length > 0 && subs.every((row) => subsSelected.includes(asString(row.id)))
-
-  function toggleJobsAll(): void {
-    setJobsSelected(jobsAllSelected ? [] : jobs.map((row) => asString(row.id)).filter((id) => id !== ''))
-  }
-
-  function togglePendingAll(): void {
-    setPendingSelected(pendingAllSelected ? [] : pending.map((row) => asString(row.id)).filter((id) => id !== ''))
-  }
-
-  function toggleSubsAll(): void {
-    setSubsSelected(subsAllSelected ? [] : subs.map((row) => asString(row.id)).filter((id) => id !== ''))
   }
 
   const jobsSelectedRows = jobs.filter((row) => jobsSelected.includes(asString(row.id)))
@@ -555,6 +553,10 @@ export default function Crawler() {
         ? `剩余 0 / ${quota.limitPerMin ?? '—'} 次/分钟 · ${mm}:${ss} 后重置 · 配额已用完，稍后重试`
         : `剩余 ${quota.remaining ?? '—'} / ${quota.limitPerMin ?? '—'} 次/分钟 · ${mm}:${ss} 后重置`
   }
+  const quotaPercent =
+    quota === null || typeof quota.limitPerMin !== 'number' || quota.limitPerMin <= 0
+      ? 0
+      : Math.max(0, Math.min(100, Math.round(((quota.remaining ?? 0) / quota.limitPerMin) * 100)))
 
   // ---------- 任务行操作 / 批量 ----------
 
@@ -968,6 +970,257 @@ export default function Crawler() {
     }
   }
 
+  // ---------- antd 表格列 / 受控勾选 ----------
+
+  const keysToStrings = (keys: readonly unknown[]): string[] =>
+    keys.map((key) => String(key)).filter((key) => key !== '')
+
+  const jobsSelection: RowSelection = {
+    selectedRowKeys: jobsSelected,
+    onChange: (keys) => setJobsSelected(keysToStrings(keys)),
+    columnWidth: 28,
+  }
+
+  const pendingSelection: RowSelection = {
+    selectedRowKeys: pendingSelected,
+    onChange: (keys) => setPendingSelected(keysToStrings(keys)),
+    columnWidth: 28,
+  }
+
+  const subsSelection: RowSelection = {
+    selectedRowKeys: subsSelected,
+    onChange: (keys) => setSubsSelected(keysToStrings(keys)),
+    columnWidth: 28,
+    columnTitle: (node: ReactNode) => withSelectAllTestId(node, 'crawler.select-all'),
+  }
+
+  const rowProps = (row: Row): HTMLAttributes<HTMLTableRowElement> =>
+    ({ 'data-testid': rowTestId(row) }) as HTMLAttributes<HTMLTableRowElement>
+
+  const jobsColumns: TableColumnsType<Row> = [
+    {
+      title: '任务',
+      key: 'job',
+      render: (_: unknown, job: Row) => asString(job.id),
+    },
+    {
+      title: '来源',
+      key: 'source',
+      render: (_: unknown, job: Row) => asString(job.sourceId) || '—',
+    },
+    {
+      title: '状态',
+      key: 'state',
+      render: (_: unknown, job: Row) => {
+        const state = asString(job.state)
+        const error = asString(job.error)
+        return (
+          <>
+            {state}
+            {(state === 'paused' || state === 'failed') && error !== '' ? (
+              <>
+                <div className="muted">已自动暂停：连续失败 5 次</div>
+                <div className="muted">{error}</div>
+              </>
+            ) : null}
+          </>
+        )
+      },
+    },
+    {
+      title: '进度',
+      key: 'progress',
+      align: 'right',
+      className: 'num',
+      render: (_: unknown, job: Row) =>
+        `${asString(job.doneItems, '0')}/${job.totalItems === null || job.totalItems === undefined ? '—' : asString(job.totalItems)}`,
+    },
+    {
+      title: '创建时间',
+      key: 'createdAt',
+      render: (_: unknown, job: Row) => (typeof job.createdAt === 'number' ? new Date(job.createdAt).toLocaleString() : '—'),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      render: (_: unknown, job: Row) => {
+        const id = asString(job.id)
+        const state = asString(job.state)
+        if (!JOB_ACTIVE.has(state)) return <span className="muted">—</span>
+        return (
+          <div className="ops">
+            {state === 'running' || state === 'queued' ? (
+              <Button size="small" autoInsertSpace={false} onClick={() => void actOnJob(id, 'pause')}>
+                暂停
+              </Button>
+            ) : null}
+            {state === 'paused' ? (
+              <Button size="small" autoInsertSpace={false} onClick={() => void actOnJob(id, 'resume')}>
+                继续
+              </Button>
+            ) : null}
+            {state === 'failed' || state === 'interrupted' ? (
+              <Button size="small" autoInsertSpace={false} onClick={() => void actOnJob(id, 'retry')}>
+                重试
+              </Button>
+            ) : null}
+            {state === 'running' || state === 'queued' || state === 'paused' ? (
+              <Button size="small" autoInsertSpace={false} danger onClick={() => void actOnJob(id, 'cancel')}>
+                取消
+              </Button>
+            ) : null}
+          </div>
+        )
+      },
+    },
+  ]
+
+  const pendingColumns: TableColumnsType<Row> = [
+    {
+      title: '标题',
+      key: 'title',
+      render: (_: unknown, row: Row) => (
+        <NameCell title={asString(row.title) || '—'} year={row.year} meta={asString(row.sourceUrl)} />
+      ),
+    },
+    {
+      title: '匹配作品',
+      key: 'matchedIpId',
+      render: (_: unknown, row: Row) => asString(row.matchedIpId) || '—',
+    },
+    {
+      title: '导演 / 演员',
+      key: 'people',
+      render: (_: unknown, row: Row) => peopleCell(row),
+    },
+    {
+      title: '置信度',
+      key: 'confidence',
+      align: 'right',
+      className: 'num',
+      render: (_: unknown, row: Row) => confidenceCell(row),
+    },
+    {
+      title: '状态',
+      key: 'matchStatus',
+      render: (_: unknown, row: Row) => MATCH_LABEL[asString(row.matchStatus)] ?? (asString(row.matchStatus) || '—'),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      render: (_: unknown, row: Row) => {
+        const id = asString(row.id)
+        if (row.failed === true) {
+          return <span className="muted">抓取失败：{asString(row.error)}</span>
+        }
+        return (
+          <div className="ops">
+            <Button size="small" autoInsertSpace={false} onClick={() => void confirmOneResult(id)}>
+              确认
+            </Button>
+            <Button size="small" autoInsertSpace={false} onClick={() => void rejectOneResult(id)}>
+              忽略
+            </Button>
+            <Button size="small" autoInsertSpace={false} danger onClick={() => void deleteOneResult(id)}>
+              删除
+            </Button>
+          </div>
+        )
+      },
+    },
+  ]
+
+  const subsColumns: TableColumnsType<Row> = [
+    {
+      title: '作品',
+      key: 'ip',
+      render: (_: unknown, row: Row) => asString(row.ip_id) || '—',
+    },
+    {
+      title: '状态',
+      key: 'state',
+      render: (_: unknown, row: Row) => asString(row.state),
+    },
+    {
+      title: '尝试',
+      key: 'attempts',
+      align: 'right',
+      className: 'num',
+      render: (_: unknown, row: Row) => asString(row.attempts, '0'),
+    },
+    {
+      title: '原因',
+      key: 'error',
+      render: (_: unknown, row: Row) => asString(row.error) || '—',
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      render: (_: unknown, row: Row) => {
+        const id = asString(row.id)
+        const state = asString(row.state)
+        if (!RETRYABLE.has(state)) return <span className="muted">—</span>
+        return (
+          <Button
+            size="small"
+            autoInsertSpace={false}
+            data-testid={`crawler.retry.${id}`}
+            onClick={() => void retrySubtitle(id)}
+          >
+            重试
+          </Button>
+        )
+      },
+    },
+  ]
+
+  const sourceColumns: TableColumnsType<Row> = [
+    {
+      title: '名称 / ID',
+      key: 'name',
+      render: (_: unknown, row: Row) => <NameCell title={asString(row.name)} meta={asString(row.id)} />,
+    },
+    {
+      title: '引擎',
+      key: 'engine',
+      render: (_: unknown, row: Row) => asString(row.engine),
+    },
+    {
+      title: '匹配',
+      key: 'match',
+      render: (_: unknown, row: Row) => asString(row.match) || '—',
+    },
+    {
+      title: '状态',
+      key: 'enabled',
+      render: (_: unknown, row: Row) =>
+        row.enabled === true ? <span className="badge green">启用</span> : <span className="badge">停用</span>,
+    },
+    {
+      title: '版本',
+      key: 'version',
+      render: (_: unknown, row: Row) => `${asString(row.form) || 'v1'} · 修订 ${asString(row.version)}`,
+    },
+    {
+      title: '更新时间',
+      key: 'updatedAt',
+      render: (_: unknown, row: Row) =>
+        row.updatedAt === null || row.updatedAt === undefined ? '—' : asString(row.updatedAt),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      render: (_: unknown, row: Row) => {
+        const id = asString(row.id)
+        return (
+          <Link className="linkbtn" to={`/recipes?id=${encodeURIComponent(id)}`}>
+            编辑
+          </Link>
+        )
+      },
+    },
+  ]
+
   const sourcesPageItems = sourcesAll.slice((sourcesPage - 1) * PAGE_SIZE, sourcesPage * PAGE_SIZE)
   const sourcesPages = Math.max(1, Math.ceil(sourcesTotal / PAGE_SIZE))
   const safeSourcesPage = Math.min(Math.max(1, sourcesPage), sourcesPages)
@@ -980,19 +1233,18 @@ export default function Crawler() {
             <h1>抓取</h1>
           </div>
           <div className="top-actions">
-            <button
-              type="button"
-              className="btn ghost"
+            <Button
+              autoInsertSpace={false}
               data-testid="crawler.bulk-action"
               data-bulk="jobs"
               hidden={!(tab === 'jobs' && jobsSelectedRows.length > 0)}
               onClick={() => void deleteSelectedJobs()}
             >
               删除选中（{jobsSelectedRows.length}）
-            </button>
-            <button
-              type="button"
-              className="btn"
+            </Button>
+            <Button
+              type="primary"
+              autoInsertSpace={false}
               data-testid="crawler.bulk-confirm"
               data-bulk="pending"
               hidden={tab !== 'pending'}
@@ -1001,10 +1253,9 @@ export default function Crawler() {
               onClick={() => void confirmSelectedPending()}
             >
               批量确认
-            </button>
-            <button
-              type="button"
-              className="btn ghost"
+            </Button>
+            <Button
+              autoInsertSpace={false}
               data-testid="crawler.bulk-delete"
               data-bulk="pending"
               hidden={tab !== 'pending'}
@@ -1012,10 +1263,10 @@ export default function Crawler() {
               onClick={() => void deleteSelectedPending()}
             >
               删除选中
-            </button>
-            <button
-              type="button"
-              className="btn"
+            </Button>
+            <Button
+              type="primary"
+              autoInsertSpace={false}
               data-testid="crawler.subtitle-bulk"
               data-bulk="subtitles"
               hidden={tab !== 'subtitles'}
@@ -1023,10 +1274,9 @@ export default function Crawler() {
               onClick={() => void bulkAddSubtitles()}
             >
               批量补
-            </button>
-            <button
-              type="button"
-              className="btn ghost"
+            </Button>
+            <Button
+              autoInsertSpace={false}
               data-testid="crawler.subtitle-retry"
               data-bulk="subtitles"
               hidden={tab !== 'subtitles'}
@@ -1034,50 +1284,69 @@ export default function Crawler() {
               onClick={() => void bulkRetrySubtitles()}
             >
               <span data-testid="crawler.bulk-retry">重试</span>
-            </button>
-            <button type="button" className="btn ghost" data-testid="crawler.refresh" onClick={() => void refreshAll()}>
+            </Button>
+            <Button autoInsertSpace={false} data-testid="crawler.refresh" onClick={() => void refreshAll()}>
               刷新
-            </button>
-            <button type="button" className="btn primary" data-testid="crawler.new-job" onClick={() => void openJobDrawer()}>
+            </Button>
+            <Button
+              type="primary"
+              autoInsertSpace={false}
+              data-testid="crawler.new-job"
+              onClick={() => void openJobDrawer()}
+            >
               新建抓取
-            </button>
+            </Button>
             <Link className="btn ghost" to="/recipes">
               配方库
             </Link>
           </div>
         </header>
 
-        <p className="banner" data-testid="crawler.sidecar-down" hidden={!sidecarDown}>
-          抓取服务未启动：请稍后重试或重启应用
-        </p>
+        <div className="banner" data-testid="crawler.sidecar-down" hidden={!sidecarDown}>
+          <Alert type="error" showIcon message="抓取服务未启动：请稍后重试或重启应用" />
+        </div>
 
         <div data-testid="crawler.tab" data-tab={tab}>
-          <div className="tabs" role="tablist" data-testid="crawler.tabs">
-            {TABS.map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                tabIndex={tab === key ? 0 : -1}
-                className={`tab${tab === key ? ' on active' : ''}`}
-                data-tab={key}
-                data-testid={`crawler.tab.${key}`}
-                onClick={() => switchTab(key)}
-              >
-                {TAB_LABEL[key]} <span className="count" data-count={countText(key)}>{countText(key)}</span>
-              </button>
-            ))}
+          <div className="crawler-tabs" data-testid="crawler.tabs">
+            <Tabs
+              activeKey={tab}
+              animated={false}
+              onChange={(key) => switchTab(key as CrawlerTab)}
+              items={TABS.map((key) => ({
+                key,
+                label: (
+                  <span data-testid={`crawler.tab.${key}`} data-tab={key} onClick={() => switchTab(key)}>
+                    {TAB_LABEL[key]}{' '}
+                    <span className="count" data-count={countText(key)}>
+                      {countText(key)}
+                    </span>
+                  </span>
+                ),
+              }))}
+            />
           </div>
         </div>
 
-        <div className={`quota${quota !== null && quota.remaining === 0 ? ' warn' : ''}`} data-testid="crawler.quota-bar" hidden={!showQuota}>
+        <div
+          className={`quota${quota !== null && quota.remaining === 0 ? ' warn' : ''}`}
+          data-testid="crawler.quota-bar"
+          hidden={!showQuota}
+        >
           <span>配额</span>
           <span className="pill">
             <b data-testid="crawler.quota-remaining">{quotaRemainingText}</b>/
             <b data-testid="crawler.quota-limit">{quotaLimitText}</b>
           </span>
-          <span className="reset" data-testid="crawler.quota-text">{quotaText}</span>
+          <Progress
+            percent={quotaPercent}
+            showInfo={false}
+            size={['100%', 4]}
+            status={quota !== null && quota.remaining === 0 ? 'exception' : 'normal'}
+            style={{ flex: 1 }}
+          />
+          <span className="reset" data-testid="crawler.quota-text">
+            {quotaText}
+          </span>
         </div>
 
         <section
@@ -1086,104 +1355,39 @@ export default function Crawler() {
           hidden={tab !== 'jobs'}
           style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'auto' }}
         >
-          <p className="skeleton" data-testid="crawler.jobs-skeleton" hidden={jobsLoaded || sidecarDown || jobsFailed}>
-            正在加载任务…
-          </p>
+          <div
+            className="skeleton"
+            data-testid="crawler.jobs-skeleton"
+            hidden={jobsLoaded || sidecarDown || jobsFailed}
+          >
+            <Skeleton active title={false} paragraph={{ rows: 1 }} />
+            <span>正在加载任务…</span>
+          </div>
           <div className={`error${jobsErrorVisible ? ' show' : ''}`} data-testid="crawler.jobs-error">
-            抓取服务没有响应。
-            <button type="button" className="btn sm ghost" data-testid="crawler.jobs-retry" onClick={() => void refreshAll()}>
-              重试
-            </button>
+            <Alert
+              type="error"
+              showIcon
+              message="抓取服务没有响应。"
+              action={
+                <Button size="small" autoInsertSpace={false} data-testid="crawler.jobs-retry" onClick={() => void refreshAll()}>
+                  重试
+                </Button>
+              }
+            />
           </div>
           <div data-testid="crawler.table-jobs">
-            <table>
-              <thead>
-                <tr>
-                  <th className="sel">
-                    <input
-                      type="checkbox"
-                      aria-label="全选"
-                      checked={jobsAllSelected}
-                      ref={(el) => {
-                        if (el !== null) el.indeterminate = jobsSelected.length > 0 && !jobsAllSelected
-                      }}
-                      onChange={toggleJobsAll}
-                    />
-                  </th>
-                  <th>任务</th>
-                  <th>来源</th>
-                  <th>状态</th>
-                  <th className="num">进度</th>
-                  <th>创建时间</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobs.map((job) => {
-                  const id = asString(job.id)
-                  const state = asString(job.state)
-                  const error = asString(job.error)
-                  const selected = jobsSelected.includes(id)
-                  const hasActions = JOB_ACTIVE.has(state)
-                  return (
-                    <tr key={id} data-testid={`crawler.row.${id}`} className={selected ? 'sel' : undefined}>
-                      <td className="sel">
-                        <input
-                          type="checkbox"
-                          aria-label="选择"
-                          checked={selected}
-                          onChange={() => toggleJobs(id)}
-                        />
-                      </td>
-                      <td>{id}</td>
-                      <td>{asString(job.sourceId) || '—'}</td>
-                      <td>
-                        {state}
-                        {(state === 'paused' || state === 'failed') && error !== '' ? (
-                          <>
-                            <div className="muted">已自动暂停：连续失败 5 次</div>
-                            <div className="muted">{error}</div>
-                          </>
-                        ) : null}
-                      </td>
-                      <td className="num">{`${asString(job.doneItems, '0')}/${job.totalItems === null || job.totalItems === undefined ? '—' : asString(job.totalItems)}`}</td>
-                      <td>{typeof job.createdAt === 'number' ? new Date(job.createdAt).toLocaleString() : '—'}</td>
-                      <td>
-                        {hasActions ? (
-                          <div className="ops">
-                            {state === 'running' || state === 'queued' ? (
-                              <button type="button" className="btn sm ghost" onClick={() => void actOnJob(id, 'pause')}>
-                                暂停
-                              </button>
-                            ) : null}
-                            {state === 'paused' ? (
-                              <button type="button" className="btn sm ghost" onClick={() => void actOnJob(id, 'resume')}>
-                                继续
-                              </button>
-                            ) : null}
-                            {state === 'failed' || state === 'interrupted' ? (
-                              <button type="button" className="btn sm ghost" onClick={() => void actOnJob(id, 'retry')}>
-                                重试
-                              </button>
-                            ) : null}
-                            {state === 'running' || state === 'queued' || state === 'paused' ? (
-                              <button type="button" className="btn sm danger" onClick={() => void actOnJob(id, 'cancel')}>
-                                取消
-                              </button>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            <p className="empty" hidden={jobs.length > 0 || !jobsLoaded}>
-              还没有抓取任务
-            </p>
+            <Table<Row>
+              rowKey={(row) => asString(row.id)}
+              columns={jobsColumns}
+              dataSource={jobs}
+              pagination={false}
+              locale={{ emptyText: null }}
+              rowSelection={jobsSelection}
+              onRow={rowProps}
+            />
+            <div className="empty" hidden={jobs.length > 0 || !jobsLoaded}>
+              <Empty image={false} description="还没有抓取任务" />
+            </div>
           </div>
           <Pager
             testid="crawler.pager-jobs"
@@ -1204,75 +1408,18 @@ export default function Crawler() {
           style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'auto' }}
         >
           <div data-testid="crawler.table-pending">
-            <table>
-              <thead>
-                <tr>
-                  <th className="sel">
-                    <input
-                      type="checkbox"
-                      aria-label="全选"
-                      checked={pendingAllSelected}
-                      ref={(el) => {
-                        if (el !== null) el.indeterminate = pendingSelected.length > 0 && !pendingAllSelected
-                      }}
-                      onChange={togglePendingAll}
-                    />
-                  </th>
-                  <th>标题</th>
-                  <th>匹配作品</th>
-                  <th>导演 / 演员</th>
-                  <th className="num">置信度</th>
-                  <th>状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pending.map((row) => {
-                  const id = asString(row.id)
-                  const selected = pendingSelected.includes(id)
-                  const failed = row.failed === true
-                  return (
-                    <tr key={id} data-testid={`crawler.row.${id}`} className={selected ? 'sel' : undefined}>
-                      <td className="sel">
-                        <input
-                          type="checkbox"
-                          aria-label="选择"
-                          checked={selected}
-                          onChange={() => togglePending(id)}
-                        />
-                      </td>
-                      <td>
-                        <NameCell title={asString(row.title) || '—'} year={row.year} meta={asString(row.sourceUrl)} />
-                      </td>
-                      <td>{asString(row.matchedIpId) || '—'}</td>
-                      <td>{peopleCell(row)}</td>
-                      <td className="num">{confidenceCell(row)}</td>
-                      <td>{MATCH_LABEL[asString(row.matchStatus)] ?? (asString(row.matchStatus) || '—')}</td>
-                      <td>
-                        {failed ? (
-                          <span className="muted">抓取失败：{asString(row.error)}</span>
-                        ) : (
-                          <div className="ops">
-                            <button type="button" className="btn sm" onClick={() => void confirmOneResult(id)}>
-                              确认
-                            </button>
-                            <button type="button" className="btn sm ghost" onClick={() => void rejectOneResult(id)}>
-                              忽略
-                            </button>
-                            <button type="button" className="btn sm danger" onClick={() => void deleteOneResult(id)}>
-                              删除
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            <p className="empty" hidden={pending.length > 0 || !pendingLoaded}>
-              没有待确认的结果
-            </p>
+            <Table<Row>
+              rowKey={(row) => asString(row.id)}
+              columns={pendingColumns}
+              dataSource={pending}
+              pagination={false}
+              locale={{ emptyText: null }}
+              rowSelection={pendingSelection}
+              onRow={rowProps}
+            />
+            <div className="empty" hidden={pending.length > 0 || !pendingLoaded}>
+              <Empty image={false} description="没有待确认的结果" />
+            </div>
           </div>
           <Pager
             testid="crawler.pager-pending"
@@ -1299,81 +1446,39 @@ export default function Crawler() {
             aria-disabled="true"
             style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}
           >
-            <p className="hintline">字幕能力未配置 token，补字幕会全部跳过。</p>
+            <Alert type="warning" showIcon message="字幕能力未配置 token，补字幕会全部跳过。" />
             <div className="chips">
-              <button type="button" className="btn primary" data-testid="crawler.go-settings" onClick={() => void configureToken()}>
+              <Button
+                type="primary"
+                autoInsertSpace={false}
+                data-testid="crawler.go-settings"
+                onClick={() => void configureToken()}
+              >
                 去设置
-              </button>
-              <button type="button" className="btn ghost" data-testid="crawler.skip-subtitles" onClick={() => switchTab('jobs')}>
+              </Button>
+              <Button
+                autoInsertSpace={false}
+                data-testid="crawler.skip-subtitles"
+                onClick={() => switchTab('jobs')}
+              >
                 暂不补字幕
-              </button>
+              </Button>
             </div>
           </section>
           <div data-testid="crawler.subtitle-content" hidden={blocked}>
             <div data-testid="crawler.table-subtitles">
-              <table>
-                <thead>
-                  <tr>
-                    <th className="sel">
-                      <input
-                        type="checkbox"
-                        aria-label="全选"
-                        data-testid="crawler.select-all"
-                        checked={subsAllSelected}
-                        ref={(el) => {
-                          if (el !== null) el.indeterminate = subsSelected.length > 0 && !subsAllSelected
-                        }}
-                        onChange={toggleSubsAll}
-                      />
-                    </th>
-                    <th>作品</th>
-                    <th>状态</th>
-                    <th className="num">尝试</th>
-                    <th>原因</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {subs.map((row) => {
-                    const id = asString(row.id)
-                    const state = asString(row.state)
-                    const selected = subsSelected.includes(id)
-                    return (
-                      <tr key={id} data-testid={`crawler.row.${id}`} className={selected ? 'sel' : undefined}>
-                        <td className="sel">
-                          <input
-                            type="checkbox"
-                            aria-label="选择"
-                            checked={selected}
-                            onChange={() => toggleSubs(id)}
-                          />
-                        </td>
-                        <td>{asString(row.ip_id) || '—'}</td>
-                        <td>{state}</td>
-                        <td className="num">{asString(row.attempts, '0')}</td>
-                        <td>{asString(row.error) || '—'}</td>
-                        <td>
-                          {RETRYABLE.has(state) ? (
-                            <button
-                              type="button"
-                              className="btn sm ghost"
-                              data-testid={`crawler.retry.${id}`}
-                              onClick={() => void retrySubtitle(id)}
-                            >
-                              重试
-                            </button>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-              <p className="empty" hidden={subs.length > 0 || !subsLoaded}>
-                还没有字幕任务
-              </p>
+              <Table<Row>
+                rowKey={(row) => asString(row.id)}
+                columns={subsColumns}
+                dataSource={subs}
+                pagination={false}
+                locale={{ emptyText: null }}
+                rowSelection={subsSelection}
+                onRow={rowProps}
+              />
+              <div className="empty" hidden={subs.length > 0 || !subsLoaded}>
+                <Empty image={false} description="还没有字幕任务" />
+              </div>
             </div>
             <Pager
               testid="crawler.pager-subtitles"
@@ -1395,44 +1500,17 @@ export default function Crawler() {
           style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'auto' }}
         >
           <div data-testid="crawler.table-sources">
-            <table>
-              <thead>
-                <tr>
-                  <th>名称 / ID</th>
-                  <th>引擎</th>
-                  <th>匹配</th>
-                  <th>状态</th>
-                  <th>版本</th>
-                  <th>更新时间</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sourcesPageItems.map((row) => {
-                  const id = asString(row.id)
-                  return (
-                    <tr key={id} data-testid={`crawler.row.${id}`}>
-                      <td>
-                        <NameCell title={asString(row.name)} meta={id} />
-                      </td>
-                      <td>{asString(row.engine)}</td>
-                      <td>{asString(row.match) || '—'}</td>
-                      <td>{row.enabled === true ? <span className="badge green">启用</span> : <span className="badge">停用</span>}</td>
-                      <td>{`${asString(row.form) || 'v1'} · 修订 ${asString(row.version)}`}</td>
-                      <td>{row.updatedAt === null || row.updatedAt === undefined ? '—' : asString(row.updatedAt)}</td>
-                      <td>
-                        <Link className="linkbtn" to={`/recipes?id=${encodeURIComponent(id)}`}>
-                          编辑
-                        </Link>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            <p className="empty" hidden={sourcesPageItems.length > 0 || !sourcesLoaded}>
-              先添加抓取配方
-            </p>
+            <Table<Row>
+              rowKey={(row) => asString(row.id)}
+              columns={sourceColumns}
+              dataSource={sourcesPageItems}
+              pagination={false}
+              locale={{ emptyText: null }}
+              onRow={rowProps}
+            />
+            <div className="empty" hidden={sourcesPageItems.length > 0 || !sourcesLoaded}>
+              <Empty image={false} description="先添加抓取配方" />
+            </div>
           </div>
           <Pager
             testid="crawler.pager-sources"
@@ -1446,62 +1524,72 @@ export default function Crawler() {
           />
         </section>
 
-        <aside
-          className={`drawer${drawerOpen ? ' on' : ''}`}
-          data-testid="crawler.job-drawer"
-          role="dialog"
-          aria-modal="true"
-          aria-hidden={!drawerOpen}
-          hidden={!drawerOpen}
-          style={{ width: 440 }}
-        >
-          <div className="drawer-head">
-            <div>
-              <h3>新建抓取</h3>
-              <div className="s">选配方 → 填入口 → 干跑 → 提交</div>
+        <Drawer
+          open={drawerOpen}
+          onClose={closeJobDrawer}
+          forceRender
+          keyboard={false}
+          maskClosable={false}
+          closable={false}
+          width={440}
+          title={
+            <div className="drawer-head">
+              <div>
+                <h3>新建抓取</h3>
+                <div className="s">选配方 → 填入口 → 干跑 → 提交</div>
+              </div>
             </div>
-            <button type="button" className="btn sm ghost x" onClick={closeJobDrawer}>
+          }
+          extra={
+            <Button size="small" autoInsertSpace={false} onClick={closeJobDrawer}>
               关闭
-            </button>
-          </div>
-          <div className="drawer-body">
-            <div data-testid="crawler.fields-job">
-              <div className="field">
-                <label htmlFor="job-source">配方</label>
-                <div className="inp sel">
-                  <select
+            </Button>
+          }
+          footer={
+            <div className="drawer-foot">
+              <Button
+                type="primary"
+                autoInsertSpace={false}
+                data-testid="crawler.job-submit"
+                disabled={jobDraftId === null}
+                onClick={() => void submitJob()}
+              >
+                提交抓取
+              </Button>
+              <Button autoInsertSpace={false} data-testid="crawler.job-cancel" onClick={closeJobDrawer}>
+                取消
+              </Button>
+            </div>
+          }
+        >
+          <div className={drawerOpen ? 'drawer-panel on' : 'drawer-panel'} data-testid="crawler.job-drawer">
+            <div className="drawer-body">
+              <div data-testid="crawler.fields-job">
+                <div className="field">
+                  <label htmlFor="job-source">配方</label>
+                  <Select
                     id="job-source"
-                    value={jobSource}
+                    value={jobSource === '' ? undefined : jobSource}
+                    placeholder="（还没有配方）"
                     disabled={drawerSources.length === 0}
-                    onChange={(event) => {
-                      setJobSource(event.target.value)
-                      invalidateDraft('配方已改，需重新干跑')
-                    }}
-                  >
-                    {drawerSources.length === 0 ? (
-                      <option value="" disabled>
-                        （还没有配方）
-                      </option>
-                    ) : null}
-                    {drawerSources.map((row) => {
+                    style={{ width: '100%' }}
+                    options={drawerSources.map((row) => {
                       const id = asString(row.id)
                       const label = `${asString(row.name)}（${asString(row.form) || 'v1'} · 修订 ${asString(row.version)}）${row.enabled === true ? '' : ' · 停用'}`
-                      return (
-                        <option key={id} value={id}>
-                          {label}
-                        </option>
-                      )
+                      return { value: id, label }
                     })}
-                  </select>
+                    onChange={(value: string) => {
+                      setJobSource(value)
+                      invalidateDraft('配方已改，需重新干跑')
+                    }}
+                  />
+                  <p className="hintline" id="job-source-hint" hidden={drawerSources.length > 0}>
+                    还没有配方，先去配方库新建一个。
+                  </p>
                 </div>
-                <p className="hintline" id="job-source-hint" hidden={drawerSources.length > 0}>
-                  还没有配方，先去配方库新建一个。
-                </p>
-              </div>
-              <div className="field">
-                <label htmlFor="job-url">入口地址</label>
-                <div className="inp">
-                  <input
+                <div className="field">
+                  <label htmlFor="job-url">入口地址</label>
+                  <Input
                     id="job-url"
                     placeholder="https://example.com/list?page=1"
                     autoComplete="off"
@@ -1511,127 +1599,106 @@ export default function Crawler() {
                       invalidateDraft('入口已改，需重新干跑')
                     }}
                   />
+                  <p className="hintline">干跑最多取 5 条样本，不落库；干跑通过才能提交。</p>
                 </div>
-                <p className="hintline">干跑最多取 5 条样本，不落库；干跑通过才能提交。</p>
+              </div>
+              <div className="chips" style={{ marginTop: 10 }}>
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
+                  data-testid="crawler.job-dry"
+                  disabled={drawerSources.length === 0}
+                  onClick={() => void dryRunJob()}
+                >
+                  干跑
+                </Button>
+              </div>
+              <div
+                className={`vbox${jobResult !== null ? ' show' : ''}${jobResult?.state === 'ok' ? ' ok' : jobResult?.state === 'bad' ? ' bad' : ''}`}
+                data-testid="crawler.job-result"
+                style={{ marginTop: 10 }}
+              >
+                {jobResult?.state === 'running' ? '正在干跑…' : null}
+                {jobResult?.state === 'ok' ? (
+                  <>
+                    <div className="vt">{jobResult.title}</div>
+                    {jobResult.samples.map((sample, index) => (
+                      <div key={index}>
+                        {asString(sample.title)}{' '}
+                        {sample.year === null || sample.year === undefined ? '' : asString(sample.year)}
+                      </div>
+                    ))}
+                  </>
+                ) : null}
+                {jobResult?.state === 'bad' ? (
+                  <>
+                    <div className="vt">{jobResult.title}</div>
+                    {jobResult.list ? (
+                      <ul>
+                        {jobResult.lines.map((line, index) => (
+                          <li key={index}>{line}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div>{jobResult.lines[0] ?? ''}</div>
+                    )}
+                  </>
+                ) : null}
+              </div>
+              <div className={`error${jobError !== '' ? ' show' : ''}`} data-testid="crawler.job-error">
+                {jobError !== '' ? <Alert type="error" showIcon message={jobError} /> : null}
               </div>
             </div>
-            <div className="chips" style={{ marginTop: 10 }}>
-              <button
-                type="button"
-                className="btn sm ghost"
-                data-testid="crawler.job-dry"
-                disabled={drawerSources.length === 0}
-                onClick={() => void dryRunJob()}
-              >
-                干跑
-              </button>
-            </div>
-            <div
-              className={`vbox${jobResult !== null ? ' show' : ''}${jobResult?.state === 'ok' ? ' ok' : jobResult?.state === 'bad' ? ' bad' : ''}`}
-              data-testid="crawler.job-result"
-              style={{ marginTop: 10 }}
-            >
-              {jobResult?.state === 'running' ? '正在干跑…' : null}
-              {jobResult?.state === 'ok' ? (
-                <>
-                  <div className="vt">{jobResult.title}</div>
-                  {jobResult.samples.map((sample, index) => (
-                    <div key={index}>
-                      {asString(sample.title)}{' '}
-                      {sample.year === null || sample.year === undefined ? '' : asString(sample.year)}
-                    </div>
-                  ))}
-                </>
-              ) : null}
-              {jobResult?.state === 'bad' ? (
-                <>
-                  <div className="vt">{jobResult.title}</div>
-                  {jobResult.list ? (
-                    <ul>
-                      {jobResult.lines.map((line, index) => (
-                        <li key={index}>{line}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <div>{jobResult.lines[0] ?? ''}</div>
-                  )}
-                </>
-              ) : null}
-            </div>
-            <p className={`error${jobError !== '' ? ' show' : ''}`} data-testid="crawler.job-error">
-              {jobError}
-            </p>
           </div>
-          <div className="drawer-foot">
-            <button
-              type="button"
-              className="btn primary"
-              data-testid="crawler.job-submit"
-              disabled={jobDraftId === null}
-              onClick={() => void submitJob()}
-            >
-              提交抓取
-            </button>
-            <button type="button" className="btn ghost" data-testid="crawler.job-cancel" onClick={closeJobDrawer}>
-              取消
-            </button>
-          </div>
-        </aside>
+        </Drawer>
 
-        <div
-          className={`toast${toast !== null ? ` show${toast.kind === 'error' ? ' error' : toast.kind === 'warn' ? ' warn' : ''}` : ''}`}
-          role="status"
-        >
-          {toast?.text ?? ''}
-        </div>
-
-        {modal !== null ? (
-          <div className="modal show">
-            <div
-              className={`dialog${modal.kind === 'confirm' && modal.danger ? ' danger' : ''}`}
-              role="dialog"
-              aria-modal="true"
-              aria-label={modal.title}
-            >
-              <h3>{modal.title}</h3>
-              {modal.kind === 'prompt' ? (
-                <>
-                  <p>{modal.message}</p>
-                  <div className="field" style={{ marginTop: 10 }}>
-                    <label htmlFor="crawler-token">assrt token</label>
-                    <div className="inp">
-                      <input
-                        id="crawler-token"
-                        type="password"
-                        autoFocus
-                        placeholder={modal.placeholder}
-                        value={modal.value}
-                        onChange={(event) => setModal({ ...modal, value: event.target.value })}
-                      />
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <p>{modal.message}</p>
-              )}
-              <div className="btns">
+        <Modal
+          open={modal !== null}
+          title={modal?.title}
+          onCancel={cancelModal}
+          keyboard={false}
+          maskClosable={false}
+          closable={false}
+          footer={
+            modal === null ? null : (
+              <>
                 {modal.kind !== 'alert' ? (
-                  <button type="button" className="btn sm ghost" onClick={cancelModal}>
+                  <Button size="small" autoInsertSpace={false} onClick={cancelModal}>
                     取消
-                  </button>
+                  </Button>
                 ) : null}
-                <button
-                  type="button"
-                  className={`btn sm${modal.kind === 'confirm' && modal.danger ? ' danger' : ' primary'}`}
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
+                  type={modal.kind === 'confirm' && modal.danger ? 'default' : 'primary'}
+                  danger={modal.kind === 'confirm' && modal.danger}
                   autoFocus={modal.kind !== 'prompt'}
                   onClick={submitModal}
                 >
                   {modal.okText}
-                </button>
+                </Button>
+              </>
+            )
+          }
+        >
+          {modal === null ? null : modal.kind === 'prompt' ? (
+            <>
+              <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{modal.message}</p>
+              <div className="field" style={{ marginTop: 10 }}>
+                <label htmlFor="crawler-token">assrt token</label>
+                <Input.Password
+                  id="crawler-token"
+                  autoFocus
+                  placeholder={modal.placeholder}
+                  value={modal.value}
+                  onChange={(event) => setModal({ ...modal, value: event.target.value })}
+                />
               </div>
-            </div>
-          </div>
-        ) : null}
+            </>
+          ) : (
+            <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{modal.message}</p>
+          )}
+        </Modal>
       </div>
     </div>
   )

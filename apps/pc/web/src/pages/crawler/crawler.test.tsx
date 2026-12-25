@@ -2,7 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { App as AntdApp } from 'antd'
 import Crawler, { resolveCrawlerTab } from './index'
+
+// jsdom 对 getComputedStyle 的伪元素参数只报 not implemented（antd Table 量滚动条宽会触发），忽略第二参即可
+const rawGetComputedStyle = window.getComputedStyle.bind(window)
+window.getComputedStyle = ((elt: Element, pseudoElt?: string | null) =>
+  pseudoElt ? rawGetComputedStyle(elt) : rawGetComputedStyle(elt, pseudoElt)) as typeof window.getComputedStyle
+
+/** antd Tabs 把 role="tab"/aria-selected 放在包住 label 的按钮上，锚点在 label 内层 span */
+function tabButtonOf(key: string): HTMLElement {
+  const label = screen.getByTestId(`crawler.tab.${key}`)
+  const tab = label.closest('[role="tab"]')
+  if (tab === null) throw new Error(`crawler.tab.${key} 不在 role=tab 内`)
+  return tab as HTMLElement
+}
 
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status < 400, status, json: async () => body } as Response
@@ -10,11 +24,13 @@ function jsonResponse(body: unknown, status = 200) {
 
 function renderAt(entry: string) {
   return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <Routes>
-        <Route path="/crawler" element={<Crawler />} />
-      </Routes>
-    </MemoryRouter>,
+    <AntdApp>
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route path="/crawler" element={<Crawler />} />
+        </Routes>
+      </MemoryRouter>
+    </AntdApp>,
   )
 }
 
@@ -25,19 +41,21 @@ function LocationProbe() {
 
 function renderWithLocation(entry: string) {
   return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <Routes>
-        <Route
-          path="/crawler"
-          element={
-            <>
-              <Crawler />
-              <LocationProbe />
-            </>
-          }
-        />
-      </Routes>
-    </MemoryRouter>,
+    <AntdApp>
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route
+            path="/crawler"
+            element={
+              <>
+                <Crawler />
+                <LocationProbe />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </AntdApp>,
   )
 }
 
@@ -266,10 +284,10 @@ describe('TC-039 深链 ?tab=pending 一次到位', () => {
     })
 
     renderAt('/crawler?tab=pending')
-    const tabButton = await screen.findByTestId('crawler.tab.pending')
-    expect(tabButton).toHaveAttribute('aria-selected', 'true')
-    expect(tabButton).toHaveTextContent('待确认')
-    expect(screen.getByTestId('crawler.tab.jobs')).toHaveAttribute('aria-selected', 'false')
+    const tabLabel = await screen.findByTestId('crawler.tab.pending')
+    expect(tabButtonOf('pending')).toHaveAttribute('aria-selected', 'true')
+    expect(tabLabel).toHaveTextContent('待确认')
+    expect(tabButtonOf('jobs')).toHaveAttribute('aria-selected', 'false')
     expect(screen.getByTestId('crawler.panel-pending')).not.toHaveAttribute('hidden')
     expect(screen.getByTestId('crawler.panel-jobs')).toHaveAttribute('hidden')
     expect(screen.getByTestId('crawler.quota-bar')).toHaveAttribute('hidden')
@@ -339,14 +357,14 @@ describe('TC-040 非法/空 tab 落任务 Tab', () => {
     stubCrawler()
     const first = renderAt('/crawler?tab=not-a-tab')
     await screen.findByTestId('crawler.tab.jobs')
-    expect(screen.getByTestId('crawler.tab.jobs')).toHaveAttribute('aria-selected', 'true')
+    expect(tabButtonOf('jobs')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByTestId('crawler.panel-jobs')).not.toHaveAttribute('hidden')
     expect(screen.getByTestId('crawler.panel-pending')).toHaveAttribute('hidden')
     first.unmount()
 
     renderAt('/crawler?tab=')
     await screen.findByTestId('crawler.tab.jobs')
-    expect(screen.getByTestId('crawler.tab.jobs')).toHaveAttribute('aria-selected', 'true')
+    expect(tabButtonOf('jobs')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByTestId('crawler.panel-jobs')).not.toHaveAttribute('hidden')
     expect(screen.getByTestId('crawler.panel-subtitles')).toHaveAttribute('hidden')
     expect(errorSpy).toHaveBeenCalledTimes(0)
@@ -359,7 +377,7 @@ describe('TC-041 刷新（重新挂载）后 ?tab=subtitles 仍停字幕 Tab', (
     const fetchMock = stubCrawler()
     const first = renderAt('/crawler?tab=subtitles')
     await screen.findByTestId('crawler.row.s1')
-    expect(screen.getByTestId('crawler.tab.subtitles')).toHaveAttribute('aria-selected', 'true')
+    expect(tabButtonOf('subtitles')).toHaveAttribute('aria-selected', 'true')
     const subsCalls = () =>
       fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/crawler/subtitle-jobs')).length
     const before = subsCalls()
@@ -367,7 +385,7 @@ describe('TC-041 刷新（重新挂载）后 ?tab=subtitles 仍停字幕 Tab', (
 
     renderAt('/crawler?tab=subtitles')
     expect(await screen.findByTestId('crawler.row.s1')).toBeInTheDocument()
-    expect(screen.getByTestId('crawler.tab.subtitles')).toHaveAttribute('aria-selected', 'true')
+    expect(tabButtonOf('subtitles')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByTestId('crawler.panel-subtitles')).not.toHaveAttribute('hidden')
     expect(screen.getByTestId('crawler.panel-jobs')).toHaveAttribute('hidden')
     await waitFor(() => expect(subsCalls()).toBeGreaterThan(before))
@@ -383,7 +401,7 @@ describe('切换 Tab 写回 URL（不整页刷新）', () => {
 
     fireEvent.click(screen.getByTestId('crawler.tab.pending'))
     await waitFor(() => expect(screen.getByTestId('test.location')).toHaveTextContent('/crawler?tab=pending'))
-    expect(screen.getByTestId('crawler.tab.pending')).toHaveAttribute('aria-selected', 'true')
+    expect(tabButtonOf('pending')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByTestId('crawler.panel-pending')).not.toHaveAttribute('hidden')
     await waitFor(() =>
       expect(
@@ -411,7 +429,7 @@ describe('无 token 时字幕 Tab 禁用块与零请求', () => {
     expect(screen.getByTestId('crawler.go-settings')).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('crawler.skip-subtitles'))
-    await waitFor(() => expect(screen.getByTestId('crawler.tab.jobs')).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(tabButtonOf('jobs')).toHaveAttribute('aria-selected', 'true'))
     expect(screen.getByTestId('crawler.panel-jobs')).not.toHaveAttribute('hidden')
     expect(screen.getByTestId('crawler.panel-subtitles')).toHaveAttribute('hidden')
     await waitFor(() =>
