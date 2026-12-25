@@ -101,7 +101,8 @@ export default function IpSync() {
   const dismissedRef = useRef<Set<string>>(new Set())
   const choiceRef = useRef<{ pending: PendingChoice; index: number } | null>(null)
   const [state, setState] = useState<SyncStateVM>({ active: null, latest: null, pendingChoices: [], runs: [] })
-  const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [actionError, setActionError] = useState('')
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [items, setItems] = useState<SyncItemVM[]>([])
   const [choice, setChoice] = useState<{ pending: PendingChoice; index: number } | null>(null)
@@ -113,19 +114,19 @@ export default function IpSync() {
       const res = await api('/api/library/deepseek-sync/state')
       if (!aliveRef.current) return
       if (!res.ok) {
-        setError('同步状态加载失败，请稍后重试')
+        setLoadError('同步状态加载失败，请稍后重试')
         return
       }
       const body = (await res.json()) as SyncStateVM
       if (!aliveRef.current) return
-      setError('')
+      setLoadError('')
       setState(body)
       const nextRun = body.active?.id ?? body.latest?.id ?? null
       setSelectedRunId((prev) => (prev !== null && body.runs.some((r) => r.id === prev) ? prev : nextRun))
       const nextToAsk = body.pendingChoices.find((p) => !dismissedRef.current.has(p.key))
       if (nextToAsk && choiceRef.current === null) setChoice({ pending: nextToAsk, index: 0 })
     } catch {
-      if (aliveRef.current) setError('同步状态加载失败，请稍后重试')
+      if (aliveRef.current) setLoadError('同步状态加载失败，请稍后重试')
     }
   }, [])
 
@@ -170,15 +171,17 @@ export default function IpSync() {
 
   const latest = state.latest
   const percent = latest && latest.total > 0 ? Math.round((latest.done / latest.total) * 100) : 0
+  const errorText = [loadError, actionError].filter((item) => item !== '').join('；')
 
   async function handleCancel() {
     const runId = state.active?.id
     if (!runId) return
+    setActionError('')
     try {
       const res = await api(`/api/library/deepseek-sync/${encodeURIComponent(runId)}/cancel`, { method: 'POST', body: '{}' })
-      if (!res.ok) setError('取消失败，任务可能已结束')
+      if (!res.ok) setActionError('取消失败，任务可能已结束')
     } catch {
-      setError('取消失败，任务可能已结束')
+      setActionError('取消失败，任务可能已结束')
     }
     await refreshState()
   }
@@ -186,18 +189,19 @@ export default function IpSync() {
   async function handleRetry() {
     const runId = state.latest?.id
     if (!runId) return
+    setActionError('')
     try {
       const res = await api(`/api/library/deepseek-sync/${encodeURIComponent(runId)}/retry`, { method: 'POST', body: '{}' })
       const body = (await res.json().catch(() => ({}))) as { runId?: string | null; count?: number; message?: string }
       if (!res.ok) {
-        setError(body.message ?? '重试失败')
+        setActionError(body.message ?? '重试失败')
         await refreshState()
         return
       }
-      if (body.runId === null || body.runId === undefined) setError('没有可重试的对象')
+      if (body.runId === null || body.runId === undefined) setActionError('没有可重试的对象')
       else setSelectedRunId(body.runId)
     } catch {
-      setError('重试失败')
+      setActionError('重试失败')
     }
     await refreshState()
   }
@@ -207,6 +211,7 @@ export default function IpSync() {
     const candidate = choice.pending.candidates[choice.index]
     if (!candidate) return
     setBusy(true)
+    setActionError('')
     try {
       const res = await api('/api/library/deepseek-sync/choose', {
         method: 'POST',
@@ -214,12 +219,12 @@ export default function IpSync() {
       })
       const body = (await res.json().catch(() => ({}))) as { message?: string }
       if (!res.ok) {
-        setError(body.message ?? '选择失败，请重试')
+        setActionError(body.message ?? '选择失败，请重试')
         return
       }
       setChoice(null)
     } catch {
-      setError('选择失败，请重试')
+      setActionError('选择失败，请重试')
     } finally {
       setBusy(false)
       await refreshState()
@@ -273,8 +278,8 @@ export default function IpSync() {
         </header>
 
         <div className="scroll">
-          {error !== '' ? (
-            <Alert type="error" showIcon message={error} data-testid="ip-sync.error" style={{ marginBottom: 12 }} />
+          {errorText !== '' ? (
+            <Alert type="error" showIcon message={errorText} data-testid="ip-sync.error" style={{ marginBottom: 12 }} />
           ) : null}
 
           <Card className="panel" data-testid="ip-sync.run" style={{ marginBottom: 12 }}>

@@ -16,10 +16,11 @@ function jsonResponse(body: unknown, status = 200) {
 function renderAt(entry: string) {
   return render(
     <AntdApp>
-      <MemoryRouter initialEntries={[entry]}>
+      <MemoryRouter initialEntries={[entry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/library" element={<Library />} />
           <Route path="/uploads" element={<div data-testid="uploads.stub">上传中心</div>} />
+          <Route path="/ip-sync" element={<div data-testid="ip-sync.stub">IP 同步</div>} />
         </Routes>
       </MemoryRouter>
     </AntdApp>,
@@ -654,7 +655,7 @@ describe('DeepSeek 同步入口与原著行', () => {
     window.location.hash = ''
     render(
       <AntdApp>
-        <MemoryRouter initialEntries={['/library']}>
+        <MemoryRouter initialEntries={['/library']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <Routes>
             <Route path="/library" element={<Library />} />
             <Route path="/ip-sync" element={<div data-testid="ip-sync.stub">IP 同步页</div>} />

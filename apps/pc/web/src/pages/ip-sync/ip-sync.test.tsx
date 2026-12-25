@@ -4,6 +4,11 @@ import { HashRouter, Route, Routes } from 'react-router-dom'
 import { App as AntdApp } from 'antd'
 import IpSync from './index'
 
+// jsdom 对 getComputedStyle 的伪元素参数只报 not implemented（antd Table / Modal 量滚动条宽会触发），忽略第二参即可
+const rawGetComputedStyle = window.getComputedStyle.bind(window)
+window.getComputedStyle = ((elt: Element, pseudoElt?: string | null) =>
+  pseudoElt ? rawGetComputedStyle(elt) : rawGetComputedStyle(elt, pseudoElt)) as typeof window.getComputedStyle
+
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status < 400, status, json: async () => body } as Response
 }
@@ -38,7 +43,7 @@ function mount() {
   window.location.hash = '#/ip-sync'
   return render(
     <AntdApp>
-      <HashRouter>
+      <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/ip-sync" element={<IpSync />} />
           <Route path="/library" element={<div data-testid="page.library" />} />
@@ -139,5 +144,33 @@ describe('IP 同步页', () => {
       expect(body.key).toBe('root|九门|0000')
       expect(body.candidate.title).toBe('九门B')
     })
+  })
+
+  it('取消失败后错误提示在后续 state 刷新成功后仍保留', async () => {
+    vi.useFakeTimers()
+    const running = { ...RUN, id: 'run_live', status: 'running', done: 1, succeeded: 1 }
+    stateBody = { active: running, latest: running, pendingChoices: [], runs: [running] }
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/library/deepseek-sync/state')) return jsonResponse(stateBody)
+      if (url.includes('/api/library/deepseek-sync/items')) return jsonResponse({ items: ITEMS, total: 1, counts: { success: 1 } })
+      if (url.includes('/cancel')) return jsonResponse({ error: 'E_RUN_NOT_FOUND', message: '任务不在运行中' }, 409)
+      return jsonResponse({})
+    })
+    mount()
+    await act(async () => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    })
+    expect(screen.getByTestId('ip-sync.cancel')).not.toBeDisabled()
+    fireEvent.click(screen.getByTestId('ip-sync.cancel'))
+    await act(async () => {
+      for (let i = 0; i < 12; i += 1) await Promise.resolve()
+    })
+    expect(screen.getByTestId('ip-sync.error')).toHaveTextContent('取消失败，任务可能已结束')
+    // 运行中轮询再成功刷新一次 state，动作错误不应被清掉
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    expect(screen.getByTestId('ip-sync.error')).toHaveTextContent('取消失败，任务可能已结束')
   })
 })
