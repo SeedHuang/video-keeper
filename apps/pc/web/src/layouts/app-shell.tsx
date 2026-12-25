@@ -1,8 +1,17 @@
 import { Outlet, useLocation, useNavigate } from '@umijs/max'
 import { Layout, Menu } from 'antd'
 import { NAV_GROUPS, navGroupOf } from './menu'
+import type { NavGroup } from './menu'
 
 const SHELL_PAGES = new Set(['overview', 'library', 'crawler', 'recipes', 'sync'])
+
+/** 原设计页（preview.html）侧栏图标的字形，沿用旧壳层同一套 */
+const NAV_ICONS: Record<NavGroup, string> = {
+  overview: '◈',
+  library: '▤',
+  crawler: '⌁',
+  sync: '⇄',
+}
 
 /** R-21：旧页共有的 sidebar / topbar-meta 由壳层按当前路由输出 */
 function pageOf(pathname: string): string | null {
@@ -19,7 +28,7 @@ export default function AppShell() {
   return (
     <Layout data-testid="app-shell" className="shell">
       <Layout.Sider className="sidebar" width={208} data-testid={page ? `${page}.sidebar` : undefined}>
-        <div className="brand"><b>守藏</b></div>
+        <div className="brand">守<b>藏</b></div>
         <Menu
           mode="inline"
           theme="dark"
@@ -31,7 +40,12 @@ export default function AppShell() {
           }}
           items={NAV_GROUPS.map((g) => ({
             key: g.key,
-            label: <span data-testid={`nav.${g.key}`} aria-selected={active === g.key}>{g.label}</span>,
+            label: (
+              <span className="nav-label">
+                <span className="ic" aria-hidden="true">{NAV_ICONS[g.key]}</span>
+                <span data-testid={`nav.${g.key}`} aria-selected={active === g.key}>{g.label}</span>
+              </span>
+            ),
           }))}
         />
       </Layout.Sider>
