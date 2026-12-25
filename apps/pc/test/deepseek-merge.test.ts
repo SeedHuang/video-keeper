@@ -164,3 +164,42 @@ test('TC-DS-M4 音乐专辑持有歌手与原著；原著替换清理孤儿', ()
   assert.equal((db.prepare('SELECT COUNT(*) AS c FROM library_credit WHERE ip_id = ?').get(oldOrigin) as { c: number }).c, 0)
   db.close()
 })
+
+test('TC-DS-M5 同一原著再写入：author 为空数组或缺省时既有署名保留', () => {
+  const { db } = fresh()
+  const ipId = ensureLeafIp(db, { kind: 'movie', title: '九门', year: 2026, now: 1 })
+  applyDetailResult(db, {
+    ipId,
+    kind: 'movie',
+    now: 100,
+    data: { originWork: { zhName: '九门小说', year: 2010, author: [{ name: '作者甲' }] } },
+  })
+  const originId = originIdOf('九门小说', 2010)
+  const authorNames = () =>
+    (
+      db
+        .prepare(
+          `SELECT p.name AS name FROM library_credit c JOIN library_person p ON p.id = c.person_id
+           WHERE c.ip_id = ? AND c.role = 'author' ORDER BY c.ord`,
+        )
+        .all(originId) as { name: string }[]
+    ).map((row) => row.name)
+  assert.deepEqual(authorNames(), ['作者甲'])
+
+  applyDetailResult(db, {
+    ipId,
+    kind: 'movie',
+    now: 200,
+    data: { originWork: { zhName: '九门小说', year: 2010, author: [] } },
+  })
+  assert.deepEqual(authorNames(), ['作者甲'], '空数组不清空既有作者')
+
+  applyDetailResult(db, {
+    ipId,
+    kind: 'movie',
+    now: 300,
+    data: { originWork: { zhName: '九门小说', year: 2010 } },
+  })
+  assert.deepEqual(authorNames(), ['作者甲'], '缺省 author 不清空既有作者')
+  db.close()
+})

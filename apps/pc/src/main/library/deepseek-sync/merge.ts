@@ -167,9 +167,12 @@ function replaceOrigin(
     .prepare("SELECT child_id FROM library_edge WHERE parent_id = ? AND relation = 'ip_origin'")
     .all(ownerId) as { child_id: string }[]
   db.prepare("DELETE FROM library_edge WHERE parent_id = ? AND relation = 'ip_origin'").run(ownerId)
-  for (const row of old) cleanupOrphanOrigin(db, row.child_id)
-
   const id = originIdOf(origin.zhName, origin.year)
+  // 同一 origin id 马上会重新挂回，不参与孤儿清理，保留既有作者与简介/海报
+  for (const row of old) {
+    if (row.child_id !== id) cleanupOrphanOrigin(db, row.child_id)
+  }
+
   db.prepare(
     `INSERT INTO library_ip (id, kind, content_type, title, year, overview, poster, foreign_name, shard, updated_at)
      VALUES (?, 'origin', NULL, ?, ?, ?, ?, ?, '', ?)
@@ -183,11 +186,14 @@ function replaceOrigin(
     ownerId,
     id,
   )
-  db.prepare("DELETE FROM library_credit WHERE ip_id = ? AND role = 'author'").run(id)
+  // 集合非空才替换：author 为空或缺省时保留既有署名
   const authors = origin.author ?? []
-  authors.forEach((author, index) => {
-    addCredit(db, { ipId: id, name: author.name, role: 'author', ord: index + 1 }, now)
-  })
+  if (authors.length > 0) {
+    db.prepare("DELETE FROM library_credit WHERE ip_id = ? AND role = 'author'").run(id)
+    authors.forEach((author, index) => {
+      addCredit(db, { ipId: id, name: author.name, role: 'author', ord: index + 1 }, now)
+    })
+  }
 }
 
 function ensureAlbum(db: DatabaseSync, album: AlbumRef, now: number): string {
