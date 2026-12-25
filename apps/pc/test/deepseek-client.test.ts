@@ -158,3 +158,17 @@ test('TC-DS-CL5 401 立即停止；退避中取消立刻返回 cancelled', async
   const r = await pending
   assert.deepEqual(r, { ok: false, kind: 'cancelled' })
 })
+
+test('TC-DS-CL6 两次 5xx 后第三次响应非法 JSON：重试耗尽仍返回 split', async () => {
+  let calls = 0
+  const { client, sleeps } = setup(() => {
+    calls += 1
+    if (calls <= 2) return new Response('', { status: 500 })
+    return chat('""')
+  })
+  const r = await client.requestParsed(req, parseOk, new AbortController().signal)
+  assert.deepEqual(r, { ok: false, kind: 'split' })
+  assert.equal(calls, 3)
+  assert.ok(sleeps.includes(BACKOFF_MS[0]))
+  assert.ok(sleeps.includes(BACKOFF_MS[1]))
+})

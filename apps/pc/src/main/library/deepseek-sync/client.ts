@@ -95,6 +95,8 @@ export class DeepSeekClient {
     signal: AbortSignal,
   ): Promise<ParsedOutcome<T>> {
     let parseFailures = 0
+    // 末次响应是否为解析失败：重试耗尽后据此决定拆半而非标失败
+    let lastParseFailed = false
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
       if (this.maxRequests !== null && this.requestCount >= this.maxRequests) return { ok: false, kind: 'limit' }
       const out = await this.single(req, signal)
@@ -108,8 +110,10 @@ export class DeepSeekClient {
         if (parsed.ok) return { ok: true, value: parsed.value }
         parseFailures += 1
         if (parseFailures >= 2) return { ok: false, kind: 'split' }
+        lastParseFailed = true
         continue
       }
+      lastParseFailed = false
       if (out.kind === 'rate_limited') {
         if (attempt >= MAX_ATTEMPTS) return { ok: false, kind: 'failed' }
         const wait =
@@ -131,6 +135,6 @@ export class DeepSeekClient {
         return { ok: false, kind: 'cancelled' }
       }
     }
-    return { ok: false, kind: 'failed' }
+    return { ok: false, kind: lastParseFailed ? 'split' : 'failed' }
   }
 }
