@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HashRouter, Route, Routes } from 'react-router-dom'
+import { App as AntdApp } from 'antd'
 import Onboarding from './index'
 
 function jsonResponse(body: unknown, status = 200) {
@@ -11,13 +12,20 @@ function jsonResponse(body: unknown, status = 200) {
 function renderOnboarding() {
   window.location.hash = '#/onboarding'
   return render(
-    <HashRouter>
-      <Routes>
-        <Route path="/onboarding" element={<Onboarding />} />
-        <Route path="/overview" element={<div data-testid="app-shell" />} />
-      </Routes>
-    </HashRouter>,
+    <AntdApp>
+      <HashRouter>
+        <Routes>
+          <Route path="/onboarding" element={<Onboarding />} />
+          <Route path="/overview" element={<div data-testid="app-shell" />} />
+        </Routes>
+      </HashRouter>
+    </AntdApp>,
   )
+}
+
+/** antd message 的轻提示内容在 body portal 里，按 notice 取文本 */
+function toastNotice(): Element | null {
+  return document.querySelector('.ant-message-notice-content')
 }
 
 /** 旧页 26 个 id 的 parity 锚点（R-18），四步 DOM 始终挂载 */
@@ -168,7 +176,7 @@ describe('TC-027 409 续跑', () => {
     // 第一次点：409 提示可继续，仍停在第 2 步，不自动重试
     await user.click(screen.getByTestId('onboarding.next-2'))
     await waitFor(() => expect(screen.getByTestId('onboarding.err-2-text')).toHaveTextContent(/已存在|直接进入|继续/))
-    expect(screen.getByTestId('onboarding.err-2')).toHaveClass('show')
+    expect(screen.getByTestId('onboarding.err-2').querySelector('.ant-alert-error')).not.toBeNull()
     expect(screen.getByTestId('onboarding.step-label')).toHaveTextContent('02 / 04 · 账号')
     expect(accountCalls).toBe(1)
     expect(screen.getByTestId('onboarding.next-2')).not.toBeDisabled()
@@ -189,17 +197,19 @@ describe('TC-027 409 续跑', () => {
 })
 
 describe('TC-028 state 续跑', () => {
-  it('nextStep=3 首屏落在第 3 步，圆点 1/2 带 done，state 只请求 1 次', async () => {
+  it('nextStep=3 首屏落在第 3 步，圆点 1/2 已完成，state 只请求 1 次', async () => {
     const fetchMock = makeFetch({ state: { completed: false, nextStep: 3 } })
     renderOnboarding()
 
     await waitFor(() => expect(screen.getByTestId('onboarding.step-label')).toHaveTextContent('03 / 04 · 配对'))
     expect(screen.getByTestId('onboarding.ob-title')).toHaveTextContent('配对手机')
     const steps = screen.getByTestId('onboarding.steps')
-    expect(steps.querySelector('[data-s="1"]')).toHaveClass('done')
-    expect(steps.querySelector('[data-s="2"]')).toHaveClass('done')
-    expect(steps.querySelector('[data-s="3"]')).toHaveClass('now')
-    expect(steps.querySelector('[data-s="4"]')).not.toHaveClass('done')
+    const items = steps.querySelectorAll('.ant-steps-item')
+    expect(items).toHaveLength(4)
+    expect(items[0]).toHaveClass('ant-steps-item-finish')
+    expect(items[1]).toHaveClass('ant-steps-item-finish')
+    expect(items[2]).toHaveClass('ant-steps-item-process')
+    expect(items[3]).toHaveClass('ant-steps-item-wait')
     await waitFor(() => expect(screen.getByTestId('onboarding.pair-check')).toHaveTextContent(/核对码 42/))
     expect(callsTo(fetchMock, '/api/onboarding/state')).toHaveLength(1)
   })
@@ -242,7 +252,7 @@ describe('第 1 步目录', () => {
     await user.click(screen.getByTestId('onboarding.next-1'))
 
     await waitFor(() => expect(screen.getByTestId('onboarding.err-1-text')).toHaveTextContent('目录不能是磁盘根'))
-    expect(screen.getByTestId('onboarding.err-1')).toHaveClass('show')
+    expect(screen.getByTestId('onboarding.err-1').querySelector('.ant-alert-error')).not.toBeNull()
     expect(screen.getByTestId('onboarding.step-label')).toHaveTextContent('01 / 04 · 目录')
     expect(callsTo(fetchMock, '/api/onboarding/step')).toHaveLength(1)
   })
@@ -261,7 +271,7 @@ describe('第 2 步校验', () => {
     await user.click(screen.getByTestId('onboarding.next-2'))
 
     await waitFor(() => expect(screen.getByTestId('onboarding.err-2-text')).toHaveTextContent(/至少 8 位/))
-    expect(screen.getByTestId('onboarding.err-2')).toHaveClass('show')
+    expect(screen.getByTestId('onboarding.err-2').querySelector('.ant-alert-error')).not.toBeNull()
     expect(callsTo(fetchMock, '/api/account')).toHaveLength(0)
     expect(screen.getByTestId('onboarding.step-label')).toHaveTextContent('02 / 04 · 账号')
   })
@@ -302,8 +312,8 @@ describe('第 3/4 步交互', () => {
     expect(stepBodies(fetchMock)).toEqual([3])
 
     await user.click(screen.getByTestId('onboarding.finish'))
-    await waitFor(() => expect(screen.getByTestId('onboarding.toast')).toHaveTextContent('进入失败测试'))
-    expect(screen.getByTestId('onboarding.toast')).toHaveClass('show')
+    await waitFor(() => expect(toastNotice()).toHaveTextContent('进入失败测试'))
+    expect(toastNotice()?.querySelector('.ant-message-error')).not.toBeNull()
     expect(screen.getByTestId('onboarding.step-label')).toHaveTextContent('04 / 04 · 完成')
     expect(screen.getByTestId('onboarding.finish')).not.toBeDisabled()
     expect(window.location.hash).toBe('#/onboarding')
@@ -368,7 +378,7 @@ describe('第 3/4 步交互', () => {
     renderOnboarding()
     const user = userEvent.setup()
 
-    await waitFor(() => expect(screen.getByTestId('onboarding.toast')).toHaveTextContent(/无法读取引导进度/))
+    await waitFor(() => expect(toastNotice()).toHaveTextContent(/无法读取引导进度/))
     expect(screen.getByTestId('onboarding.step-label')).toHaveTextContent('01 / 04 · 目录')
     await user.type(screen.getByTestId('onboarding.root'), 'D:/Media')
     await waitFor(() => expect(screen.getByTestId('onboarding.next-1')).not.toBeDisabled())

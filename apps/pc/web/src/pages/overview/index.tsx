@@ -1,7 +1,9 @@
 // src/pages/overview/index.tsx
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Link, useNavigate } from '@umijs/max'
+import type { HTMLAttributes, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useNavigate } from '@umijs/max'
+import { Alert, App as AntdApp, Button, Card, Empty, Statistic, Table } from 'antd'
+import type { TableColumnsType } from 'antd'
 import { api } from '@/services/api'
 
 interface ConfigResp {
@@ -53,6 +55,8 @@ interface SyncState {
 
 const EMPTY_SYNC: SyncState = { text: '—', value: '—', hint: '设备与登录' }
 
+const TOAST_KEY = 'overview-toast'
+
 function fmtBytes(n: number | undefined): string {
   if (typeof n !== 'number' || !Number.isFinite(n)) return '—'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -73,8 +77,8 @@ function activateOnKey(event: ReactKeyboardEvent<HTMLDivElement>, run: () => voi
 
 export default function Overview() {
   const navigate = useNavigate()
+  const { message } = AntdApp.useApp()
   const alive = useRef(true)
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [configLoaded, setConfigLoaded] = useState(false)
   const [root, setRoot] = useState('')
@@ -86,19 +90,19 @@ export default function Overview() {
   const [pending, setPending] = useState('0')
   const [tasks, setTasks] = useState('—')
   const [sync, setSync] = useState<SyncState>(EMPTY_SYNC)
-  const [toastMsg, setToastMsg] = useState('')
-  const [toastKind, setToastKind] = useState<ToastKind>('ok')
 
   const showToast = useCallback((text: string, kind: ToastKind = 'ok') => {
-    setToastMsg(text)
-    setToastKind(kind)
-    if (toastTimer.current !== null) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToastMsg(''), 2600)
-  }, [])
+    message.open({
+      content: text,
+      type: kind === 'error' ? 'error' : kind === 'warn' ? 'warning' : 'success',
+      key: TOAST_KEY,
+      duration: 2.6,
+    })
+  }, [message])
 
   useEffect(() => () => {
-    if (toastTimer.current !== null) clearTimeout(toastTimer.current)
-  }, [])
+    message.destroy(TOAST_KEY)
+  }, [message])
 
   const loadSync = useCallback(async () => {
     let loggedIn = false
@@ -328,7 +332,44 @@ export default function Overview() {
     ? '—'
     : `已用 ${fmtBytes(summary.usedBytes ?? 0)} · 可释放 ${fmtBytes(summary.reclaimableBytes ?? 0)}`
   const usedHint = summary?.diskTotalBytes ? `磁盘 ${fmtBytes(summary.diskTotalBytes)}` : '磁盘占用'
-  const toastClass = `toast${toastMsg === '' ? '' : ` show${toastKind === 'error' ? ' error' : toastKind === 'warn' ? ' warn' : ''}`}`
+
+  const columns: TableColumnsType<FileRow> = [
+    {
+      title: '名称',
+      dataIndex: 'path',
+      key: 'name',
+      width: '52%',
+      render: (_: unknown, row: FileRow) => (
+        <>
+          <div className="name">{row.path.split('/').pop()}</div>
+          <div className="meta">{row.path}</div>
+        </>
+      ),
+    },
+    {
+      title: '类型',
+      dataIndex: 'kind',
+      key: 'kind',
+      width: '14%',
+      render: (kind?: string) => <span className="badge">{kind ?? ''}</span>,
+    },
+    {
+      title: '大小',
+      dataIndex: 'size_bytes',
+      key: 'size',
+      width: '16%',
+      align: 'right',
+      className: 'num',
+      render: (size?: number) => fmtBytes(size),
+    },
+    {
+      title: '时间',
+      dataIndex: 'updated_at',
+      key: 'updated_at',
+      width: '18%',
+      render: (updatedAt?: number) => (updatedAt === undefined ? '' : new Date(updatedAt).toLocaleString()),
+    },
+  ]
 
   return (
     <div className="main" data-testid="page.overview">
@@ -342,53 +383,52 @@ export default function Overview() {
             没有目录就不会扫描，也不会显示统计。
           </p>
           <div className="acts">
-            <button
-              type="button"
-              className="btn primary"
+            <Button
+              type="primary"
+              autoInsertSpace={false}
               data-testid="overview.pick-dir"
               onClick={() => void chooseRoot()}
             >
               选择目录
-            </button>
-            <button
-              type="button"
-              className="btn ghost"
+            </Button>
+            <Button
+              autoInsertSpace={false}
               data-testid="overview.new-dir"
               onClick={() => void chooseRoot()}
             >
               新建目录
-            </button>
+            </Button>
           </div>
-          <p className={`error${guideErr !== '' ? ' show' : ''}`} data-testid="overview.guide-err">{guideErr}</p>
+          <div data-testid="overview.guide-err">
+            {guideErr !== '' ? <Alert className="err-alert" type="error" showIcon message={guideErr} /> : null}
+          </div>
         </div>
       </section>
 
       <div className="toolbar">
         <span className="meta" data-testid="overview.root">资源目录：{hasRoot ? root : '未选择目录'}</span>
         <div className="right">
-          <button
-            type="button"
-            className="btn ghost"
+          <Button
+            autoInsertSpace={false}
             data-testid="overview.refresh"
             onClick={() => void load()}
           >
             刷新
-          </button>
-          <button
-            type="button"
-            className="btn ghost"
+          </Button>
+          <Button
+            autoInsertSpace={false}
             data-testid="overview.add-file"
             onClick={() => void addFiles()}
           >
             添加文件
-          </button>
-          <Link className="btn ghost" to="/crawler">开始抓取</Link>
+          </Button>
+          <Button autoInsertSpace={false} onClick={() => navigate('/crawler')}>开始抓取</Button>
         </div>
       </div>
 
       <div className="scroll" data-testid="overview.content">
         <div className="stats" data-testid="overview.cards" style={{ display: hasRoot ? undefined : 'none' }}>
-          <div
+          <Card
             className="stat cyan"
             data-testid="overview.stat-ip"
             data-goto="/library?view=byIp"
@@ -397,11 +437,10 @@ export default function Overview() {
             onClick={() => navigate('/library?view=byIp')}
             onKeyDown={(event) => activateOnKey(event, () => navigate('/library?view=byIp'))}
           >
-            <div className="label">作品</div>
-            <div className="value">{summary?.ipCount ?? 0}</div>
+            <Statistic title="作品" value={summary?.ipCount ?? 0} />
             <div className="hint">按作品归并的物料组</div>
-          </div>
-          <div
+          </Card>
+          <Card
             className="stat"
             data-testid="overview.stat-file"
             data-goto="/library?view=byFile"
@@ -410,11 +449,10 @@ export default function Overview() {
             onClick={() => navigate('/library?view=byFile')}
             onKeyDown={(event) => activateOnKey(event, () => navigate('/library?view=byFile'))}
           >
-            <div className="label">文件</div>
-            <div className="value">{summary?.fileCount ?? 0}</div>
+            <Statistic title="文件" value={summary?.fileCount ?? 0} />
             <div className="hint">视频 / 音频 / 字幕 / 歌词</div>
-          </div>
-          <div
+          </Card>
+          <Card
             className="stat"
             data-testid="overview.stat-used"
             data-goto="/library"
@@ -423,11 +461,10 @@ export default function Overview() {
             onClick={() => navigate('/library')}
             onKeyDown={(event) => activateOnKey(event, () => navigate('/library'))}
           >
-            <div className="label">已用</div>
-            <div className="value">{fmtBytes(summary?.usedBytes ?? 0)}</div>
+            <Statistic title="已用" value={fmtBytes(summary?.usedBytes ?? 0)} />
             <div className="hint">{usedHint}</div>
-          </div>
-          <div
+          </Card>
+          <Card
             className="stat yellow"
             data-testid="overview.stat-pending"
             data-goto="/crawler?tab=pending"
@@ -436,11 +473,10 @@ export default function Overview() {
             onClick={() => navigate('/crawler?tab=pending')}
             onKeyDown={(event) => activateOnKey(event, () => navigate('/crawler?tab=pending'))}
           >
-            <div className="label">待确认</div>
-            <div className="value">{pending}</div>
+            <Statistic title="待确认" value={pending} />
             <div className="hint">抓取结果待确认</div>
-          </div>
-          <div
+          </Card>
+          <Card
             className="stat"
             data-testid="overview.stat-sync"
             data-goto="/sync"
@@ -449,10 +485,9 @@ export default function Overview() {
             onClick={() => navigate('/sync')}
             onKeyDown={(event) => activateOnKey(event, () => navigate('/sync'))}
           >
-            <div className="label">同步</div>
-            <div className="value">{sync.value}</div>
+            <Statistic title="同步" value={sync.value} />
             <div className="hint">{sync.hint}</div>
-          </div>
+          </Card>
         </div>
 
         <div className="cols" data-testid="overview.body" style={{ display: hasRoot ? undefined : 'none' }}>
@@ -462,48 +497,43 @@ export default function Overview() {
                 <h3>最近入库</h3>
                 <span className="count" data-testid="overview.recent-count">{recent.length}</span>
                 <div className="right">
-                  <Link className="btn sm ghost" to="/library">查看全部</Link>
+                  <Button size="small" autoInsertSpace={false} onClick={() => navigate('/library')}>查看全部</Button>
                 </div>
               </div>
-              <p className={`error${recentErr !== '' ? ' show' : ''}`} data-testid="overview.recent-err">{recentErr}</p>
-              <div data-testid="overview.table-recent">
-                <table>
-                  <thead>
-                    <tr>
-                      <th style={{ width: '52%' }}>名称</th>
-                      <th style={{ width: '14%' }}>类型</th>
-                      <th className="num" style={{ width: '16%' }}>大小</th>
-                      <th style={{ width: '18%' }}>时间</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {recent.map((row) => (
-                      <tr
-                        key={row.id ?? row.path}
-                        data-row-id={row.id ?? row.path}
-                        onClick={() => navigate(`/library?view=byFile&path=${encodeURIComponent(row.path)}`)}
-                      >
-                        <td>
-                          <div className="name">{row.path.split('/').pop()}</div>
-                          <div className="meta">{row.path}</div>
-                        </td>
-                        <td><span className="badge">{row.kind ?? ''}</span></td>
-                        <td className="num">{fmtBytes(row.size_bytes)}</td>
-                        <td>{row.updated_at === undefined ? '' : new Date(row.updated_at).toLocaleString()}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div data-testid="overview.recent-err">
+                {recentErr !== '' ? <Alert className="err-alert" type="error" showIcon message={recentErr} /> : null}
               </div>
-              <p
+              <div data-testid="overview.table-recent">
+                <Table<FileRow>
+                  rowKey={(row) => row.id ?? row.path}
+                  columns={columns}
+                  dataSource={recent}
+                  pagination={false}
+                  onRow={(row) => ({
+                    onClick: () => navigate(`/library?view=byFile&path=${encodeURIComponent(row.path)}`),
+                    'data-row-id': row.id ?? row.path,
+                  } as HTMLAttributes<HTMLTableRowElement>)}
+                />
+              </div>
+              <div
                 className="empty"
                 data-testid="overview.recent-empty"
                 hidden={!recentLoaded || recent.length > 0}
               >
-                <Link data-testid="overview.recent-empty-link" to="/library">
-                  还没有内容 · 去资源页添加文件 →
-                </Link>
-              </p>
+                <Empty
+                  image={false}
+                  description={(
+                    <Button
+                      type="link"
+                      autoInsertSpace={false}
+                      data-testid="overview.recent-empty-link"
+                      onClick={() => navigate('/library')}
+                    >
+                      还没有内容 · 去资源页添加文件 →
+                    </Button>
+                  )}
+                />
+              </div>
             </div>
           </div>
 
@@ -512,7 +542,7 @@ export default function Overview() {
               <div className="panel-head" data-testid="overview.head-tasks">
                 <h3>后台任务</h3>
                 <div className="right">
-                  <Link className="btn sm ghost" to="/crawler">全部</Link>
+                  <Button size="small" autoInsertSpace={false} onClick={() => navigate('/crawler')}>全部</Button>
                 </div>
               </div>
               <div className="card-body"><p className="meta" data-testid="overview.tasks">{tasks}</p></div>
@@ -521,7 +551,7 @@ export default function Overview() {
               <div className="panel-head" data-testid="overview.head-sync">
                 <h3>同步与设备</h3>
                 <div className="right">
-                  <Link className="btn sm ghost" to="/sync">管理</Link>
+                  <Button size="small" autoInsertSpace={false} onClick={() => navigate('/sync')}>管理</Button>
                 </div>
               </div>
               <div className="card-body"><p className="meta" data-testid="overview.sync">{sync.text}</p></div>
@@ -530,7 +560,7 @@ export default function Overview() {
               <div className="panel-head" data-testid="overview.head-storage">
                 <h3>存储</h3>
                 <div className="right">
-                  <Link className="btn sm ghost" to="/library">资源</Link>
+                  <Button size="small" autoInsertSpace={false} onClick={() => navigate('/library')}>资源</Button>
                 </div>
               </div>
               <div className="card-body"><p className="meta" data-testid="overview.storage">{storage}</p></div>
@@ -538,30 +568,28 @@ export default function Overview() {
             <div className="panel">
               <div className="panel-head" data-testid="overview.head-quick"><h3>快捷动作</h3></div>
               <div className="card-body chips">
-                <button
-                  type="button"
-                  className="btn sm ghost"
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
                   data-testid="overview.quick-add"
                   onClick={() => void addFiles()}
                 >
                   添加文件
-                </button>
-                <Link className="btn sm ghost" to="/crawler">开始抓取</Link>
-                <button
-                  type="button"
-                  className="btn sm ghost"
+                </Button>
+                <Button size="small" autoInsertSpace={false} onClick={() => navigate('/crawler')}>开始抓取</Button>
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
                   data-testid="overview.quick-open"
                   onClick={() => void openRoot()}
                 >
                   打开资源目录
-                </button>
+                </Button>
               </div>
             </div>
           </div>
         </div>
       </div>
-
-      <div className={toastClass} data-testid="overview.toast">{toastMsg}</div>
     </div>
   )
 }

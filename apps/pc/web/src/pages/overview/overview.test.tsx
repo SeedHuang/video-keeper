@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HashRouter, Route, Routes } from 'react-router-dom'
+import { App as AntdApp } from 'antd'
 import Overview from './index'
 
 function jsonResponse(body: unknown, status = 200) {
@@ -11,14 +12,16 @@ function jsonResponse(body: unknown, status = 200) {
 function renderOverview() {
   window.location.hash = '#/overview'
   return render(
-    <HashRouter>
-      <Routes>
-        <Route path="/overview" element={<Overview />} />
-        <Route path="/library" element={<div data-testid="page.library" />} />
-        <Route path="/crawler" element={<div data-testid="page.crawler" />} />
-        <Route path="/sync" element={<div data-testid="page.sync" />} />
-      </Routes>
-    </HashRouter>,
+    <AntdApp>
+      <HashRouter>
+        <Routes>
+          <Route path="/overview" element={<Overview />} />
+          <Route path="/library" element={<div data-testid="page.library" />} />
+          <Route path="/crawler" element={<div data-testid="page.crawler" />} />
+          <Route path="/sync" element={<div data-testid="page.sync" />} />
+        </Routes>
+      </HashRouter>
+    </AntdApp>,
   )
 }
 
@@ -181,11 +184,11 @@ describe('旧字段渲染与最近入库', () => {
     const user = userEvent.setup()
 
     await waitFor(() => expect(screen.getByTestId('overview.storage')).toHaveTextContent('已用 2.0 KB · 可释放 1.0 KB'))
-    expect(screen.getByTestId('overview.stat-ip').querySelector('.value')).toHaveTextContent('3')
-    expect(screen.getByTestId('overview.stat-file').querySelector('.value')).toHaveTextContent('5')
-    expect(screen.getByTestId('overview.stat-used').querySelector('.value')).toHaveTextContent('2.0 KB')
+    expect(screen.getByTestId('overview.stat-ip').querySelector('.ant-statistic-content-value')).toHaveTextContent('3')
+    expect(screen.getByTestId('overview.stat-file').querySelector('.ant-statistic-content-value')).toHaveTextContent('5')
+    expect(screen.getByTestId('overview.stat-used').querySelector('.ant-statistic-content-value')).toHaveTextContent('2.0 KB')
     expect(screen.getByTestId('overview.stat-used')).toHaveTextContent('磁盘 1.0 MB')
-    expect(screen.getByTestId('overview.stat-pending').querySelector('.value')).toHaveTextContent('4')
+    expect(screen.getByTestId('overview.stat-pending').querySelector('.ant-statistic-content-value')).toHaveTextContent('4')
     await waitFor(() =>
       expect(screen.getByTestId('overview.tasks')).toHaveTextContent('运行 1 · 排队 2 · 待确认 4 · 失败 3'),
     )
@@ -254,7 +257,7 @@ describe('选目录', () => {
     await user.click(screen.getByTestId('overview.new-dir'))
 
     await waitFor(() => expect(screen.getByTestId('overview.guide-err')).toHaveTextContent('目录不可用'))
-    expect(screen.getByTestId('overview.guide-err')).toHaveClass('show')
+    expect(screen.getByTestId('overview.guide-err').querySelector('.ant-alert-error')).not.toBeNull()
     expect(screen.getByTestId('overview.guide')).toHaveClass('show')
     expect(callsTo(fetchMock, '/api/config')).toHaveLength(1)
     expect(pickFolder).toHaveBeenCalledTimes(1)
@@ -267,7 +270,7 @@ describe('接口失败兜底', () => {
     renderOverview()
     await waitFor(() => expect(screen.getByTestId('overview.guide')).toHaveClass('show'))
     expect(screen.getByTestId('overview.guide-err')).toHaveTextContent('无法读取配置，可重试')
-    expect(screen.getByTestId('overview.guide-err')).toHaveClass('show')
+    expect(screen.getByTestId('overview.guide-err').querySelector('.ant-alert-error')).not.toBeNull()
   })
 
   it('统计 / 最近入库 / 抓取 / 设备失败各自落到错误位', async () => {
@@ -281,9 +284,9 @@ describe('接口失败兜底', () => {
     renderOverview()
 
     await waitFor(() => expect(screen.getByTestId('overview.recent-err')).toHaveTextContent('最近入库加载失败'))
-    expect(screen.getByTestId('overview.recent-err')).toHaveClass('show')
+    expect(screen.getByTestId('overview.recent-err').querySelector('.ant-alert-error')).not.toBeNull()
     await waitFor(() => expect(screen.getByTestId('overview.tasks')).toHaveTextContent('抓取服务未启动'))
-    expect(screen.getByTestId('overview.stat-pending').querySelector('.value')).toHaveTextContent('—')
+    expect(screen.getByTestId('overview.stat-pending').querySelector('.ant-statistic-content-value')).toHaveTextContent('—')
     await waitFor(() => expect(screen.getByTestId('overview.sync')).toHaveTextContent('同步摘要加载失败'))
     expect(screen.getByTestId('overview.storage')).toHaveTextContent('—')
     expect(screen.getByTestId('overview.recent-empty')).toBeInTheDocument()

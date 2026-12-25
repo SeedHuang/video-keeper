@@ -2834,3 +2834,40 @@ textarea.ant-input {
   flex: 1;
   min-height: 0;
 }
+
+/* ---------- antd 覆写层：概览统计卡 / 引导目录输入 / 错误提示 ---------- */
+.stat.ant-card {
+  padding: 0;
+}
+
+.stat.cyan .ant-statistic .ant-statistic-content {
+  color: var(--cyan);
+  text-shadow: 0 0 14px var(--glow-cyan);
+}
+
+.stat.yellow .ant-statistic .ant-statistic-content {
+  color: var(--yellow);
+}
+
+.input .ant-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  clip-path: none;
+}
+
+.input .ant-btn {
+  border: 0;
+  padding: 2px 6px;
+}
+
+.err-alert {
+  margin-top: 14px;
+}
+
+.panel .err-alert {
+  margin: 10px 14px 0;
+}

@@ -1,6 +1,8 @@
 // src/pages/onboarding/index.tsx
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@umijs/max'
+import { Alert, App as AntdApp, Button, Input, Steps } from 'antd'
+import type { InputRef } from 'antd'
 import { BASE, api } from '@/services/api'
 import { refreshGuard } from '@/guards/guard'
 
@@ -20,6 +22,10 @@ const STEP_META: Record<Step, StepMeta> = {
 }
 
 const STEPS: Step[] = [1, 2, 3, 4]
+
+const STEP_ITEMS = STEPS.map((n) => ({ title: STEP_META[n].title }))
+
+const TOAST_KEY = 'onboarding-toast'
 
 interface StateResp {
   completedSteps?: number[]
@@ -56,6 +62,7 @@ const pad2 = (seconds: number) => String(seconds).padStart(2, '0')
 
 export default function Onboarding() {
   const navigate = useNavigate()
+  const { message } = AntdApp.useApp()
   const [step, setStep] = useState<Step>(1)
   const [busy, setBusy] = useState(false)
   const [root, setRoot] = useState('')
@@ -70,22 +77,18 @@ export default function Onboarding() {
   const [paired, setPaired] = useState(false)
   const [qr, setQr] = useState<QrState>(EMPTY_QR)
   const [now, setNow] = useState(0)
-  const [toastMsg, setToastMsg] = useState('')
 
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const movedRef = useRef(false)
   const pairLoadedRef = useRef(false)
-  const rootInputRef = useRef<HTMLInputElement>(null)
+  const rootInputRef = useRef<InputRef>(null)
 
   const showToast = useCallback((text: string) => {
-    setToastMsg(text)
-    if (toastTimer.current !== null) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToastMsg(''), 2600)
-  }, [])
+    message.open({ content: text, type: 'error', key: TOAST_KEY, duration: 2.6 })
+  }, [message])
 
   useEffect(() => () => {
-    if (toastTimer.current !== null) clearTimeout(toastTimer.current)
-  }, [])
+    message.destroy(TOAST_KEY)
+  }, [message])
 
   // 读一次进度：step 变化不重拉；失败停在可读提示并允许从第 1 步继续
   useEffect(() => {
@@ -369,14 +372,12 @@ export default function Onboarding() {
         <h2 data-testid="onboarding.ob-title">{meta.title}</h2>
         <p className="lead" data-testid="onboarding.ob-lead">{meta.lead}</p>
 
-        <div className="steps" data-testid="onboarding.steps">
-          {STEPS.map((n) => (
-            <Fragment key={n}>
-              {n > 1 ? <span className={`l${n - 1 < step ? ' done' : ''}`} /> : null}
-              <span className={`s${n < step ? ' done' : ''}${n === step ? ' now' : ''}`} data-s={n}>{n}</span>
-            </Fragment>
-          ))}
-        </div>
+        <Steps
+          className="steps"
+          data-testid="onboarding.steps"
+          current={step - 1}
+          items={STEP_ITEMS}
+        />
         <div className="step-label" data-testid="onboarding.step-label">{meta.label}</div>
 
         <section data-step={1} style={{ display: step === 1 ? 'block' : 'none' }}>
@@ -384,7 +385,7 @@ export default function Onboarding() {
             <div className="field">
               <label htmlFor="ob-root">资源目录（绝对路径、存在、可写）</label>
               <div className="input">
-                <input
+                <Input
                   id="ob-root"
                   ref={rootInputRef}
                   data-testid="onboarding.root"
@@ -396,34 +397,47 @@ export default function Onboarding() {
                     setErr1('')
                   }}
                 />
-                <button
-                  type="button"
-                  className="btn sm ghost"
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
                   data-testid="onboarding.pick-root"
                   onClick={() => void pickFolder()}
                 >
                   浏览…
-                </button>
+                </Button>
               </div>
               <p className="hintline">不能是磁盘根或用户主目录；<b>此步只记录路径，不做扫描</b>。</p>
             </div>
           </div>
-          <div className={`error${err1 !== '' ? ' show' : ''}`} data-testid="onboarding.err-1">
-            <b>目录不合法</b>
-            <span data-testid="onboarding.err-1-text">{err1 === '' ? '' : `：${err1}`}</span>
+          <div data-testid="onboarding.err-1">
+            {err1 !== ''
+              ? (
+                <Alert
+                  className="err-alert"
+                  type="error"
+                  showIcon
+                  message={(
+                    <span>
+                      <b>目录不合法</b>
+                      <span data-testid="onboarding.err-1-text">{`：${err1}`}</span>
+                    </span>
+                  )}
+                />
+              )
+              : <span data-testid="onboarding.err-1-text" />}
           </div>
           <div className="acts">
             <span></span>
             <div className="right">
-              <button
-                type="button"
-                className="btn primary"
+              <Button
+                type="primary"
+                autoInsertSpace={false}
                 data-testid="onboarding.next-1"
                 disabled={busy || root.trim() === ''}
                 onClick={() => void handleNext1()}
               >
                 {busy && step === 1 ? '检查中…' : '下一步'}
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -432,73 +446,77 @@ export default function Onboarding() {
           <div data-testid="onboarding.fields-account">
             <div className="field">
               <label htmlFor="ob-username">用户名</label>
-              <div className="input">
-                <input
-                  id="ob-username"
-                  data-testid="onboarding.username"
-                  value={username}
-                  placeholder="请输入用户名"
-                  autoComplete="off"
-                  onChange={(e) => {
-                    setUsername(e.target.value)
-                    setAccountExists(false)
-                    setErr2('')
-                  }}
-                />
-              </div>
+              <Input
+                id="ob-username"
+                data-testid="onboarding.username"
+                value={username}
+                placeholder="请输入用户名"
+                autoComplete="off"
+                onChange={(e) => {
+                  setUsername(e.target.value)
+                  setAccountExists(false)
+                  setErr2('')
+                }}
+              />
             </div>
             <div className="field">
               <label htmlFor="ob-password">密码</label>
-              <div className="input">
-                <input
-                  id="ob-password"
-                  data-testid="onboarding.password"
-                  type="password"
-                  value={password}
-                  autoComplete="new-password"
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
+              <Input.Password
+                id="ob-password"
+                data-testid="onboarding.password"
+                value={password}
+                autoComplete="new-password"
+                onChange={(e) => setPassword(e.target.value)}
+              />
               <p className="hintline">≥ 8 位，含字母与数字，不能与用户名相同。</p>
             </div>
             <div className="field">
               <label htmlFor="ob-password2">确认密码</label>
-              <div className="input">
-                <input
-                  id="ob-password2"
-                  data-testid="onboarding.password2"
-                  type="password"
-                  value={password2}
-                  autoComplete="new-password"
-                  onChange={(e) => setPassword2(e.target.value)}
-                />
-              </div>
+              <Input.Password
+                id="ob-password2"
+                data-testid="onboarding.password2"
+                value={password2}
+                autoComplete="new-password"
+                onChange={(e) => setPassword2(e.target.value)}
+              />
             </div>
           </div>
-          <div className={`error${err2 !== '' ? ' show' : ''}`} data-testid="onboarding.err-2">
-            <b>账号没建成</b>
-            <span data-testid="onboarding.err-2-text">{err2 === '' ? '' : `：${err2}`}</span>
+          <div data-testid="onboarding.err-2">
+            {err2 !== ''
+              ? (
+                <Alert
+                  className="err-alert"
+                  type="error"
+                  showIcon
+                  message={(
+                    <span>
+                      <b>账号没建成</b>
+                      <span data-testid="onboarding.err-2-text">{`：${err2}`}</span>
+                    </span>
+                  )}
+                />
+              )
+              : <span data-testid="onboarding.err-2-text" />}
           </div>
           <div className="acts">
-            <button
-              type="button"
-              className="btn ghost"
+            <Button
+              autoInsertSpace={false}
               data-testid="onboarding.back-2"
               disabled={busy}
               onClick={goBack}
             >
               上一步
-            </button>
+            </Button>
             <div className="right">
-              <button
-                type="button"
-                className="btn primary"
+              <Button
+                type="primary"
+                autoInsertSpace={false}
                 data-testid="onboarding.next-2"
                 disabled={busy}
                 onClick={() => void handleNext2()}
               >
                 {busy && step === 2 ? '创建中…' : '创建并继续'}
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -528,44 +546,42 @@ export default function Onboarding() {
           >
             {pairCheckText}
           </p>
-          <button
-            type="button"
-            className="btn sm ghost"
+          <Button
+            size="small"
+            autoInsertSpace={false}
             data-testid="onboarding.pair-refresh"
             style={{ margin: '0 auto 10px', display: showPairRefresh ? 'block' : 'none' }}
             onClick={() => void refreshQr()}
           >
             重新生成二维码
-          </button>
+          </Button>
           <div className="acts">
-            <button
-              type="button"
-              className="btn ghost"
+            <Button
+              autoInsertSpace={false}
               data-testid="onboarding.back-3"
               disabled={busy}
               onClick={goBack}
             >
               上一步
-            </button>
+            </Button>
             <div className="right">
-              <button
-                type="button"
-                className="btn ghost"
+              <Button
+                autoInsertSpace={false}
                 data-testid="onboarding.skip-3"
                 disabled={busy}
                 onClick={() => void finishPairing(false)}
               >
                 稍后再配
-              </button>
-              <button
-                type="button"
-                className="btn primary"
+              </Button>
+              <Button
+                type="primary"
+                autoInsertSpace={false}
                 data-testid="onboarding.next-3"
                 disabled={busy}
                 onClick={() => void finishPairing(true)}
               >
                 {busy && step === 3 ? '保存中…' : '完成'}
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -586,30 +602,29 @@ export default function Onboarding() {
             </div>
           </div>
           <div className="acts">
-            <button
-              type="button"
-              className="btn ghost"
+            <Button
+              autoInsertSpace={false}
               data-testid="onboarding.back-4"
               disabled={busy}
               onClick={goBack}
             >
               上一步
-            </button>
+            </Button>
             <div className="right">
-              <button
-                type="button"
-                className="btn primary"
+              <Button
+                type="primary"
+                autoInsertSpace={false}
                 data-testid="onboarding.finish"
                 disabled={busy}
                 onClick={() => void handleFinish()}
               >
                 {busy && step === 4 ? '进入中…' : '进入守藏'}
-              </button>
+              </Button>
             </div>
           </div>
         </section>
       </main>
-      <div className={`toast${toastMsg !== '' ? ' show error' : ''}`} data-testid="onboarding.toast">{toastMsg}</div>
+      <div data-testid="onboarding.toast" hidden />
     </div>
   )
 }
