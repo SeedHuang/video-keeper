@@ -75,6 +75,8 @@ export function parseMediaName(fileName: string): ParsedName {
   }
 
   let base = segs.join('.')
+  // 切片前的完整基础名：年份可能出现在集号之后（如 `九门.S02E03.2026.1080p`）
+  const fullName = base
   let season: number | null = null
   let episode: number | null = null
   const sxxexx = base.match(/[Ss](\d{1,2})[Ee](\d{1,3})/)
@@ -93,11 +95,11 @@ export function parseMediaName(fileName: string): ParsedName {
     }
   }
 
-  // 年份：最后一个非分辨率 4 位年（紧邻 p/P 的 2160p / 1080p 不算）
+  // 年份：从完整基础名取最后一个非分辨率 4 位年（紧邻 p/P 的 2160p / 1080p 不算）
   let year: number | null = null
   const yearRe = /(?<![0-9])(19|20)\d{2}(?![0-9pP])/g
   let found: RegExpExecArray | null
-  while ((found = yearRe.exec(base)) !== null) {
+  while ((found = yearRe.exec(fullName)) !== null) {
     year = Number(found[0])
   }
   if (year !== null) {
