@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { resolveIpParents } from '../hierarchy.ts'
 import { computeGroupId, computeIpId, normalizeTitle } from '../identity.ts'
-import { tagIdOf, writeMergeOverride } from '../merge.ts'
+import { readMergeOverride, tagIdOf, writeMergeOverride, type MergeOverride } from '../merge.ts'
 import { addCredit, rebuildCastPairs } from '../people.ts'
 import type { AlbumRef, CastData, DetailData, DetailKind, OriginAuthor, OriginWorkData } from './prompts.ts'
 
@@ -117,6 +118,10 @@ function replaceTags(db: DatabaseSync, ipId: string, tags: string[]): void {
     insertTag.run(tagId, name)
     insertIpTag.run(ipId, tagId, index + 1)
   })
+}
+
+function hasTags(db: DatabaseSync, ipId: string): boolean {
+  return (db.prepare('SELECT COUNT(*) AS c FROM library_ip_tag WHERE ip_id = ?').get(ipId) as { c: number }).c > 0
 }
 
 function replaceRoleCredits(
@@ -261,7 +266,7 @@ export function applyDetailResult(db: DatabaseSync, input: ApplyInput): void {
     foreign_name: string | null
     poster: string | null
   }
-  writeMergeOverride(db, ipId, {
+  const override: MergeOverride = {
     title: row.title,
     year: row.year,
     overview: row.overview,
@@ -270,7 +275,13 @@ export function applyDetailResult(db: DatabaseSync, input: ApplyInput): void {
     poster: row.poster,
     source: 'deepseek',
     at: now,
-  })
+  }
+  if (kind === 'tvseries') {
+    // 剧集根标签作为基线持久化到覆盖记录，供后续增量新增集回填；空值保留上次基线
+    const baseline = data.tags && data.tags.length > 0 ? data.tags : readMergeOverride(db, ipId)?.tags
+    if (baseline && baseline.length > 0) override.tags = baseline
+  }
+  writeMergeOverride(db, ipId, override)
 
   const directors = data.directors ?? []
   if (directors.length > 0) replaceRoleCredits(db, ipId, 'director', directors, now)
@@ -280,13 +291,24 @@ export function applyDetailResult(db: DatabaseSync, input: ApplyInput): void {
 
   if (kind === 'tvseries') {
     if (data.tags && data.tags.length > 0) {
-      for (const epId of seriesEpisodeIds(db, ipId)) replaceTags(db, epId, data.tags)
+      // 根标签只作为基线写入尚无标签的集，已有自身标签的集不被覆盖
+      for (const epId of seriesEpisodeIds(db, ipId)) {
+        if (hasTags(db, epId)) continue
+        replaceTags(db, epId, data.tags)
+      }
     }
     if (data.originWork) replaceOrigin(db, ipId, data.originWork, now)
     return
   }
   if (kind === 'episode') {
-    if (data.tags && data.tags.length > 0) replaceTags(db, ipId, data.tags)
+    if (data.tags && data.tags.length > 0) {
+      replaceTags(db, ipId, data.tags)
+    } else if (!hasTags(db, ipId)) {
+      // 增量新集自身无标签：沿用剧集根持久化的标签基线
+      const seriesId = resolveIpParents(db, ipId).seriesId
+      const baseline = seriesId !== null ? readMergeOverride(db, seriesId)?.tags : undefined
+      if (baseline && baseline.length > 0) replaceTags(db, ipId, baseline)
+    }
     return
   }
   if (data.tags && data.tags.length > 0) replaceTags(db, ipId, data.tags)

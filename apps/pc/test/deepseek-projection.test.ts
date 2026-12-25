@@ -9,8 +9,8 @@ import { scanAll } from '../src/main/library/scan.ts'
 import { bindAll } from '../src/main/library/bind.ts'
 import { collectShardPayload, SHARD_SCHEMA_VERSION } from '../src/main/library/shards.ts'
 import { getIpDetail, listIps } from '../src/main/library/query.ts'
-import { getEffectiveCredits } from '../src/main/library/people.ts'
-import { applyDetailResult, ensureEpisodeIp, ensureLeafIp } from '../src/main/library/deepseek-sync/merge.ts'
+import { addCredit, computePersonId, getEffectiveCredits, getPersonDetail } from '../src/main/library/people.ts'
+import { albumIdOf, applyDetailResult, ensureEpisodeIp, ensureLeafIp, originIdOf } from '../src/main/library/deepseek-sync/merge.ts'
 
 function withEpisodes(): { db: DatabaseSync; seriesId: string; ep1: string; ep2: string } {
   const root = mkdtempSync(join(tmpdir(), 'keeper-proj-'))
@@ -123,5 +123,127 @@ test('TC-DS-PRJ2 专辑投影与可播放白名单不含 origin/person/album', (
   const ids = list.items.map((i) => i.id)
   assert.ok(ids.includes(song))
   assert.ok(!(list.items as Array<{ kind: string }>).some((i) => ['origin', 'album', 'person'].includes(i.kind)))
+  db.close()
+})
+
+test('TC-DS-PRJ3 单集展示名含剧名+季集+单集标题，不重复错串；按剧名可搜到；旧形态回退', () => {
+  const { db, seriesId, ep1, ep2 } = withEpisodes()
+  applyDetailResult(db, { ipId: seriesId, kind: 'tvseries', now: 100, data: { zhName: '权游', overview: '剧集简介' } })
+  applyDetailResult(db, {
+    ipId: ep1,
+    kind: 'episode',
+    now: 101,
+    data: { zhName: '第一集', cast: [{ actor: '演员甲', character: '角色甲', role: 'lead', ord: 1 }] },
+  })
+
+  const list = listIps(db, { pageSize: 200 })
+  const ep1Row = list.items.find((i) => i.id === ep1)
+  assert.equal(ep1Row?.title, '权游 第七季 第一集 · 第一集')
+  assert.ok(!(ep1Row?.title ?? '').includes('第一集 第一季 第一集'), '不再出现单集标题+季集重复错串')
+  // ep2 仍是旧绑定形态（标题=剧名）→ 退回 <剧名> 第X季 第Y集
+  assert.equal(list.items.find((i) => i.id === ep2)?.title, '权游 第七季 第二集')
+
+  // 按父剧名关键字可搜到该集
+  const bySeries = listIps(db, { keyword: '权游', pageSize: 200 })
+  assert.ok(bySeries.items.some((i) => i.id === ep1), '按剧名可搜到单集')
+  const byEpisodeTitle = listIps(db, { keyword: '第一集', pageSize: 200 })
+  assert.ok(byEpisodeTitle.items.some((i) => i.id === ep1), '按单集标题仍可搜到')
+
+  assert.equal(getIpDetail(db, ep1).ip?.title, '权游 第七季 第一集 · 第一集')
+  const works = getPersonDetail(db, computePersonId('演员甲', false)).works
+  assert.ok(works.some((w) => w.id === ep1 && w.title === '权游 第七季 第一集 · 第一集'))
+
+  // 分片 zh_name 保持单集名不变
+  const nodes = collectShardPayload(db).ip_node as unknown as Array<Record<string, unknown>>
+  assert.equal(nodes.find((n) => n.id === ep1)?.zh_name, '第一集')
+  db.close()
+})
+
+test('TC-DS-PRJ4 音乐/有声书叶子回退专辑：原著/歌手/出演与分片继承；叶子自身值优先', () => {
+  const { db } = withEpisodes()
+  const song = ensureLeafIp(db, { kind: 'music', title: '歌', year: 2021, now: 1 })
+  applyDetailResult(db, {
+    ipId: song,
+    kind: 'music',
+    now: 100,
+    data: {
+      zhName: '歌',
+      voicers: ['歌手甲'],
+      cast: [{ actor: '唱演甲', character: '唱角甲', role: 'lead', ord: 1 }],
+      album: { zhName: '专辑甲', year: 2020 },
+      originWork: { zhName: '原曲', author: [{ name: '作者甲' }] },
+    },
+  })
+  const book = ensureLeafIp(db, { kind: 'audiobook', title: '书', year: 2022, now: 1 })
+  applyDetailResult(db, {
+    ipId: book,
+    kind: 'audiobook',
+    now: 101,
+    data: {
+      zhName: '书',
+      voicers: ['演播甲'],
+      cast: [{ actor: '播演乙', character: '播角乙', role: 'narrator', ord: 1 }],
+      album: { zhName: '专辑乙', year: 2021 },
+      originWork: { zhName: '原书', author: [{ name: '作者乙' }] },
+    },
+  })
+  const songAlbum = albumIdOf('专辑甲', 2020)
+  const bookAlbum = albumIdOf('专辑乙', 2021)
+
+  // 查询侧：原著与有效人物关系回退专辑
+  for (const leaf of [song, book]) {
+    const detail = getIpDetail(db, leaf)
+    assert.ok(detail.origin !== null, '自身无原著时回退专辑原著')
+  }
+  assert.equal(getIpDetail(db, song).origin?.title, '原曲')
+  assert.deepEqual(getIpDetail(db, song).origin?.authors, ['作者甲'])
+  assert.equal(getIpDetail(db, book).origin?.title, '原书')
+  assert.ok(songAlbum !== bookAlbum)
+
+  const songCredits = getEffectiveCredits(db, song)
+  assert.ok(songCredits.some((c) => c.role === 'voicer' && c.name === '歌手甲'), '歌曲回退专辑歌手')
+  assert.ok(songCredits.some((c) => c.role === 'actor' && c.name === '唱演甲'), '歌曲回退专辑出演')
+  assert.ok(songCredits.some((c) => c.role === 'character' && c.name === '唱角甲'), '歌曲回退专辑角色')
+  const bookCredits = getEffectiveCredits(db, book)
+  assert.ok(bookCredits.some((c) => c.role === 'voicer' && c.name === '演播甲'))
+  assert.ok(bookCredits.some((c) => c.role === 'actor' && c.name === '播演乙'))
+  assert.ok(bookCredits.some((c) => c.role === 'character' && c.name === '播角乙'))
+
+  // 分片侧：叶子继承专辑的 ip_voicer / ip_origin 边与 cast_pair
+  const payload = collectShardPayload(db)
+  const edges = payload.ip_edge as Array<Record<string, unknown>>
+  const pairs = payload.cast_pair as Array<Record<string, unknown>>
+  const voicerId = computePersonId('歌手甲', false)
+  const songOriginId = originIdOf('原曲', null)
+  assert.ok(edges.some((e) => e.parent_id === song && e.child_id === voicerId && e.relation === 'ip_voicer'), '歌曲继承 ip_voicer 边')
+  assert.ok(edges.some((e) => e.parent_id === song && e.child_id === songOriginId && e.relation === 'ip_origin'), '歌曲继承 ip_origin 边')
+  assert.ok(
+    pairs.some(
+      (p) =>
+        p.ip_id === song &&
+        p.actor_id === computePersonId('唱演甲', false) &&
+        p.character_id === computePersonId('唱角甲', true) &&
+        String(p.id).startsWith('cp_inh_'),
+    ),
+    '歌曲继承 cast_pair 且沿用确定性 cp_inh_ id',
+  )
+  const bookOriginId = originIdOf('原书', null)
+  assert.ok(edges.some((e) => e.parent_id === book && e.relation === 'ip_voicer'), '有声书继承 ip_voicer 边')
+  assert.ok(edges.some((e) => e.parent_id === book && e.child_id === bookOriginId && e.relation === 'ip_origin'), '有声书继承 ip_origin 边')
+  assert.ok(pairs.some((p) => p.ip_id === book && String(p.id).startsWith('cp_inh_')), '有声书继承 cast_pair')
+
+  // 叶子自身有值时优先自身，不再回退专辑
+  addCredit(db, { ipId: song, name: '独唱歌手', role: 'voicer' }, 102)
+  const ownCredits = getEffectiveCredits(db, song)
+  assert.ok(ownCredits.some((c) => c.role === 'voicer' && c.name === '独唱歌手'), '自身歌手优先')
+  assert.ok(!ownCredits.some((c) => c.role === 'voicer' && c.name === '歌手甲'), '自身有歌手不回退专辑')
+  const payloadAfter = collectShardPayload(db)
+  const edgesAfter = payloadAfter.ip_edge as Array<Record<string, unknown>>
+  const ownVoicerId = computePersonId('独唱歌手', false)
+  assert.ok(edgesAfter.some((e) => e.parent_id === song && e.child_id === ownVoicerId && e.relation === 'ip_voicer'))
+  assert.ok(
+    !edgesAfter.some((e) => e.parent_id === song && e.child_id === voicerId && e.relation === 'ip_voicer'),
+    '自身有歌手时不继承专辑 ip_voicer',
+  )
   db.close()
 })

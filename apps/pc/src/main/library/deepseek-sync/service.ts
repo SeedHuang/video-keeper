@@ -1003,6 +1003,13 @@ export class DeepSeekSyncService {
     const failCount =
       input.status === 'failed' ? (prev?.fail_count ?? 0) + 1 : input.status === 'success' ? 0 : (prev?.fail_count ?? 0)
     const model = input.status === 'success' ? this.deps.deepseek.getStatus().model : null
+    // 非 ambiguous / success 的写入保留既有候选，供 choose 二次失败后 retry；success 清空维持原语义
+    const candidatesSql =
+      input.status === 'success'
+        ? 'NULL'
+        : input.status === 'ambiguous'
+          ? 'excluded.candidates_json'
+          : 'COALESCE(excluded.candidates_json, library_deepseek_sync.candidates_json)'
     db.prepare(
       `INSERT INTO library_deepseek_sync (key, ip_id, kind, status, synced_at, model, schema_version, candidates_json, error, fail_count, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1013,7 +1020,7 @@ export class DeepSeekSyncService {
          synced_at = COALESCE(excluded.synced_at, library_deepseek_sync.synced_at),
          model = COALESCE(excluded.model, library_deepseek_sync.model),
          schema_version = excluded.schema_version,
-         candidates_json = excluded.candidates_json,
+         candidates_json = ${candidatesSql},
          error = excluded.error,
          fail_count = excluded.fail_count,
          updated_at = excluded.updated_at`,

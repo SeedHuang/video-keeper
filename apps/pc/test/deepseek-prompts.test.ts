@@ -114,4 +114,19 @@ test('TC-DS-P5 sanitizeDetailData：非对象返回 null，episode 不收 origin
   const ep = sanitizeDetailData({ zhName: '第一集', airDate: '2026-01-02', originWork: { zhName: '不应保留' } }, 'episode')
   assert.equal(ep?.airDate, '2026-01-02')
   assert.equal(ep?.originWork, undefined)
+
+  // audiobook 也按 §8.1 收 album，并被 parseDetailResponse 保留；提示词含 album 字段说明
+  const book = sanitizeDetailData(
+    { zhName: '书', voicers: ['演播甲'], album: { zhName: '有声专辑', year: 2021 }, cast: [{ actor: '演播甲', character: '角色乙' }] },
+    'audiobook',
+  )
+  assert.deepEqual(book?.album, { zhName: '有声专辑', year: 2021 })
+  const parsedBook = parseDetailResponse(
+    JSON.stringify({ items: [{ key: 'k1', status: 'ok', data: { zhName: '书', album: { zhName: '有声专辑', year: 2021 } }, candidates: [], error: null }] }),
+    ['k1'],
+    () => 'audiobook',
+  )
+  assert.equal(parsedBook.ok, true)
+  if (parsedBook.ok) assert.equal(parsedBook.items[0].data?.album?.zhName, '有声专辑')
+  assert.ok(buildDetailRequest('audiobook', [{ key: 'k1', name: '书', year: 2021 }]).system.includes('album({zhName, year})'))
 })

@@ -124,7 +124,7 @@ const FIELD_HINTS: Record<DetailKind, string> = {
   music:
     '字段：zhName, foreignName, year, overview, poster, voicers(歌手字符串数组), album({zhName, year}), originWork(同 movie 结构), tags(字符串数组)',
   audiobook:
-    '字段：zhName, foreignName, year, overview, poster, voicers(演播者字符串数组), cast(角色-演播者，字段同 movie), originWork, tags(字符串数组)',
+    '字段：zhName, foreignName, year, overview, poster, voicers(演播者字符串数组), cast(角色-演播者，字段同 movie), album({zhName, year}), originWork, tags(字符串数组)',
 }
 
 const DETAIL_RESPONSE_HINT =
@@ -264,7 +264,7 @@ export function sanitizeDetailData(raw: unknown, kind: DetailKind): DetailData |
     const cast = parseCast(raw.cast)
     if (cast !== undefined) out.cast = cast
   }
-  if (kind === 'music') {
+  if (kind === 'music' || kind === 'audiobook') {
     const album = parseAlbum(raw.album)
     if (album !== undefined) out.album = album
   }

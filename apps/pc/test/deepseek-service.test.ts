@@ -33,7 +33,14 @@ function extractRequest(init?: RequestInit): ParsedReq {
   }
 }
 
-function makeEnv(files: string[], handler: (req: ParsedReq, signal?: AbortSignal) => Reply | Promise<Reply>) {
+function makeEnv(
+  files: string[],
+  handler: (req: ParsedReq, signal?: AbortSignal) => Reply | Promise<Reply>,
+  opts: {
+    shardWrite?: (path: string, value: unknown) => void
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+  } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), 'keeper-dssvc-'))
   for (const d of ['media/video', 'media/audio', 'media/subtitles']) mkdirSync(join(root, ...d.split('/')), { recursive: true })
   for (const f of files) writeFileSync(join(root, ...f.split('/')), Buffer.alloc(128))
@@ -63,7 +70,8 @@ function makeEnv(files: string[], handler: (req: ParsedReq, signal?: AbortSignal
     deepseek: config,
     getResourceRoot: () => root,
     now: () => 1_000,
-    sleep: async () => {},
+    sleep: opts.sleep ?? (async () => {}),
+    shardWrite: opts.shardWrite,
   })
   return { root, db, config, service, calls: () => calls, classifyCalls: () => classifyCalls }
 }
@@ -187,10 +195,16 @@ test('TC-DS-SV3 二次仍 ambiguous 记 failed/E_STILL_AMBIGUOUS', async () => {
   await env.service.waitForIdle()
   env.service.choose(key, amb[0])
   await env.service.waitForIdle()
-  const row = env.db.prepare('SELECT status, error, fail_count FROM library_deepseek_sync WHERE key = ?').get(key) as { status: string; error: string; fail_count: number }
+  const row = env.db.prepare('SELECT status, error, fail_count, candidates_json FROM library_deepseek_sync WHERE key = ?').get(key) as {
+    status: string
+    error: string
+    fail_count: number
+    candidates_json: string | null
+  }
   assert.equal(row.status, 'failed')
   assert.equal(row.error, 'E_STILL_AMBIGUOUS')
   assert.equal(row.fail_count, 1)
+  assert.ok(row.candidates_json !== null && row.candidates_json.includes('反复'), '二次失败保留上次 candidates_json 供 retry')
   assert.equal(env.service.state().pendingChoices.length, 0)
   env.db.close()
 })
@@ -434,4 +448,217 @@ test('TC-DS-SV7 run/choose 共享单客户端串行：在途 ≤1 且相邻请�
   assert.equal(rows.length, 2)
   assert.ok(rows.every((r) => r.status === 'success'))
   db.close()
+})
+
+test('TC-DS-SV8 未绑定文件端到端：九门.E01.mkv + 同目录字幕 → 建剧集层级并绑定，字幕不单独入计划', async () => {
+  const env = makeEnv([], (req) => {
+    const items = req.user.items as Array<{ key: string }>
+    if (req.system.includes('分类器')) {
+      return { content: JSON.stringify({ items: items.map((i) => ({ key: i.key, type: 'tvseries' })) }) }
+    }
+    const data = req.user.kind === 'tvseries' ? { zhName: '九门', overview: '剧集简介' } : { zhName: '第一集' }
+    return { content: JSON.stringify({ items: items.map((i) => ({ key: i.key, status: 'ok', data, candidates: [], error: null })) }) }
+  })
+  // 写入未绑定视频与同目录字幕物料（不跑 bindAll，保持未绑定）
+  writeFileSync(join(env.root, 'media', 'video', '九门.E01.mkv'), Buffer.alloc(128))
+  writeFileSync(join(env.root, 'media', 'video', '九门.E01.srt'), Buffer.alloc(128))
+  scanAll(env.db, env.root)
+  env.db.prepare("UPDATE library_file SET probe_state = 'ok', probe_json = '{}'").run()
+
+  const video = env.db.prepare("SELECT id FROM library_file WHERE path = 'media/video/九门.E01.mkv'").get() as { id: string }
+  const subtitle = env.db.prepare("SELECT id FROM library_file WHERE path = 'media/video/九门.E01.srt'").get() as { id: string }
+  assert.ok(video.id !== undefined && subtitle.id !== undefined)
+
+  const plan = buildPlan(env.db, 'incremental')
+  assert.equal(plan.counts.objects, 2, '1 个剧集根 + 1 个集对象')
+  assert.ok(plan.items.every((i) => !i.materialIds.includes(subtitle.id)), '字幕物料不单独进入查询计划')
+  const planEp = plan.items.find((i) => i.key.startsWith('episode|'))
+  assert.deepEqual(planEp?.materialIds, [video.id], '仅视频主物料进入集对象')
+
+  env.service.start('incremental')
+  await env.service.waitForIdle()
+  const st = env.service.state()
+  assert.equal(st.latest?.status, 'succeeded')
+  assert.equal(st.latest?.succeeded, 2)
+
+  const series = env.db.prepare("SELECT id, title FROM library_ip WHERE kind = 'tvseries'").get() as { id: string; title: string }
+  assert.equal(series.title, '九门')
+  const season = env.db.prepare("SELECT id FROM library_ip WHERE kind = 'season'").get() as { id: string }
+  const episode = env.db.prepare("SELECT id, title, season, episode FROM library_ip WHERE kind = 'episode'").get() as {
+    id: string
+    title: string
+    season: number
+    episode: number
+  }
+  assert.equal(episode.title, '第一集')
+  assert.equal(episode.season, 1)
+  assert.equal(episode.episode, 1)
+  assert.ok(
+    env.db.prepare("SELECT 1 AS x FROM library_edge WHERE parent_id = ? AND child_id = ? AND relation = 'series_season'").get(series.id, season.id) !== undefined,
+  )
+  assert.ok(
+    env.db.prepare("SELECT 1 AS x FROM library_edge WHERE parent_id = ? AND child_id = ? AND relation = 'season_episode'").get(season.id, episode.id) !== undefined,
+  )
+  // 视频主物料绑定到新建的 episode 叶子
+  const videoBind = env.db.prepare('SELECT ip_id, role FROM library_binding WHERE material_id = ?').get(video.id) as {
+    ip_id: string
+    role: string
+  }
+  assert.equal(videoBind.ip_id, episode.id)
+  assert.equal(videoBind.role, 'primary')
+  // 同目录字幕物料随后的 bindAll 归入同一集，且从未单独成为同步对象
+  bindAll(env.db, 2000)
+  const subBind = env.db.prepare('SELECT ip_id, role FROM library_binding WHERE material_id = ?').get(subtitle.id) as {
+    ip_id: string
+    role: string
+  }
+  assert.equal(subBind.ip_id, episode.id)
+  assert.equal(subBind.role, 'subtitle')
+  const syncRows = env.db.prepare('SELECT key FROM library_deepseek_sync').all() as { key: string }[]
+  assert.equal(syncRows.length, 2, '同步记录只有根与集，字幕不单独成对象')
+  env.db.close()
+})
+
+test('TC-DS-SV9 分片重建抛错：run failed + E_SHARD_BUILD_FAILED，已写入 DB 保留', async () => {
+  const env = makeEnv(
+    ['media/video/分片失败.2024.mp4'],
+    (req) => {
+      const items = req.user.items as Array<{ key: string }>
+      if (req.system.includes('分类器')) {
+        return { content: JSON.stringify({ items: items.map((i) => ({ key: i.key, type: 'movie' })) }) }
+      }
+      return {
+        content: JSON.stringify({
+          items: items.map((i) => ({
+            key: i.key,
+            status: 'ok',
+            data: { zhName: '分片失败片', overview: '写库成功' },
+            candidates: [],
+            error: null,
+          })),
+        }),
+      }
+    },
+    {
+      shardWrite: () => {
+        throw new Error('disk full')
+      },
+    },
+  )
+  env.service.start('incremental')
+  await env.service.waitForIdle()
+  const st = env.service.state()
+  assert.equal(st.latest?.status, 'failed')
+  assert.equal(st.latest?.error, 'E_SHARD_BUILD_FAILED')
+  const ip = env.db.prepare("SELECT title, overview FROM library_ip WHERE kind = 'movie'").get() as { title: string; overview: string }
+  assert.equal(ip.title, '分片失败片', 'DB 写入保留')
+  assert.equal(ip.overview, '写库成功')
+  const syncRow = env.db.prepare('SELECT status, ip_id FROM library_deepseek_sync').get() as { status: string; ip_id: string }
+  assert.equal(syncRow.status, 'success')
+  assert.ok(syncRow.ip_id !== null)
+  assert.equal(existsSync(join(env.root, 'ipinfo', 'data', 'meta.json')), false, '分片写入失败不产出 meta.json')
+  env.db.close()
+})
+
+test('TC-DS-SV10 写库失败事务回滚：item failed E_WRITE_FAILED、无残留、fail_count+1', async () => {
+  const env = makeEnv(['media/video/回滚片.2024.mp4'], (req) => {
+    const items = req.user.items as Array<{ key: string }>
+    if (req.system.includes('分类器')) {
+      return { content: JSON.stringify({ items: items.map((i) => ({ key: i.key, type: 'movie' })) }) }
+    }
+    return {
+      content: JSON.stringify({
+        items: items.map((i) => ({
+          key: i.key,
+          status: 'ok',
+          data: {
+            zhName: '回滚后的片',
+            overview: '不应留下',
+            directors: ['导演甲'],
+            cast: [{ actor: '演员甲', character: '角色甲', role: 'lead', ord: 1 }],
+            tags: ['标签甲'],
+            originWork: { zhName: '原著甲', author: [{ name: '作者甲' }] },
+          },
+          candidates: [],
+          error: null,
+        })),
+      }),
+    }
+  })
+  // 注入写库失败：插入标签时抛错，触发 writeSuccess 事务 ROLLBACK
+  env.db.exec("CREATE TRIGGER trg_block_tag BEFORE INSERT ON library_ip_tag BEGIN SELECT RAISE(ABORT, 'blocked'); END")
+  const before = env.db.prepare("SELECT id, title, overview FROM library_ip WHERE kind = 'movie'").get() as {
+    id: string
+    title: string
+    overview: string | null
+  }
+  env.service.start('incremental')
+  await env.service.waitForIdle()
+  const key = syncRootKey('回滚片', 2024)
+  const item = env.db.prepare('SELECT status, error FROM library_sync_item WHERE key = ?').get(key) as { status: string; error: string }
+  assert.equal(item.status, 'failed')
+  assert.equal(item.error, 'E_WRITE_FAILED')
+  const syncRow = env.db.prepare('SELECT status, error, fail_count FROM library_deepseek_sync WHERE key = ?').get(key) as {
+    status: string
+    error: string
+    fail_count: number
+  }
+  assert.equal(syncRow.status, 'failed')
+  assert.equal(syncRow.error, 'E_WRITE_FAILED')
+  assert.equal(syncRow.fail_count, 1)
+  // 对象事务已整体回滚：IP 行、人物、标签、原著、覆盖记录均无残留
+  const ipAfter = env.db.prepare('SELECT title, overview FROM library_ip WHERE id = ?').get(before.id) as {
+    title: string
+    overview: string | null
+  }
+  assert.equal(ipAfter.title, before.title, 'IP 标题回滚为原值')
+  assert.equal(ipAfter.overview, null)
+  assert.equal((env.db.prepare('SELECT COUNT(*) AS c FROM library_credit WHERE ip_id = ?').get(before.id) as { c: number }).c, 0)
+  assert.equal((env.db.prepare('SELECT COUNT(*) AS c FROM library_ip_tag WHERE ip_id = ?').get(before.id) as { c: number }).c, 0)
+  assert.equal((env.db.prepare("SELECT COUNT(*) AS c FROM library_meta WHERE key LIKE 'mergeOverride:%'").get() as { c: number }).c, 0)
+  assert.equal((env.db.prepare("SELECT COUNT(*) AS c FROM library_ip WHERE kind = 'origin'").get() as { c: number }).c, 0)
+  assert.equal((env.db.prepare('SELECT COUNT(*) AS c FROM library_person').get() as { c: number }).c, 0)
+  env.db.close()
+})
+
+test('TC-DS-SV11 退避中取消：sleep 在收到 abort 时才 reject，run 迅速 cancelled', async () => {
+  let sleepStarted!: () => void
+  const started = new Promise<void>((resolve) => {
+    sleepStarted = resolve
+  })
+  const env = makeEnv(['media/video/慢退避.2024.mp4'], () => ({ status: 500, content: '' }), {
+    sleep: (_ms: number, signal?: AbortSignal) => {
+      sleepStarted()
+      return new Promise<void>((_resolve, reject) => {
+        const abort = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+        if (signal?.aborted) {
+          abort()
+          return
+        }
+        signal?.addEventListener('abort', abort, { once: true })
+      })
+    },
+  })
+  const launched = env.service.start('incremental')
+  assert.equal(launched.ok, true)
+  const runId = launched.ok ? launched.runId : ''
+  await started
+  assert.deepEqual(env.service.cancel(runId), { ok: true })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('取消未在退避中及时生效')), 500)
+  })
+  try {
+    await Promise.race([env.service.waitForIdle(), timeout])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+  const st = env.service.state()
+  assert.equal(st.latest?.status, 'cancelled')
+  assert.equal(st.latest?.error, null)
+  assert.ok((st.latest?.cancelled ?? 0) >= 1)
+  assert.equal(env.calls(), 1, '首次 5xx 后退避中被取消，不再发起重试')
+  const item = env.db.prepare('SELECT status FROM library_sync_item').get() as { status: string }
+  assert.equal(item.status, 'cancelled')
+  env.db.close()
 })

@@ -72,6 +72,8 @@ export interface MergeOverride {
   airDate?: string | null
   foreignName?: string | null
   poster?: string | null
+  /** 剧集根标签基线：供增量新增集回填；旧格式无该字段，重放时不处理 */
+  tags?: string[]
   source?: string
   at: number
 }
@@ -99,6 +101,34 @@ function writeMeta(db: DatabaseSync, key: string, value: string): void {
 
 export function writeMergeOverride(db: DatabaseSync, ipId: string, override: MergeOverride): void {
   writeMeta(db, `${MERGE_OVERRIDE_PREFIX}${ipId}`, JSON.stringify(override))
+}
+
+/** 读取单个 IP 的覆盖记录：兼容旧格式（无 tags 等可选字段），缺失或损坏返回 null */
+export function readMergeOverride(db: DatabaseSync, ipId: string): MergeOverride | null {
+  const raw = readMeta(db, `${MERGE_OVERRIDE_PREFIX}${ipId}`)
+  if (raw === null) return null
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const obj = parsed as Record<string, unknown>
+    if (typeof obj.title !== 'string') return null
+    const tags = Array.isArray(obj.tags)
+      ? obj.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim() !== '')
+      : undefined
+    return {
+      title: obj.title,
+      year: typeof obj.year === 'number' ? obj.year : null,
+      overview: typeof obj.overview === 'string' ? obj.overview : null,
+      airDate: typeof obj.airDate === 'string' ? obj.airDate : null,
+      foreignName: typeof obj.foreignName === 'string' ? obj.foreignName : null,
+      poster: typeof obj.poster === 'string' ? obj.poster : null,
+      tags: tags !== undefined && tags.length > 0 ? tags : undefined,
+      source: typeof obj.source === 'string' ? obj.source : undefined,
+      at: typeof obj.at === 'number' ? obj.at : 0,
+    }
+  } catch {
+    return null
+  }
 }
 
 const clean = (v: string | null | undefined): string | null => {

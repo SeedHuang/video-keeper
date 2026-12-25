@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { ensureDatabases } from '../src/main/db/migrate.ts'
 import { scanAll } from '../src/main/library/scan.ts'
 import { bindAll } from '../src/main/library/bind.ts'
-import { MERGE_OVERRIDE_PREFIX } from '../src/main/library/merge.ts'
+import { MERGE_OVERRIDE_PREFIX, readMergeOverride } from '../src/main/library/merge.ts'
 import {
   albumIdOf,
   applyDetailResult,
@@ -201,5 +201,97 @@ test('TC-DS-M5 同一原著再写入：author 为空数组或缺省时既有署�
     data: { originWork: { zhName: '九门小说', year: 2010 } },
   })
   assert.deepEqual(authorNames(), ['作者甲'], '缺省 author 不清空既有作者')
+  db.close()
+})
+
+test('TC-DS-M6 有声书写 album 节点与 album_item 边，歌手/出演/原著挂专辑', () => {
+  const { db } = fresh()
+  const book = ensureLeafIp(db, { kind: 'audiobook', title: '书', year: 2022, now: 1 })
+  applyDetailResult(db, {
+    ipId: book,
+    kind: 'audiobook',
+    now: 100,
+    data: {
+      zhName: '书',
+      voicers: ['演播甲'],
+      cast: [{ actor: '演播甲', character: '角色乙', role: 'narrator', ord: 1 }],
+      album: { zhName: '有声专辑', year: 2021 },
+      originWork: { zhName: '原著书', author: [{ name: '作者甲' }] },
+    },
+  })
+  const albumId = albumIdOf('有声专辑', 2021)
+  const album = db.prepare('SELECT kind, content_type, title FROM library_ip WHERE id = ?').get(albumId) as Record<string, unknown>
+  assert.equal(album.kind, 'album')
+  assert.equal(album.content_type, null)
+  assert.equal(album.title, '有声专辑')
+  assert.ok(
+    db.prepare("SELECT 1 AS x FROM library_edge WHERE parent_id = ? AND child_id = ? AND relation = 'album_item'").get(albumId, book) !== undefined,
+    '有声书写 album_item 边',
+  )
+  const creditsOf = (ipId: string) =>
+    db
+      .prepare("SELECT p.name, c.role FROM library_credit c JOIN library_person p ON p.id = c.person_id WHERE c.ip_id = ?")
+      .all(ipId) as { name: string; role: string }[]
+  assert.ok(creditsOf(albumId).some((c) => c.name === '演播甲' && c.role === 'voicer'), '演播者挂专辑')
+  assert.ok(creditsOf(albumId).some((c) => c.name === '演播甲' && c.role === 'actor'), '出演挂专辑')
+  assert.ok(creditsOf(albumId).some((c) => c.name === '角色乙' && c.role === 'character'), '角色挂专辑')
+  assert.equal(creditsOf(book).length, 0, '有声书叶子自身不挂这些关系')
+  const originId = originIdOf('原著书', null)
+  assert.ok(
+    db.prepare("SELECT 1 AS x FROM library_edge WHERE parent_id = ? AND child_id = ? AND relation = 'ip_origin'").get(albumId, originId) !== undefined,
+    '原著挂专辑',
+  )
+  db.close()
+})
+
+test('TC-DS-M7 剧集根 tags 只给无标签的集写基线，不覆盖单集自身 tags；override 持久化基线', () => {
+  const { db } = fresh()
+  const ep1 = ensureEpisodeIp(db, { seriesTitle: '权游', seriesYear: 2020, season: 7, episode: 1, now: 1 })
+  const ep2 = ensureEpisodeIp(db, { seriesTitle: '权游', seriesYear: 2020, season: 7, episode: 2, now: 1 })
+  const series = db.prepare("SELECT id FROM library_ip WHERE kind = 'tvseries'").get() as { id: string }
+
+  // 同一轮先写单集自身 tags，再写剧集根 tags
+  applyDetailResult(db, { ipId: ep1, kind: 'episode', now: 100, data: { zhName: '第一集', tags: ['季终'] } })
+  applyDetailResult(db, { ipId: series.id, kind: 'tvseries', now: 101, data: { zhName: '权游', tags: ['奇幻'] } })
+
+  const tagsOf = (ipId: string) =>
+    (
+      db
+        .prepare('SELECT t.zh_name AS name FROM library_ip_tag it JOIN library_tag t ON t.id = it.tag_id WHERE it.ip_id = ? ORDER BY it.ord')
+        .all(ipId) as { name: string }[]
+    ).map((row) => row.name)
+  assert.deepEqual(tagsOf(ep1), ['季终'], '已有自身标签的集不被根基线覆盖')
+  assert.deepEqual(tagsOf(ep2), ['奇幻'], '无标签的集得到根基线')
+  assert.deepEqual(tagsOf(series.id), [], 'TVSeries 本身不存标签')
+  assert.deepEqual(readMergeOverride(db, series.id)?.tags, ['奇幻'], '根 tags 基线写入 override')
+  db.close()
+})
+
+test('TC-DS-M8 增量新增集自身无标签时沿用剧集根 override 基线；旧格式 override 兼容', () => {
+  const { db } = fresh()
+  const ep1 = ensureEpisodeIp(db, { seriesTitle: '权游', seriesYear: 2020, season: 7, episode: 1, now: 1 })
+  const series = db.prepare("SELECT id FROM library_ip WHERE kind = 'tvseries'").get() as { id: string }
+  applyDetailResult(db, { ipId: series.id, kind: 'tvseries', now: 100, data: { zhName: '权游', tags: ['奇幻'] } })
+  applyDetailResult(db, { ipId: ep1, kind: 'episode', now: 101, data: { tags: ['季终'] } })
+
+  // 增量新增一集，自身无 tags：从剧集根 override 得到基线
+  const ep3 = ensureEpisodeIp(db, { seriesTitle: '权游', seriesYear: 2020, season: 7, episode: 3, now: 200 })
+  applyDetailResult(db, { ipId: ep3, kind: 'episode', now: 201, data: { zhName: '第三集' } })
+  const tagsOf = (ipId: string) =>
+    (
+      db
+        .prepare('SELECT t.zh_name AS name FROM library_ip_tag it JOIN library_tag t ON t.id = it.tag_id WHERE it.ip_id = ? ORDER BY it.ord')
+        .all(ipId) as { name: string }[]
+    ).map((row) => row.name)
+  assert.deepEqual(tagsOf(ep3), ['奇幻'], '新增集得到根基线')
+
+  // 旧格式 override（只有 title/year）可读、tags 为空，不报错
+  db.prepare('INSERT INTO library_meta (key, value) VALUES (?, ?)').run(
+    `${MERGE_OVERRIDE_PREFIX}legacy_ip`,
+    JSON.stringify({ title: '旧覆盖', year: 2000, at: 1 }),
+  )
+  const legacy = readMergeOverride(db, 'legacy_ip')
+  assert.equal(legacy?.title, '旧覆盖')
+  assert.equal(legacy?.tags, undefined)
   db.close()
 })

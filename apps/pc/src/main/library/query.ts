@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { fallbackChain, resolveIpParents } from './hierarchy.ts'
+import { fallbackChain, resolveIpParents, resolveSeriesTitle } from './hierarchy.ts'
 
 export interface LibraryQueryInput {
   keyword?: string
@@ -154,16 +154,26 @@ function cnNumber(n: number): string {
   return String(n)
 }
 
-/** 剧集叶子展示名：九门 第一季 第一集；其余作品保留原题名 */
+/**
+ * 剧集叶子展示名：`<剧名> 第X季 第Y集 · <单集标题>`；单集标题为空或等于剧名（旧绑定形态）时
+ * 退回 `<剧名> 第X季 第Y集`。未解析到所属剧集时沿用自身标题拼季集；其余作品保留原题名。
+ */
 export function formatIpTitle(row: {
   kind: string
   title: string
   season?: number | null
   episode?: number | null
+  seriesTitle?: string | null
 }): string {
   if (row.kind !== 'episode' || row.episode == null) return row.title
   const season = row.season ?? 1
-  return `${row.title} 第${cnNumber(season)}季 第${cnNumber(row.episode)}集`
+  const suffix = `第${cnNumber(season)}季 第${cnNumber(row.episode)}集`
+  const episodeTitle = row.title.trim()
+  const seriesTitle = (row.seriesTitle ?? '').trim()
+  if (seriesTitle === '') return `${row.title} ${suffix}`
+  const base = `${seriesTitle} ${suffix}`
+  if (episodeTitle === '' || episodeTitle === seriesTitle || episodeTitle === base) return base
+  return `${base} · ${episodeTitle}`
 }
 
 /** 资源页「按作品」：按可播放 IP 叶子节点为主体，物料数与占用由绑定与文件算出，0 物料的孤立叶子也要列出来 */
@@ -174,8 +184,16 @@ export function listIps(db: DatabaseSync, q: IpQueryInput = {}): ListBlock<Libra
   const params: (string | number)[] = []
 
   if (q.keyword) {
-    where.push('i.title LIKE ?')
-    params.push(`%${q.keyword}%`)
+    // 单集自身标题可能已被同步为单集标题，同时按父剧名匹配，避免搜剧名搜不到剧集
+    where.push(
+      `(i.title LIKE ? OR (i.kind = 'episode' AND EXISTS (
+         SELECT 1 FROM library_edge se
+         JOIN library_edge ss ON ss.child_id = se.parent_id AND ss.relation = 'series_season'
+         JOIN library_ip s ON s.id = ss.parent_id
+         WHERE se.child_id = i.id AND se.relation = 'season_episode' AND s.title LIKE ?
+       )))`,
+    )
+    params.push(`%${q.keyword}%`, `%${q.keyword}%`)
   }
   if (q.kinds) {
     if (q.kinds.length === 0) where.push('0')
@@ -216,7 +234,13 @@ export function listIps(db: DatabaseSync, q: IpQueryInput = {}): ListBlock<Libra
 
   const items: LibraryIpRow[] = rows.map(({ season, episode, ...row }) => ({
     ...row,
-    title: formatIpTitle({ kind: row.kind, title: row.title, season, episode }),
+    title: formatIpTitle({
+      kind: row.kind,
+      title: row.title,
+      season,
+      episode,
+      seriesTitle: row.kind === 'episode' ? resolveSeriesTitle(db, row.id) : null,
+    }),
   }))
 
   return { items, total, page, pageSize, counts: {} }
@@ -289,6 +313,8 @@ export function getIpDetail(db: DatabaseSync, ipId: string): IpDetail {
   let origin = readOrigin(db, ipId)
   if (!origin && kind === 'episode' && parents.seasonId) origin = readOrigin(db, parents.seasonId)
   if (!origin && (kind === 'episode' || kind === 'season') && parents.seriesId) origin = readOrigin(db, parents.seriesId)
+  // 音乐 / 有声书叶子自身无原著时沿专辑回退
+  if (!origin && (kind === 'music' || kind === 'audiobook') && parents.albumId) origin = readOrigin(db, parents.albumId)
   return {
     ip: {
       id: String(base.id),
@@ -298,6 +324,7 @@ export function getIpDetail(db: DatabaseSync, ipId: string): IpDetail {
         title: String(base.title),
         season: (base.season as number | null) ?? null,
         episode: (base.episode as number | null) ?? null,
+        seriesTitle: kind === 'episode' ? resolveSeriesTitle(db, ipId) : null,
       }),
       year: (effective('year') as number | null) ?? null,
       foreignName: (effective('foreign_name') as string | null) ?? null,

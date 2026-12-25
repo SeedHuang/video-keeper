@@ -99,9 +99,19 @@ export function collectShardPayload(db: DatabaseSync): ShardPayload {
     .all() as unknown as EdgeRow[]
   const seasonByEpisode = new Map<string, string>()
   const seriesBySeason = new Map<string, string>()
+  const albumByItem = new Map<string, string>()
   for (const e of edgeRows) {
     if (e.relation === 'season_episode') seasonByEpisode.set(e.child_id, e.parent_id)
     if (e.relation === 'series_season') seriesBySeason.set(e.child_id, e.parent_id)
+    if (e.relation === 'album_item' && ipById.get(e.parent_id)?.kind === 'album') {
+      albumByItem.set(e.child_id, e.parent_id)
+    }
+  }
+  /** 音乐/有声书叶子的专辑父级（缺失或指向非 album 节点时为空） */
+  const albumParentsOf = (row: IpRow): string[] => {
+    if (row.kind !== 'music' && row.kind !== 'audiobook') return []
+    const albumId = albumByItem.get(row.id)
+    return albumId ? [albumId] : []
   }
   const parentsOf = (ipId: string): string[] => {
     const out: string[] = []
@@ -187,17 +197,40 @@ export function collectShardPayload(db: DatabaseSync): ShardPayload {
     const relation = key.slice(sep + 1)
     for (const e of entries) pushEdge(ipId, e.child_id, relation, e.ord)
   }
+  // 剧集/季沿父级继承导演与歌手；音乐/有声书叶子自身缺歌手时从专辑继承 ip_voicer
   for (const row of ipRows) {
-    if (row.kind !== 'episode' && row.kind !== 'season') continue
-    for (const relation of ['ip_director', 'ip_voicer']) {
+    const isSeriesChild = row.kind === 'episode' || row.kind === 'season'
+    const albumParents = albumParentsOf(row)
+    if (!isSeriesChild && albumParents.length === 0) continue
+    const relations = isSeriesChild ? ['ip_director', 'ip_voicer'] : ['ip_voicer']
+    for (const relation of relations) {
       if (personEdges.has(`${row.id}|${relation}`)) continue
-      for (const parentId of parentsOf(row.id)) {
+      const parentIds = isSeriesChild ? parentsOf(row.id) : albumParents
+      for (const parentId of parentIds) {
         const inherited = personEdges.get(`${parentId}|${relation}`)
         if (inherited && inherited.length > 0) {
           for (const e of inherited) pushEdge(row.id, e.child_id, relation, e.ord)
           break
         }
       }
+    }
+  }
+
+  // 音乐/有声书叶子自身无原著边时从专辑继承 ip_origin（原有边已在上方原样复制）
+  const originByOwner = new Map<string, EdgeRow[]>()
+  for (const e of edgeRows) {
+    if (e.relation !== 'ip_origin') continue
+    const list = originByOwner.get(e.parent_id) ?? []
+    list.push(e)
+    originByOwner.set(e.parent_id, list)
+  }
+  for (const row of ipRows) {
+    const albumParents = albumParentsOf(row)
+    if (albumParents.length === 0) continue
+    if ((originByOwner.get(row.id) ?? []).length > 0) continue
+    for (const albumId of albumParents) {
+      const inherited = originByOwner.get(albumId) ?? []
+      for (const e of inherited) pushEdge(row.id, e.child_id, 'ip_origin', e.ord)
     }
   }
 
@@ -212,9 +245,12 @@ export function collectShardPayload(db: DatabaseSync): ShardPayload {
   }
   const castPair: Array<Record<string, unknown>> = castRows.map((r) => ({ ...r }))
   for (const row of ipRows) {
-    if (row.kind !== 'episode' && row.kind !== 'season') continue
+    const isSeriesChild = row.kind === 'episode' || row.kind === 'season'
+    const albumParents = albumParentsOf(row)
+    if (!isSeriesChild && albumParents.length === 0) continue
     if ((castByIp.get(row.id) ?? []).length > 0) continue
-    for (const parentId of parentsOf(row.id)) {
+    const parentIds = isSeriesChild ? parentsOf(row.id) : albumParents
+    for (const parentId of parentIds) {
       const inherited = castByIp.get(parentId)
       if (inherited && inherited.length > 0) {
         for (const r of inherited) {
