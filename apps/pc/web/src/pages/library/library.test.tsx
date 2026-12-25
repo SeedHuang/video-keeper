@@ -639,3 +639,123 @@ describe('接口失败可读兜底', () => {
     expect(importTasks.mock.calls.length).toBeGreaterThan(0)
   })
 })
+
+describe('DeepSeek 同步入口与原著行', () => {
+  it('未配置时两个同步按钮禁用；配置后点增量 → POST start 并跳 /ip-sync', async () => {
+    const fetchMock = stubFetch((url, init) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: true })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 0, fileCount: 0 })
+      if (url.includes('/api/library/deepseek-sync/start')) return jsonResponse({ ok: true, runId: 'run_1' })
+      if (url.includes('/api/library/files') || url.includes('/api/library/ips')) return jsonResponse({ items: [], total: 0, counts: {} })
+      return jsonResponse({ items: [], counts: {} })
+    })
+    window.location.hash = ''
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/library']}>
+          <Routes>
+            <Route path="/library" element={<Library />} />
+            <Route path="/ip-sync" element={<div data-testid="ip-sync.stub">IP 同步页</div>} />
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>,
+    )
+    await waitFor(() => expect(screen.getByTestId('library.deepseek-incremental')).not.toBeDisabled())
+    expect(screen.getByTestId('library.deepseek-full')).not.toBeDisabled()
+    fireEvent.click(screen.getByTestId('library.deepseek-incremental'))
+    await waitFor(() => expect(screen.getByTestId('ip-sync.stub')).toBeInTheDocument())
+    const call = callsTo(fetchMock, '/api/library/deepseek-sync/start')[0]
+    expect(JSON.parse(String((call as [RequestInfo, RequestInit])[1]?.body))).toEqual({ mode: 'incremental' })
+  })
+
+  it('未配置时按钮禁用', async () => {
+    stubFetch((url) => {
+      if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: false })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      return jsonResponse({ items: [], total: 0, counts: {} })
+    })
+    renderAt('/library')
+    await waitFor(() => expect(screen.getByTestId('library.deepseek-incremental')).toBeDisabled())
+    expect(screen.getByTestId('library.deepseek-full')).toBeDisabled()
+  })
+
+  it('全量先预览再二次确认，确认后 POST start { mode: full }', async () => {
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 0, fileCount: 0 })
+      if (url.includes('/api/library/deepseek-sync/preview')) {
+        return jsonResponse({
+          mode: 'full',
+          roots: 3,
+          episodes: 4,
+          unboundFiles: 2,
+          objects: 7,
+          byKind: {},
+          estimatedBatches: { classify: 1, detail: 2 },
+          estimatedTokens: { min: 5800, max: 10500 },
+        })
+      }
+      if (url.includes('/api/library/deepseek-sync/start')) return jsonResponse({ ok: true, runId: 'run_2' })
+      return jsonResponse({ items: [], total: 0, counts: {} })
+    })
+    renderAt('/library')
+    await waitFor(() => expect(screen.getByTestId('library.deepseek-full')).not.toBeDisabled())
+    fireEvent.click(screen.getByTestId('library.deepseek-full'))
+    expect(await screen.findByText('重新同步所有 IP 信息')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByText(/对象 7 个（作品 3 · 单集 4），其中未绑定文件 2 个/)).toBeInTheDocument(),
+    )
+    expect(screen.getByText(/预计请求 3 批（分类 1 · 详情 2），token 量级约 5800~10500/)).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/library/deepseek-sync/start')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '确认重新同步' }))
+    await waitFor(() => expect(callsTo(fetchMock, '/api/library/deepseek-sync/start')).toHaveLength(1))
+    const call = callsTo(fetchMock, '/api/library/deepseek-sync/start')[0]
+    expect(JSON.parse(String((call as [RequestInfo, RequestInit])[1]?.body))).toEqual({ mode: 'full' })
+  })
+
+  it('IP 抽屉：带原著渲染标题/作者，无原著隐藏原著区', async () => {
+    const ips = [
+      { id: 'ip1', kind: 'movie', title: '九门', year: 2026, updated_at: 1 },
+      { id: 'ip2', kind: 'movie', title: '无原著', year: 2025, updated_at: 1 },
+    ]
+    stubFetch((url) => {
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: false })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 2, fileCount: 2 })
+      if (url.includes('/api/library/ips')) return jsonResponse({ items: ips, total: 2, counts: { all: 2 } })
+      if (url.includes('/api/library/ip/ip1')) {
+        return jsonResponse({
+          ip: { id: 'ip1', kind: 'movie', title: '九门', year: 2026, foreignName: null, overview: null, poster: null, airDate: null },
+          origin: { id: 'o1', title: '九门原著', year: 2010, authors: ['作者甲'] },
+          materials: [],
+          credits: [],
+        })
+      }
+      if (url.includes('/api/library/ip/ip2')) {
+        return jsonResponse({
+          ip: { id: 'ip2', kind: 'movie', title: '无原著', year: 2025, foreignName: null, overview: null, poster: null, airDate: null },
+          origin: null,
+          materials: [],
+          credits: [],
+        })
+      }
+      return jsonResponse({ items: [], total: 0, counts: {} })
+    })
+    renderAt('/library')
+    const open = await waitFor(() => {
+      const el = document.querySelector('[data-open-ip="ip1"]') as HTMLElement | null
+      expect(el).not.toBeNull()
+      return el as HTMLElement
+    })
+    fireEvent.click(open)
+    await waitFor(() => expect(screen.getByTestId('library.drawer-origin')).toHaveTextContent('九门原著'))
+    expect(screen.getByTestId('library.drawer-origin')).toHaveTextContent('作者甲')
+    expect(screen.getByTestId('library.sec-origin')).not.toHaveAttribute('hidden')
+
+    fireEvent.click(document.querySelector('[data-open-ip="ip2"]') as HTMLElement)
+    await waitFor(() => expect(screen.getByTestId('library.sec-origin')).toHaveAttribute('hidden'))
+  })
+})

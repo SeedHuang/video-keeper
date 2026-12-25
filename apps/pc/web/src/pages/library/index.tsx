@@ -68,6 +68,7 @@ interface CreditRow {
 interface IpDetail {
   credits?: CreditRow[]
   materials?: Row[]
+  origin?: { title?: string; year?: number | null; authors?: string[] } | null
 }
 
 interface PersonDetail {
@@ -337,6 +338,8 @@ export default function Library() {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [rebuilding, setRebuilding] = useState(false)
+  const [deepseekConfigured, setDeepseekConfigured] = useState(false)
+  const [syncBusy, setSyncBusy] = useState<'incremental' | 'full' | null>(null)
   const [importTasks, setImportTasks] = useState<KeeperImportTask[]>([])
   const [modal, setModal] = useState<ModalState | null>(null)
 
@@ -802,6 +805,7 @@ export default function Library() {
   const showMaterials = drawerMode === 'ip'
   const showWorks = drawerMode === 'person'
   const showActions = drawerMode === 'file' || drawerMode === 'ip'
+  const showOrigin = drawerMode === 'ip' && ipDetail?.origin != null
 
   function changeView(next: View) {
     if (next === view) return
@@ -1076,6 +1080,117 @@ export default function Library() {
       setRebuilding(false)
     }
     if (success) await loadRef.current()
+  }
+
+  const refreshDeepSeekStatus = useCallback(async () => {
+    try {
+      const res = await api('/api/settings/deepseek')
+      if (!aliveRef.current || !res.ok) return
+      const body = (await res.json().catch(() => ({}))) as { configured?: boolean }
+      if (aliveRef.current) setDeepseekConfigured(body.configured === true)
+    } catch {
+      // 状态读取失败保持禁用，不影响页面
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshDeepSeekStatus()
+    const onFocus = () => {
+      void refreshDeepSeekStatus()
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [refreshDeepSeekStatus])
+
+  async function handleStartIncrementalSync() {
+    if (syncBusy !== null) return
+    if (!deepseekConfigured) {
+      await alertDialog('尚未配置 DeepSeek', '请先到「设置」页配置 DeepSeek API Key 再同步。')
+      return
+    }
+    setSyncBusy('incremental')
+    try {
+      const res = await api('/api/library/deepseek-sync/start', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'incremental' }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+      if (!res.ok) {
+        if (body.error === 'not_configured') setDeepseekConfigured(false)
+        if (body.error === 'E_SYNC_RUNNING') {
+          showToast('已有同步任务在运行')
+          navigate('/ip-sync')
+          return
+        }
+        await alertDialog('无法开始同步', body.message ?? '同步没有开始，请稍后重试。')
+        return
+      }
+      navigate('/ip-sync')
+    } catch {
+      await alertDialog('无法开始同步', '同步没有开始，请稍后重试。')
+    } finally {
+      setSyncBusy(null)
+    }
+  }
+
+  async function handleStartFullSync() {
+    if (syncBusy !== null) return
+    if (!deepseekConfigured) {
+      await alertDialog('尚未配置 DeepSeek', '请先到「设置」页配置 DeepSeek API Key 再同步。')
+      return
+    }
+    setSyncBusy('full')
+    try {
+      const previewRes = await api('/api/library/deepseek-sync/preview', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'full' }),
+      })
+      const preview = (await previewRes.json().catch(() => ({}))) as {
+        message?: string
+        objects?: number
+        roots?: number
+        episodes?: number
+        unboundFiles?: number
+        estimatedBatches?: { classify: number; detail: number }
+        estimatedTokens?: { min: number; max: number }
+      }
+      if (!previewRes.ok) {
+        await alertDialog('无法预览同步范围', preview.message ?? '预览失败，请稍后重试。')
+        return
+      }
+      const batches = preview.estimatedBatches
+      const tokens = preview.estimatedTokens
+      const ok = await confirmDialog({
+        title: '重新同步所有 IP 信息',
+        message:
+          `将重新向 DeepSeek 查询并覆盖现有 IP 信息。\n` +
+          `对象 ${preview.objects ?? 0} 个（作品 ${preview.roots ?? 0} · 单集 ${preview.episodes ?? 0}），其中未绑定文件 ${preview.unboundFiles ?? 0} 个。\n` +
+          `预计请求 ${(batches?.classify ?? 0) + (batches?.detail ?? 0)} 批（分类 ${batches?.classify ?? 0} · 详情 ${batches?.detail ?? 0}），token 量级约 ${tokens?.min ?? 0}~${tokens?.max ?? 0}。\n` +
+          '耗时可能较长且会消耗 token，确认继续？',
+        okText: '确认重新同步',
+      })
+      if (!ok) return
+      const res = await api('/api/library/deepseek-sync/start', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'full' }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+      if (!res.ok) {
+        if (body.error === 'not_configured') setDeepseekConfigured(false)
+        if (body.error === 'E_SYNC_RUNNING') {
+          showToast('已有同步任务在运行')
+          navigate('/ip-sync')
+          return
+        }
+        await alertDialog('无法开始同步', body.message ?? '同步没有开始，请稍后重试。')
+        return
+      }
+      navigate('/ip-sync')
+    } catch {
+      await alertDialog('无法开始同步', '同步没有开始，请稍后重试。')
+    } finally {
+      setSyncBusy(null)
+    }
   }
 
   async function handleDrawerRemove() {
@@ -1361,6 +1476,24 @@ export default function Library() {
               onClick={() => void handleRebuild()}
             >
               {rebuilding ? '重建中…' : '重建索引'}
+            </Button>
+            <Button
+              autoInsertSpace={false}
+              data-testid="library.deepseek-incremental"
+              disabled={!deepseekConfigured || syncBusy !== null}
+              title={deepseekConfigured ? '只同步未成功或需重试的 IP 信息' : '请先在设置页配置 DeepSeek API Key'}
+              onClick={() => void handleStartIncrementalSync()}
+            >
+              {syncBusy === 'incremental' ? '同步中…' : '增量同步所有IP信息'}
+            </Button>
+            <Button
+              autoInsertSpace={false}
+              data-testid="library.deepseek-full"
+              disabled={!deepseekConfigured || syncBusy !== null}
+              title={deepseekConfigured ? '重新查询并覆盖所有 IP 信息' : '请先在设置页配置 DeepSeek API Key'}
+              onClick={() => void handleStartFullSync()}
+            >
+              {syncBusy === 'full' ? '同步中…' : '重新同步所有IP信息'}
             </Button>
             <Button
               type="primary"
@@ -1664,6 +1797,22 @@ export default function Library() {
                     ))
                   )
                 ) : null}
+              </div>
+            </div>
+            <div className="dsec" data-testid="library.sec-origin" hidden={!showOrigin}>
+              <h4>原著</h4>
+              <div data-testid="library.drawer-origin">
+                {drawerMode === 'ip' && ipDetail?.origin ? (
+                  <>
+                    <div className="name">
+                      {asString(ipDetail.origin.title)}
+                      {ipDetail.origin.year ? ` (${ipDetail.origin.year})` : ''}
+                    </div>
+                    <div className="meta">{(ipDetail.origin.authors ?? []).join(' / ')}</div>
+                  </>
+                ) : (
+                  <p className="meta">暂无原著信息</p>
+                )}
               </div>
             </div>
             <div className="dsec" data-testid="library.sec-works" hidden={!showWorks}>
