@@ -1,6 +1,22 @@
 // src/pages/library/index.tsx
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { HTMLAttributes } from 'react'
 import { useSearchParams } from '@umijs/max'
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Drawer,
+  Empty,
+  Input,
+  Modal,
+  Progress,
+  Segmented,
+  Select,
+  Table,
+  Tag,
+} from 'antd'
+import type { InputRef, TableColumnsType } from 'antd'
 import { api } from '@/services/api'
 import { usePolling } from '@/hooks/usePolling'
 import type { KeeperImportTask } from '@/types/keeper'
@@ -14,10 +30,13 @@ const IP_KIND_LABEL: Record<string, string> = { movie: '电影', episode: '剧�
 const ROLE_LABEL: Record<string, string> = { actor: '演员', director: '导演', character: '角色', author: '作者', voicer: '歌手' }
 const KIND_FILTERS = ['all', 'video', 'audio', 'subtitle', 'lyric'] as const
 const ROLE_FILTERS = ['all', 'actor', 'director', 'character', 'author', 'voicer'] as const
+const CREDIT_ROLES = ['actor', 'director', 'character', 'author', 'voicer'] as const
+const CREDIT_ROLE_OPTIONS = CREDIT_ROLES.map((value) => ({ value, label: ROLE_LABEL[value] }))
 const ACTIVE_PHASES = ['copying', 'indexing', 'probing']
 const ROOT_LOST_TEXT = '资源目录丢失或没有权限，请重新选择目录'
 const NO_ROOT_NOTICE = '尚未选择资源目录：请在概览页选择目录后再回来'
 const SUMMARY_LOST_NOTICE = '目录丢失或不可读，请重新选择目录'
+const TOAST_KEY = 'library-toast'
 
 type Row = Record<string, unknown>
 
@@ -57,11 +76,6 @@ interface PersonDetail {
 interface NoticeState {
   text: string
   kind: 'danger' | 'warn' | 'info'
-}
-
-interface ToastState {
-  text: string
-  kind: 'ok' | 'warn' | 'error'
 }
 
 interface ConfirmOpts {
@@ -232,9 +246,7 @@ function ImportCards({ tasks, onCancel }: { tasks: KeeperImportTask[]; onCancel:
               {errorText}
               {probeError !== '' ? ` · 探测失败：${probeError}` : ''}
             </div>
-            <div className="import-bar">
-              <i style={{ width: `${percent}%` }} />
-            </div>
+            <Progress percent={percent} showInfo={false} size={['100%', 4]} />
             <div className="import-files">
               {files.map((file, index) => {
                 const cls = file.status === 'done' ? ' ok' : file.status === 'failed' ? ' bad' : ''
@@ -248,9 +260,9 @@ function ImportCards({ tasks, onCancel }: { tasks: KeeperImportTask[]; onCancel:
               })}
             </div>
             {task.phase === 'copying' ? (
-              <button type="button" className="btn sm ghost" onClick={() => onCancel(task.id)}>
+              <Button size="small" autoInsertSpace={false} onClick={() => onCancel(task.id)}>
                 取消
-              </button>
+              </Button>
             ) : null}
           </div>
         )
@@ -261,6 +273,7 @@ function ImportCards({ tasks, onCancel }: { tasks: KeeperImportTask[]; onCancel:
 
 export default function Library() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { message } = AntdApp.useApp()
   const view = resolveLibraryView(searchParams)
   const path = searchParams.get('path') ?? ''
 
@@ -268,8 +281,7 @@ export default function Library() {
   const loadSeqRef = useRef(0)
   const drawerSeqRef = useRef(0)
   const pendingPathRef = useRef<string | null>(path !== '' ? path : null)
-  const searchRef = useRef<HTMLInputElement | null>(null)
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const searchRef = useRef<InputRef | null>(null)
   const activeImportRef = useRef(false)
 
   const [root, setRoot] = useState('')
@@ -285,7 +297,6 @@ export default function Library() {
   const [roleCounts, setRoleCounts] = useState<Record<string, number> | null>(null)
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [notice, setNotice] = useState<NoticeState | null>(null)
-  const [toast, setToast] = useState<ToastState | null>(null)
   const [rebuilding, setRebuilding] = useState(false)
   const [importTasks, setImportTasks] = useState<KeeperImportTask[]>([])
   const [modal, setModal] = useState<ModalState | null>(null)
@@ -302,20 +313,23 @@ export default function Library() {
   const [personLoading, setPersonLoading] = useState(false)
   const [personError, setPersonError] = useState('')
 
-  const showToast = useCallback((text: string, kind: ToastState['kind'] = 'ok') => {
-    setToast({ text, kind })
-    if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = setTimeout(() => {
-      setToast(null)
-      toastTimerRef.current = null
-    }, 2600)
-  }, [])
+  const showToast = useCallback(
+    (text: string, kind: 'ok' | 'warn' | 'error' = 'ok') => {
+      message.open({
+        content: text,
+        type: kind === 'error' ? 'error' : kind === 'warn' ? 'warning' : 'success',
+        key: TOAST_KEY,
+        duration: 2.6,
+      })
+    },
+    [message],
+  )
 
   useEffect(
     () => () => {
-      if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
+      message.destroy(TOAST_KEY)
     },
-    [],
+    [message],
   )
 
   // 深链 path 同步：consume 过之后不再因无关重载反复打开抽屉
@@ -702,7 +716,6 @@ export default function Library() {
   const selectedCount = selectedRows.length
   const selectedBytes = selectedRows.reduce((sum, row) => sum + (rawSize(row) ?? 0), 0)
   const showBulkBar = view !== 'byPerson' && selectedCount > 0
-  const allSelected = selectable && activeRows.length > 0 && activeRows.every((row) => selectedKeys.includes(rowKey(row)))
 
   const hasFilter = keyword.trim() !== '' || (view !== 'byPerson' && kind !== 'all') || (view === 'byPerson' && role !== 'all')
   const emptyText = useMemo(() => {
@@ -764,20 +777,6 @@ export default function Library() {
   function changeKeyword(next: string) {
     setSelectedKeys([])
     setKeyword(next)
-  }
-
-  function toggleRow(key: string) {
-    if (key === '') return
-    setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]))
-  }
-
-  function toggleAll() {
-    if (!selectable) return
-    const keys = activeRows.map(rowKey).filter((key) => key !== '')
-    setSelectedKeys((prev) => {
-      const all = keys.length > 0 && keys.every((key) => prev.includes(key))
-      return all ? [] : keys
-    })
   }
 
   function openRow(row: Row) {
@@ -1127,6 +1126,136 @@ export default function Library() {
   const ipMaterials = ipDetail?.materials ?? []
   const personWorks = personDetail?.works ?? []
 
+  const columns: TableColumnsType<Row> =
+    view === 'byIp'
+      ? [
+          {
+            title: '作品名',
+            key: 'title',
+            render: (_: unknown, row: Row) => <NameCell title={asString(row.title)} year={row.year} meta={asString(row.id)} />,
+          },
+          {
+            title: '类型',
+            key: 'kind',
+            render: (_: unknown, row: Row) => (
+              <span className="badge cyan">{IP_KIND_LABEL[asString(row.kind)] ?? asString(row.kind)}</span>
+            ),
+          },
+          {
+            title: '物料数',
+            key: 'material_count',
+            align: 'right',
+            className: 'num',
+            render: (_: unknown, row: Row) => asNumber(row.material_count),
+          },
+          {
+            title: '时长',
+            key: 'duration',
+            align: 'right',
+            className: 'num',
+            render: () => '—',
+          },
+          {
+            title: '大小',
+            key: 'size',
+            align: 'right',
+            className: 'num',
+            render: (_: unknown, row: Row) => fmtBytes(rawSize(row)),
+          },
+          {
+            title: '更新时间',
+            key: 'updated_at',
+            render: (_: unknown, row: Row) => fmtTime(row.updated_at),
+          },
+          {
+            title: '操作',
+            key: 'actions',
+            render: (_: unknown, row: Row) => (
+              <Button
+                size="small"
+                autoInsertSpace={false}
+                data-open-ip={asString(row.id)}
+                onClick={() => void openIpDrawer(row)}
+              >
+                查看
+              </Button>
+            ),
+          },
+        ]
+      : view === 'byPerson'
+        ? [
+            {
+              title: '人物',
+              key: 'name',
+              render: (_: unknown, row: Row) => <NameCell title={asString(row.name)} />,
+            },
+            {
+              title: '身份',
+              key: 'roles',
+              render: (_: unknown, row: Row) => <RoleBadges roles={row.roles} />,
+            },
+            {
+              title: '作品数',
+              key: 'work_count',
+              align: 'right',
+              className: 'num',
+              render: (_: unknown, row: Row) => asNumber(row.work_count),
+            },
+            {
+              title: '更新时间',
+              key: 'updated_at',
+              render: (_: unknown, row: Row) => fmtTime(row.updated_at),
+            },
+            {
+              title: '操作',
+              key: 'actions',
+              render: (_: unknown, row: Row) => (
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
+                  data-open-person={asString(row.id)}
+                  onClick={() => void openPersonDrawer(row)}
+                >
+                  查看
+                </Button>
+              ),
+            },
+          ]
+        : [
+            {
+              title: '文件名',
+              key: 'name',
+              render: (_: unknown, row: Row) => <NameCell title={fileTitle(row)} meta={asString(row.path)} />,
+            },
+            {
+              title: '类型',
+              key: 'kind',
+              render: (_: unknown, row: Row) => <span className="badge cyan">{asString(row.kind)}</span>,
+            },
+            {
+              title: '语言',
+              key: 'lang',
+              render: (_: unknown, row: Row) => (asString(row.lang) !== '' ? asString(row.lang) : '—'),
+            },
+            {
+              title: '大小',
+              key: 'size',
+              align: 'right',
+              className: 'num',
+              render: (_: unknown, row: Row) => fmtBytes(rawSize(row)),
+            },
+            {
+              title: '状态',
+              key: 'state',
+              render: (_: unknown, row: Row) => <StatusBadge row={row} />,
+            },
+            {
+              title: '角色',
+              key: 'role',
+              render: (_: unknown, row: Row) => asString(row.role),
+            },
+          ]
+
   return (
     <div
       data-testid="page.library"
@@ -1138,33 +1267,34 @@ export default function Library() {
             <h1>资源管理</h1>
           </div>
           <div className="top-actions">
-            <button
-              type="button"
-              className="btn ghost"
+            <Button
+              autoInsertSpace={false}
               data-testid="library.rebuild"
               disabled={rebuilding}
               onClick={() => void handleRebuild()}
             >
               {rebuilding ? '重建中…' : '重建索引'}
-            </button>
-            <button
-              type="button"
-              className="btn primary"
+            </Button>
+            <Button
+              type="primary"
+              autoInsertSpace={false}
               data-testid="library.add-file"
               onClick={() => void handleAddFile()}
             >
               添加文件
-            </button>
+            </Button>
           </div>
         </header>
 
-        <p
-          className={`notice${notice !== null ? ` show${notice.kind === 'warn' ? ' warn' : notice.kind === 'info' ? ' info' : ''}` : ''}`}
-          data-testid="library.notice"
-          role="status"
-        >
-          {notice?.text ?? ''}
-        </p>
+        <div className="notice-wrap" data-testid="library.notice" role="status">
+          {notice !== null ? (
+            <Alert
+              type={notice.kind === 'danger' ? 'error' : notice.kind === 'warn' ? 'warning' : 'info'}
+              showIcon
+              message={notice.text}
+            />
+          ) : null}
+        </div>
 
         <section className="imports" data-testid="library.imports" hidden={importTasks.length === 0}>
           <div className="meta">本次导入</div>
@@ -1198,7 +1328,7 @@ export default function Library() {
 
         <div className="toolbar">
           <label className="search">
-            <input
+            <Input
               ref={searchRef}
               type="search"
               data-testid="library.search"
@@ -1210,13 +1340,11 @@ export default function Library() {
           </label>
           <div className="chips" data-testid="library.kind-chips" hidden={view === 'byPerson'}>
             {KIND_FILTERS.map((value) => (
-              <button
+              <Tag.CheckableTag
                 key={value}
-                type="button"
-                className={`chip${kind === value ? ' active' : ''}`}
+                checked={kind === value}
                 data-value={value}
-                aria-pressed={kind === value}
-                onClick={() => changeKind(value)}
+                onChange={() => changeKind(value)}
               >
                 {KIND_LABEL[value]}
                 {counts !== null ? (
@@ -1225,23 +1353,16 @@ export default function Library() {
                     <b>{counts[value] ?? 0}</b>
                   </>
                 ) : null}
-              </button>
+              </Tag.CheckableTag>
             ))}
           </div>
-          <div className="seg" data-testid="library.view-chips">
-            {VIEWS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={`chip${view === item ? ' active' : ''}`}
-                data-value={item}
-                aria-pressed={view === item}
-                onClick={() => changeView(item)}
-              >
-                {VIEW_LABEL[item]}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            className="seg"
+            data-testid="library.view-chips"
+            value={view}
+            options={VIEWS.map((item) => ({ label: VIEW_LABEL[item], value: item }))}
+            onChange={(value) => changeView(value as View)}
+          />
           <span className="meta" data-testid="library.view">
             {VIEW_LABEL[view]}
           </span>
@@ -1251,13 +1372,11 @@ export default function Library() {
           <span className="meta">身份</span>
           <div className="chips" data-testid="library.role-chips">
             {ROLE_FILTERS.map((value) => (
-              <button
+              <Tag.CheckableTag
                 key={value}
-                type="button"
-                className={`chip${role === value ? ' active' : ''}`}
+                checked={role === value}
                 data-value={value}
-                aria-pressed={role === value}
-                onClick={() => changeRole(value)}
+                onChange={() => changeRole(value)}
               >
                 {value === 'all' ? '全部' : ROLE_LABEL[value]}
                 {roleCounts !== null ? (
@@ -1266,161 +1385,50 @@ export default function Library() {
                     <b>{roleCounts[value] ?? 0}</b>
                   </>
                 ) : null}
-              </button>
+              </Tag.CheckableTag>
             ))}
           </div>
         </div>
 
         <div className="tablewrap">
           <div data-testid="library.table-library">
-            <table>
-              <thead>
-                <tr>
-                  {selectable ? (
-                    <th className="sel">
-                      <input
-                        type="checkbox"
-                        aria-label="全选"
-                        checked={allSelected}
-                        ref={(el) => {
-                          if (el !== null) el.indeterminate = selectedCount > 0 && !allSelected
-                        }}
-                        onChange={toggleAll}
-                      />
-                    </th>
-                  ) : null}
-                  {view === 'byIp' ? (
-                    <>
-                      <th>作品名</th>
-                      <th>类型</th>
-                      <th className="num">物料数</th>
-                      <th className="num">时长</th>
-                      <th className="num">大小</th>
-                      <th>更新时间</th>
-                      <th>操作</th>
-                    </>
-                  ) : view === 'byPerson' ? (
-                    <>
-                      <th>人物</th>
-                      <th>身份</th>
-                      <th className="num">作品数</th>
-                      <th>更新时间</th>
-                      <th>操作</th>
-                    </>
-                  ) : (
-                    <>
-                      <th>文件名</th>
-                      <th>类型</th>
-                      <th>语言</th>
-                      <th className="num">大小</th>
-                      <th>状态</th>
-                      <th>角色</th>
-                    </>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {activeRows.map((row, index) => {
-                  const key = rowKey(row)
-                  const selected = key !== '' && selectedKeys.includes(key)
-                  return (
-                    <tr
-                      key={`${key !== '' ? key : 'row'}-${index}`}
-                      data-row-id={key}
-                      className={selected ? 'sel' : undefined}
-                      onDoubleClick={() => openRow(row)}
-                    >
-                      {selectable ? (
-                        <td className="sel">
-                          <input
-                            type="checkbox"
-                            aria-label="选择"
-                            checked={selected}
-                            onChange={() => toggleRow(key)}
-                          />
-                        </td>
-                      ) : null}
-                      {view === 'byIp' ? (
-                        <>
-                          <td>
-                            <NameCell title={asString(row.title)} year={row.year} meta={asString(row.id)} />
-                          </td>
-                          <td>
-                            <span className="badge cyan">
-                              {IP_KIND_LABEL[asString(row.kind)] ?? asString(row.kind)}
-                            </span>
-                          </td>
-                          <td className="num">{asNumber(row.material_count)}</td>
-                          <td className="num">—</td>
-                          <td className="num">{fmtBytes(rawSize(row))}</td>
-                          <td>{fmtTime(row.updated_at)}</td>
-                          <td>
-                            <button
-                              type="button"
-                              className="btn sm ghost"
-                              data-open-ip={asString(row.id)}
-                              onClick={() => void openIpDrawer(row)}
-                            >
-                              查看
-                            </button>
-                          </td>
-                        </>
-                      ) : view === 'byPerson' ? (
-                        <>
-                          <td>
-                            <NameCell title={asString(row.name)} />
-                          </td>
-                          <td>
-                            <RoleBadges roles={row.roles} />
-                          </td>
-                          <td className="num">{asNumber(row.work_count)}</td>
-                          <td>{fmtTime(row.updated_at)}</td>
-                          <td>
-                            <button
-                              type="button"
-                              className="btn sm ghost"
-                              data-open-person={asString(row.id)}
-                              onClick={() => void openPersonDrawer(row)}
-                            >
-                              查看
-                            </button>
-                          </td>
-                        </>
-                      ) : (
-                        <>
-                          <td>
-                            <NameCell title={fileTitle(row)} meta={asString(row.path)} />
-                          </td>
-                          <td>
-                            <span className="badge cyan">{asString(row.kind)}</span>
-                          </td>
-                          <td>{asString(row.lang) !== '' ? asString(row.lang) : '—'}</td>
-                          <td className="num">{fmtBytes(rawSize(row))}</td>
-                          <td>
-                            <StatusBadge row={row} />
-                          </td>
-                          <td>{asString(row.role)}</td>
-                        </>
-                      )}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            <Table<Row>
+              rowKey={(row) => rowKey(row)}
+              columns={columns}
+              dataSource={activeRows}
+              pagination={false}
+              locale={{ emptyText: null }}
+              rowSelection={
+                selectable
+                  ? {
+                      selectedRowKeys: selectedKeys,
+                      onChange: (keys) =>
+                        setSelectedKeys(keys.map((key) => String(key)).filter((key) => key !== '')),
+                      columnWidth: 28,
+                    }
+                  : undefined
+              }
+              onRow={(row) =>
+                ({
+                  'data-row-id': rowKey(row),
+                  onDoubleClick: () => openRow(row),
+                }) as HTMLAttributes<HTMLTableRowElement>
+              }
+            />
           </div>
-          <p className="empty" data-testid="library.empty" hidden={activeRows.length > 0}>
-            {emptyText}
-          </p>
+          <div className="empty" data-testid="library.empty" hidden={activeRows.length > 0}>
+            <Empty image={false} description={emptyText} />
+          </div>
           {rootLost ? (
             <div style={{ textAlign: 'center', paddingBottom: 20 }}>
-              <button
-                type="button"
-                className="btn primary"
+              <Button
+                type="primary"
+                autoInsertSpace={false}
                 data-testid="library.reselect"
                 onClick={() => void reselectRoot()}
               >
                 重新选择目录
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>
@@ -1435,53 +1443,59 @@ export default function Library() {
             </span>
           ) : null}
           <div className="grow">
-            <button
-              type="button"
-              className="btn sm ghost"
+            <Button
+              size="small"
+              autoInsertSpace={false}
               data-testid="library.open-dir"
               disabled={view !== 'byFile'}
               title={view === 'byFile' ? '' : '切到「按文件」后才能打开所在目录'}
               onClick={handleOpenSelectedDir}
             >
               打开所在目录
-            </button>
-            <button
-              type="button"
-              className="btn sm danger"
+            </Button>
+            <Button
+              size="small"
+              autoInsertSpace={false}
+              danger
               data-testid="library.delete"
               onClick={() => void handleDelete()}
             >
               删除
-            </button>
-            <button
-              type="button"
-              className="btn sm ghost"
+            </Button>
+            <Button
+              size="small"
+              autoInsertSpace={false}
               data-testid="library.clear"
               onClick={() => setSelectedKeys([])}
             >
               取消
-            </button>
+            </Button>
           </div>
         </div>
 
-        <aside
-          className={`drawer${drawerOpen ? ' on' : ''}`}
-          data-testid="library.drawer"
-          role="dialog"
-          aria-modal="true"
-          aria-hidden={!drawerOpen}
-          hidden={!drawerOpen}
-        >
-          <div className="drawer-head">
-            <div>
-              <h3>{drawerTitle}</h3>
-              <div className="s">{drawerSubtitle}</div>
-            </div>
-            <button type="button" className="btn sm ghost x" onClick={closeDrawer}>
+        <Drawer
+          open={drawerOpen}
+          onClose={closeDrawer}
+          forceRender
+          keyboard={false}
+          maskClosable={false}
+          width={420}
+          closable={false}
+          title={
+            drawerTitle === '' && drawerSubtitle === '' ? undefined : (
+              <div>
+                <div>{drawerTitle}</div>
+                {drawerSubtitle !== '' ? <div className="meta">{drawerSubtitle}</div> : null}
+              </div>
+            )
+          }
+          extra={
+            <Button size="small" autoInsertSpace={false} onClick={closeDrawer}>
               关闭
-            </button>
-          </div>
-          <div className="drawer-body">
+            </Button>
+          }
+        >
+          <div className={drawerOpen ? 'drawer-panel on' : 'drawer-panel'} data-testid="library.drawer">
             <div data-testid="library.file-drawer" hidden={!(drawerOpen && drawerMode === 'file')}>
               {drawerFile !== null ? (
                 <div className="dsec">
@@ -1504,9 +1518,9 @@ export default function Library() {
                   ipLoading ? (
                     <p className="meta">加载中…</p>
                   ) : ipError !== '' ? (
-                    <p className="empty">{ipError}</p>
+                    <Alert type="error" showIcon message={ipError} />
                   ) : ipCredits.length === 0 ? (
-                    <p className="meta">还没有人物关系</p>
+                    <Empty image={false} description="还没有人物关系" />
                   ) : (
                     ipCredits.map((credit, index) => (
                       <div
@@ -1515,29 +1529,31 @@ export default function Library() {
                       >
                         <span className="badge">{ROLE_LABEL[asString(credit.role)] ?? asString(credit.role)}</span>
                         <span>{asString(credit.name)}</span>
-                        <button
-                          type="button"
-                          className="linkbtn danger"
+                        <Button
+                          type="link"
+                          danger
+                          size="small"
+                          autoInsertSpace={false}
                           data-remove-credit={asString(credit.person_id)}
                           data-role={asString(credit.role)}
                           onClick={() => void handleRemoveCredit(credit)}
                         >
                           移除
-                        </button>
+                        </Button>
                       </div>
                     ))
                   )
                 ) : null}
               </div>
-              <button
-                type="button"
-                className="btn sm ghost"
+              <Button
+                size="small"
+                autoInsertSpace={false}
                 data-testid="library.add-credit"
                 hidden={drawerMode !== 'ip'}
                 onClick={() => void handleAddCredit()}
               >
                 添加人物
-              </button>
+              </Button>
             </div>
             <div className="dsec" data-testid="library.sec-materials" hidden={!showMaterials}>
               <h4>物料</h4>
@@ -1546,9 +1562,9 @@ export default function Library() {
                   ipLoading ? (
                     <p className="meta">加载中…</p>
                   ) : ipError !== '' ? (
-                    <p className="empty">{ipError}</p>
+                    <Alert type="error" showIcon message={ipError} />
                   ) : ipMaterials.length === 0 ? (
-                    <p className="empty">这个作品还没有物料</p>
+                    <Empty image={false} description="这个作品还没有物料" />
                   ) : (
                     ipMaterials.map((material, index) => (
                       <div className="mrow" key={`${asString(material.path)}-${index}`}>
@@ -1569,9 +1585,9 @@ export default function Library() {
                   personLoading ? (
                     <p className="meta">加载中…</p>
                   ) : personError !== '' ? (
-                    <p className="empty">{personError}</p>
+                    <Alert type="error" showIcon message={personError} />
                   ) : personWorks.length === 0 ? (
-                    <p className="empty">还没有作品</p>
+                    <Empty image={false} description="还没有作品" />
                   ) : (
                     personWorks.map((work, index) => (
                       <div className="mrow" key={`${asString(work.id)}-${index}`}>
@@ -1592,99 +1608,86 @@ export default function Library() {
             <div className="dsec" data-testid="library.sec-actions" hidden={!showActions}>
               <h4>操作</h4>
               <div className="chips">
-                <button
-                  type="button"
-                  className="btn sm"
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
                   data-testid="library.drawer-open"
                   disabled={drawerMode !== 'file'}
                   onClick={handleDrawerOpen}
                 >
                   打开所在目录
-                </button>
-                <button
-                  type="button"
-                  className="btn sm danger"
+                </Button>
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
+                  danger
                   data-testid="library.drawer-remove"
                   hidden={drawerMode !== 'file'}
                   onClick={() => void handleDrawerRemove()}
                 >
                   从库中移除
-                </button>
+                </Button>
               </div>
               <p className="hintline">从库中移除只删索引，不删磁盘文件。</p>
             </div>
           </div>
-        </aside>
+        </Drawer>
 
-        <div
-          className={`toast${toast !== null ? ` show${toast.kind === 'error' ? ' error' : toast.kind === 'warn' ? ' warn' : ''}` : ''}`}
-          role="status"
-        >
-          {toast?.text ?? ''}
-        </div>
-
-        {modal !== null ? (
-          <div className="modal show">
-            <div
-              className={`dialog${modal.kind === 'confirm' && modal.danger ? ' danger' : ''}`}
-              role="dialog"
-              aria-modal="true"
-              aria-label={modal.title}
-            >
-              <h3>{modal.title}</h3>
-              {modal.kind === 'credit' ? (
-                <>
-                  <div className="field">
-                    <label htmlFor="library-credit-role">身份</label>
-                    <div className="inp sel">
-                      <select
-                        id="library-credit-role"
-                        autoFocus
-                        value={modal.role}
-                        onChange={(event) => setModal({ ...modal, role: event.target.value })}
-                      >
-                        {['actor', 'director', 'character', 'author', 'voicer'].map((value) => (
-                          <option key={value} value={value}>
-                            {ROLE_LABEL[value]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="library-credit-name">姓名</label>
-                    <div className="inp">
-                      <input
-                        id="library-credit-name"
-                        value={modal.name}
-                        placeholder="演员 / 导演 / 角色名"
-                        onChange={(event) => setModal({ ...modal, name: event.target.value, error: '' })}
-                      />
-                    </div>
-                  </div>
-                  {modal.error !== '' ? <p className="error show">{modal.error}</p> : null}
-                </>
-              ) : (
-                <p>{modal.message}</p>
-              )}
-              <div className="btns">
+        <Modal
+          open={modal !== null}
+          title={modal?.title}
+          onCancel={cancelModal}
+          keyboard={false}
+          maskClosable={false}
+          footer={
+            modal === null ? null : (
+              <>
                 {modal.kind !== 'alert' ? (
-                  <button type="button" className="btn sm ghost" onClick={cancelModal}>
+                  <Button size="small" autoInsertSpace={false} onClick={cancelModal}>
                     取消
-                  </button>
+                  </Button>
                 ) : null}
-                <button
-                  type="button"
-                  className={`btn sm${modal.kind === 'confirm' && modal.danger ? ' danger' : ' primary'}`}
+                <Button
+                  size="small"
+                  autoInsertSpace={false}
+                  type={modal.kind === 'confirm' && modal.danger ? 'default' : 'primary'}
+                  danger={modal.kind === 'confirm' && modal.danger}
                   autoFocus={modal.kind !== 'credit'}
                   onClick={submitModal}
                 >
                   {modal.okText}
-                </button>
+                </Button>
+              </>
+            )
+          }
+        >
+          {modal === null ? null : modal.kind === 'credit' ? (
+            <>
+              <div className="field">
+                <label htmlFor="library-credit-role">身份</label>
+                <Select
+                  id="library-credit-role"
+                  value={modal.role}
+                  options={CREDIT_ROLE_OPTIONS}
+                  style={{ width: '100%' }}
+                  onChange={(value: string) => setModal({ ...modal, role: value })}
+                />
               </div>
-            </div>
-          </div>
-        ) : null}
+              <div className="field">
+                <label htmlFor="library-credit-name">姓名</label>
+                <Input
+                  id="library-credit-name"
+                  value={modal.name}
+                  placeholder="演员 / 导演 / 角色名"
+                  onChange={(event) => setModal({ ...modal, name: event.target.value, error: '' })}
+                />
+              </div>
+              {modal.error !== '' ? <Alert type="error" showIcon message={modal.error} /> : null}
+            </>
+          ) : (
+            <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{modal.message}</p>
+          )}
+        </Modal>
       </div>
     </div>
   )

@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { App as AntdApp } from 'antd'
 import Library, { resolveLibraryView } from './index'
+
+// jsdom 对 getComputedStyle 的伪元素参数只报 not implemented（antd Table 量滚动条宽会触发），忽略第二参即可
+const rawGetComputedStyle = window.getComputedStyle.bind(window)
+window.getComputedStyle = ((elt: Element, pseudoElt?: string | null) =>
+  pseudoElt ? rawGetComputedStyle(elt) : rawGetComputedStyle(elt, pseudoElt)) as typeof window.getComputedStyle
 
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status < 400, status, json: async () => body } as Response
@@ -9,11 +15,13 @@ function jsonResponse(body: unknown, status = 200) {
 
 function renderAt(entry: string) {
   return render(
-    <MemoryRouter initialEntries={[entry]}>
-      <Routes>
-        <Route path="/library" element={<Library />} />
-      </Routes>
-    </MemoryRouter>,
+    <AntdApp>
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route path="/library" element={<Library />} />
+        </Routes>
+      </MemoryRouter>
+    </AntdApp>,
   )
 }
 
@@ -66,7 +74,7 @@ describe('TC-029 ?path= 落 byFile 并开抽屉', () => {
 
     await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按文件'))
     const viewChips = screen.getByTestId('library.view-chips')
-    const activeChip = viewChips.querySelector('[aria-pressed="true"]')
+    const activeChip = viewChips.querySelector('.ant-segmented-item-selected')
     expect(activeChip).not.toBeNull()
     expect(activeChip).toHaveTextContent('按文件')
 
@@ -167,7 +175,7 @@ describe('TC-039 深链 ?view=byFile&path= 落 byFile 并开文件抽屉（与 T
     renderAt('/library?view=byFile&path=D:/media/a.mp4')
 
     await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按文件'))
-    const activeChip = screen.getByTestId('library.view-chips').querySelector('[aria-pressed="true"]')
+    const activeChip = screen.getByTestId('library.view-chips').querySelector('.ant-segmented-item-selected')
     expect(activeChip).not.toBeNull()
     expect(activeChip).toHaveTextContent('按文件')
 
@@ -194,7 +202,7 @@ describe('TC-040 非法 view 落按作品，不白屏不抛错', () => {
 
     await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按作品'))
     expect(screen.getByTestId('page.library')).toBeInTheDocument()
-    const activeChip = screen.getByTestId('library.view-chips').querySelector('[aria-pressed="true"]')
+    const activeChip = screen.getByTestId('library.view-chips').querySelector('.ant-segmented-item-selected')
     expect(activeChip).not.toBeNull()
     expect(activeChip).toHaveTextContent('按作品')
     await waitFor(() => expect(callsTo(fetchMock, '/api/library/ips').length).toBeGreaterThan(0))
@@ -300,13 +308,13 @@ describe('TC-031 byPerson 无勾选列', () => {
     expect(table.querySelector('thead th:first-child')?.textContent).toBe('人物')
 
     const roleChips = screen.getByTestId('library.role-chips')
-    const actor = within(roleChips).getByRole('button', { name: /演员/ })
-    expect(actor).toHaveAttribute('aria-pressed', 'false')
+    const actor = roleChips.querySelector('[data-value="actor"]') as HTMLElement
+    expect(actor).not.toBeNull()
+    expect(actor).not.toHaveClass('ant-tag-checkable-checked')
     fireEvent.click(actor)
     await waitFor(() =>
-      expect(within(screen.getByTestId('library.role-chips')).getByRole('button', { name: /演员/ })).toHaveAttribute(
-        'aria-pressed',
-        'true',
+      expect(screen.getByTestId('library.role-chips').querySelector('[data-value="actor"]')).toHaveClass(
+        'ant-tag-checkable-checked',
       ),
     )
     await waitFor(() =>
@@ -316,7 +324,7 @@ describe('TC-031 byPerson 无勾选列', () => {
     )
 
     const viewChips = screen.getByTestId('library.view-chips')
-    fireEvent.click(within(viewChips).getByRole('button', { name: '按文件' }))
+    fireEvent.click(within(viewChips).getByRole('radio', { name: '按文件' }))
     await waitFor(() => expect(screen.getByTestId('library.view')).toHaveTextContent('按文件'))
     expect(screen.getByTestId('library.kind-chips')).not.toHaveAttribute('hidden')
     expect(screen.getByTestId('library.role-bar')).toHaveAttribute('hidden')
@@ -331,7 +339,7 @@ describe('TC-031 byPerson 无勾选列', () => {
     expect(await screen.findByTestId('library.bulk-bar')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('library.selection-text')).toHaveTextContent('已选 1 项'))
 
-    fireEvent.click(within(viewChips).getByRole('button', { name: '按人物' }))
+    fireEvent.click(within(viewChips).getByRole('radio', { name: '按人物' }))
     await waitFor(() => expect(screen.getByTestId('library.selection-text')).toHaveTextContent('已选 0 项'))
     expect(screen.queryByTestId('library.bulk-bar')).toBeNull()
     await waitFor(() => expect(screen.getByTestId('library.role-bar')).not.toHaveAttribute('hidden'))
@@ -417,7 +425,7 @@ describe('删除确认流与 modal 键盘', () => {
     fireEvent.click(screen.getByTestId('library.delete'))
     expect(await screen.findByRole('dialog', { name: '删除文件' })).toBeInTheDocument()
     fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '删除文件' })).toBeNull())
     expect(screen.getByTestId('library.selection-text')).toHaveTextContent('已选 1 项')
     expect(callsTo(fetchMock, '/api/library/delete')).toHaveLength(0)
 

@@ -2871,3 +2871,80 @@ textarea.ant-input {
 .panel .err-alert {
   margin: 10px 14px 0;
 }
+
+/* ---------- antd 覆写层：资源页搜索 / 筛选标签 / 提示条 / 勾选列 / 危险文字按钮 ---------- */
+.search .ant-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  clip-path: none;
+}
+
+.chips .ant-tag-checkable {
+  font-size: 11.5px;
+  letter-spacing: 0;
+  color: var(--text-2);
+  cursor: pointer;
+  background: transparent;
+  border: var(--border) solid var(--line);
+  padding: 5px 10px;
+  margin-inline-end: 0;
+  clip-path: var(--clip-sm);
+  transition: border-color var(--dur-90), color var(--dur-90), background var(--dur-90);
+}
+
+.chips .ant-tag-checkable:hover {
+  border-color: var(--line-cyan);
+}
+
+.chips .ant-tag-checkable b {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--text-3);
+  margin-left: 4px;
+}
+
+.chips .ant-tag-checkable.ant-tag-checkable-checked {
+  color: var(--cyan);
+  border-color: var(--line-cyan);
+  background: var(--cyan-soft);
+}
+
+.chips .ant-tag-checkable.ant-tag-checkable-checked b {
+  color: var(--cyan);
+}
+
+.notice-wrap .ant-alert {
+  padding-left: 20px;
+  padding-right: 20px;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  clip-path: none;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-selection-column,
+.ant-table-wrapper .ant-table-tbody > tr > td.ant-table-selection-column {
+  padding-left: 0;
+  padding-right: 0;
+  text-align: center;
+}
+
+.ant-modal .ant-modal-footer .ant-btn + .ant-btn {
+  margin-inline-start: 0;
+}
+
+.ant-btn.ant-btn-link.ant-btn-dangerous,
+.ant-btn.ant-btn-text.ant-btn-dangerous {
+  color: var(--red);
+}
+
+.ant-btn.ant-btn-link.ant-btn-dangerous:hover,
+.ant-btn.ant-btn-text.ant-btn-dangerous:hover {
+  color: var(--red);
+  background: var(--red-soft);
+  border-color: transparent;
+}
