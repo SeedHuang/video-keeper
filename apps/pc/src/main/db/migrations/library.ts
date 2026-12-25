@@ -109,8 +109,60 @@ CREATE TABLE IF NOT EXISTS library_ip_tag (
 UPDATE library_meta SET value = '4' WHERE key = 'schemaVersion';
 `
 
+/** v5：DeepSeek 同步记录 / 运行 / 明细（设计 §9） */
+const SCHEMA_LIBRARY_V5 = `
+CREATE TABLE IF NOT EXISTS library_deepseek_sync (
+  key             TEXT PRIMARY KEY,
+  ip_id           TEXT,
+  kind            TEXT,
+  status          TEXT NOT NULL,
+  synced_at       INTEGER,
+  model           TEXT,
+  schema_version  INTEGER,
+  candidates_json TEXT,
+  error           TEXT,
+  fail_count      INTEGER NOT NULL DEFAULT 0,
+  updated_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ldsync_ip ON library_deepseek_sync(ip_id);
+
+CREATE TABLE IF NOT EXISTS library_sync_run (
+  id         TEXT PRIMARY KEY,
+  mode       TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  total      INTEGER NOT NULL DEFAULT 0,
+  done       INTEGER NOT NULL DEFAULT 0,
+  succeeded  INTEGER NOT NULL DEFAULT 0,
+  failed     INTEGER NOT NULL DEFAULT 0,
+  ambiguous  INTEGER NOT NULL DEFAULT 0,
+  skipped    INTEGER NOT NULL DEFAULT 0,
+  cancelled  INTEGER NOT NULL DEFAULT 0,
+  error      TEXT,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS library_sync_item (
+  run_id          TEXT NOT NULL,
+  key             TEXT NOT NULL,
+  label           TEXT NOT NULL,
+  source_paths    TEXT,
+  kind            TEXT,
+  stage           TEXT NOT NULL,
+  status          TEXT NOT NULL,
+  candidates_json TEXT,
+  error           TEXT,
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  updated_at      INTEGER NOT NULL,
+  PRIMARY KEY (run_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_lsync_item_run ON library_sync_item(run_id, status);
+
+UPDATE library_meta SET value = '5' WHERE key = 'schemaVersion';
+`
+
 export const LIBRARY_CHAIN: MigrationChain = {
-  target: 4,
+  target: 5,
   steps: {
     1: SCHEMA_LIBRARY_V1,
     2: `
@@ -119,5 +171,6 @@ ALTER TABLE library_file ADD COLUMN lang TEXT;
 `,
     3: SCHEMA_LIBRARY_V3,
     4: SCHEMA_LIBRARY_V4,
+    5: SCHEMA_LIBRARY_V5,
   },
 }

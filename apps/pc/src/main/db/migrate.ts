@@ -28,6 +28,15 @@ function repairOptionalColumns(db: DatabaseSync, file: string): void {
   }
 }
 
+/** library.db v5 三张同步表 + 索引的幂等补表语句（不含 UPDATE meta） */
+const LIBRARY_V5_REPAIR = `
+CREATE TABLE IF NOT EXISTS library_deepseek_sync (key TEXT PRIMARY KEY, ip_id TEXT, kind TEXT, status TEXT NOT NULL, synced_at INTEGER, model TEXT, schema_version INTEGER, candidates_json TEXT, error TEXT, fail_count INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_ldsync_ip ON library_deepseek_sync(ip_id);
+CREATE TABLE IF NOT EXISTS library_sync_run (id TEXT PRIMARY KEY, mode TEXT NOT NULL, status TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, succeeded INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, ambiguous INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, cancelled INTEGER NOT NULL DEFAULT 0, error TEXT, started_at INTEGER NOT NULL, finished_at INTEGER);
+CREATE TABLE IF NOT EXISTS library_sync_item (run_id TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL, source_paths TEXT, kind TEXT, stage TEXT NOT NULL, status TEXT NOT NULL, candidates_json TEXT, error TEXT, attempts INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (run_id, key));
+CREATE INDEX IF NOT EXISTS idx_lsync_item_run ON library_sync_item(run_id, status);
+`
+
 /**
  * 版本号已到目标但表缺失时补齐（幂等）。
  * 典型场景：`crawler.db` 被写成了别的库的形状，版本号停在 2，
@@ -35,6 +44,11 @@ function repairOptionalColumns(db: DatabaseSync, file: string): void {
  */
 const OPTIONAL_TABLES: Record<string, { table: string; ddl: string }[]> = {
   'crawler.db': [{ table: 'crawl_job', ddl: CRAWLER_V3 }],
+  'library.db': [
+    { table: 'library_deepseek_sync', ddl: LIBRARY_V5_REPAIR },
+    { table: 'library_sync_run', ddl: LIBRARY_V5_REPAIR },
+    { table: 'library_sync_item', ddl: LIBRARY_V5_REPAIR },
+  ],
 }
 
 function repairOptionalTables(db: DatabaseSync, file: string): void {
