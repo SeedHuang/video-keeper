@@ -17,6 +17,7 @@ function renderOverview() {
         <Routes>
           <Route path="/overview" element={<Overview />} />
           <Route path="/library" element={<div data-testid="page.library" />} />
+          <Route path="/ip-sync" element={<div data-testid="page.ip-sync" />} />
           <Route path="/crawler" element={<div data-testid="page.crawler" />} />
           <Route path="/sync" element={<div data-testid="page.sync" />} />
         </Routes>
@@ -139,7 +140,6 @@ describe('概览四卡深链', () => {
   it.each([
     ['overview.stat-ip', '#/library?view=byIp'],
     ['overview.stat-file', '#/library?view=byFile'],
-    ['overview.stat-pending', '#/crawler?tab=pending'],
     ['overview.stat-sync', '#/sync'],
   ])('%s → %s', async (testid, hash) => {
     makeFetch()
@@ -188,7 +188,8 @@ describe('旧字段渲染与最近入库', () => {
     expect(screen.getByTestId('overview.stat-file').querySelector('.ant-statistic-content-value')).toHaveTextContent('5')
     expect(screen.getByTestId('overview.stat-used').querySelector('.ant-statistic-content-value')).toHaveTextContent('2.0 KB')
     expect(screen.getByTestId('overview.stat-used')).toHaveTextContent('磁盘 1.0 MB')
-    expect(screen.getByTestId('overview.stat-pending').querySelector('.ant-statistic-content-value')).toHaveTextContent('4')
+    expect(screen.queryByTestId('overview.stat-pending')).toBeNull()
+    expect(screen.getByTestId('overview.tasks')).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByTestId('overview.tasks')).toHaveTextContent('运行 1 · 排队 2 · 待确认 4 · 失败 3'),
     )
@@ -286,10 +287,30 @@ describe('接口失败兜底', () => {
     await waitFor(() => expect(screen.getByTestId('overview.recent-err')).toHaveTextContent('最近入库加载失败'))
     expect(screen.getByTestId('overview.recent-err').querySelector('.ant-alert-error')).not.toBeNull()
     await waitFor(() => expect(screen.getByTestId('overview.tasks')).toHaveTextContent('抓取服务未启动'))
-    expect(screen.getByTestId('overview.stat-pending').querySelector('.ant-statistic-content-value')).toHaveTextContent('—')
     await waitFor(() => expect(screen.getByTestId('overview.sync')).toHaveTextContent('同步摘要加载失败'))
     expect(screen.getByTestId('overview.storage')).toHaveTextContent('—')
     expect(screen.getByTestId('overview.recent-empty')).toBeInTheDocument()
     expect(callsTo(fetchMock, '/api/library/files')).toHaveLength(1)
+  })
+})
+
+describe('抓取入口退役 → IP 同步入口', () => {
+  it('工具栏按钮跳 /ip-sync，页面上没有「开始抓取」', async () => {
+    makeFetch()
+    renderOverview()
+    await waitFor(() => expect(screen.getByTestId('overview.tasks')).toHaveTextContent('运行 1'))
+    expect(screen.queryByText('开始抓取')).toBeNull()
+    const user = userEvent.setup()
+    await user.click(screen.getByTestId('overview.ip-sync'))
+    await waitFor(() => expect(window.location.hash).toBe('#/ip-sync'))
+  })
+
+  it('快捷动作按钮跳 /ip-sync', async () => {
+    makeFetch()
+    renderOverview()
+    await waitFor(() => expect(screen.getByTestId('overview.quick-ip-sync')).toBeInTheDocument())
+    const user = userEvent.setup()
+    await user.click(screen.getByTestId('overview.quick-ip-sync'))
+    await waitFor(() => expect(window.location.hash).toBe('#/ip-sync'))
   })
 })

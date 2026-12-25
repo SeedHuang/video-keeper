@@ -13,6 +13,7 @@ function renderAt(hash: string) {
           <Route path="/overview" element={<div>概览页</div>} />
           <Route path="/library" element={<div>资源页</div>} />
           <Route path="/uploads" element={<div>上传中心页</div>} />
+          <Route path="/ip-sync" element={<div>IP 同步页</div>} />
           <Route path="/crawler" element={<div>抓取页</div>} />
           <Route path="/recipes" element={<div>配方页</div>} />
           <Route path="/sync" element={<div>同步页</div>} />
@@ -25,12 +26,13 @@ function renderAt(hash: string) {
 }
 
 describe('TC-047 壳层单例与侧栏高亮', () => {
-  it('只有 1 个 app-shell，且 /recipes 归「抓取」', () => {
+  it('只有 1 个 app-shell，且 /recipes 仍归 crawler 组（但侧栏不渲染抓取）', () => {
     renderAt('#/overview')
     expect(document.querySelectorAll('[data-testid=app-shell]').length).toBe(1)
     expect(navGroupOf('/recipes')).toBe('crawler')
     expect(navGroupOf('/uploads')).toBe('uploads')
-    expect(navGroupOf('/overview')).toBe('overview')
+    expect(navGroupOf('/ip-sync')).toBe('ip-sync')
+    expect(screen.queryByTestId('nav.crawler')).toBeNull()
   })
 
   it('侧栏选中项随路由变化', () => {
@@ -38,20 +40,20 @@ describe('TC-047 壳层单例与侧栏高亮', () => {
     expect(screen.getByTestId('nav.library')).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('/recipes 时高亮「抓取」且资源不高亮', () => {
+  it('/recipes 不高亮任何项（抓取入口已隐藏）', () => {
     renderAt('#/recipes')
-    expect(screen.getByTestId('nav.crawler')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByTestId('nav.crawler')).toBeNull()
     expect(screen.getByTestId('nav.library')).toHaveAttribute('aria-selected', 'false')
+    expect(screen.getByTestId('nav.ip-sync')).toHaveAttribute('aria-selected', 'false')
   })
 
   it('/overview 时高亮「概览」', () => {
     renderAt('#/overview')
     expect(screen.getByTestId('nav.overview')).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByTestId('nav.crawler')).toHaveAttribute('aria-selected', 'false')
+    expect(screen.getByTestId('nav.library')).toHaveAttribute('aria-selected', 'false')
   })
 })
 
-/** 渲染并冲掉 antd Menu 的挂载后异步更新，避免 act(...) 警告 */
 async function renderSettled(hash: string) {
   renderAt(hash)
   await act(async () => {
@@ -65,6 +67,14 @@ describe('R-21 壳层按路由输出 page.sidebar / page.topbar-meta', () => {
     expect(screen.getByTestId('library.sidebar')).toBeInTheDocument()
     expect(screen.getByTestId('library.topbar-meta')).toBeInTheDocument()
     expect(screen.queryByTestId('overview.sidebar')).toBeNull()
+  })
+
+  it('/ip-sync 输出 ip-sync.sidebar 与 ip-sync.topbar-meta', async () => {
+    await renderSettled('#/ip-sync')
+    expect(screen.getByTestId('ip-sync.sidebar')).toBeInTheDocument()
+    expect(screen.getByTestId('ip-sync.topbar-meta')).toBeInTheDocument()
+    expect(screen.getByTestId('nav.ip-sync')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByTestId('library.sidebar')).toBeNull()
   })
 
   it('/sync 下前缀随路由变', async () => {
@@ -83,20 +93,26 @@ describe('R-21 壳层按路由输出 page.sidebar / page.topbar-meta', () => {
 })
 
 describe('TC-SET-01 侧栏导航项与「设置」', () => {
-  it('导航六项齐全且含 nav.uploads「上传中心」与 nav.settings「设置」', () => {
+  it('导航六项可见（含 IP 同步）且不渲染抓取；上传中心在 IP 同步之前', () => {
     renderAt('#/overview')
-    for (const key of ['overview', 'library', 'uploads', 'crawler', 'sync', 'settings']) {
+    for (const key of ['overview', 'library', 'uploads', 'ip-sync', 'sync', 'settings']) {
       expect(screen.getByTestId(`nav.${key}`)).toBeInTheDocument()
     }
+    expect(screen.queryByTestId('nav.crawler')).toBeNull()
     expect(screen.getByTestId('nav.uploads')).toHaveTextContent('上传中心')
+    expect(screen.getByTestId('nav.ip-sync')).toHaveTextContent('IP 同步')
     expect(screen.getByTestId('nav.settings')).toHaveTextContent('设置')
+    const order = ['nav.uploads', 'nav.ip-sync', 'nav.sync'].map((id) => screen.getByTestId(id))
+    for (let i = 1; i < order.length; i += 1) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
     expect(navGroupOf('/settings')).toBe('settings')
   })
 
   it('/settings 高亮「设置」且其余项不高亮', () => {
     renderAt('#/settings')
     expect(screen.getByTestId('nav.settings')).toHaveAttribute('aria-selected', 'true')
-    for (const key of ['overview', 'library', 'uploads', 'crawler', 'sync']) {
+    for (const key of ['overview', 'library', 'uploads', 'ip-sync', 'sync']) {
       expect(screen.getByTestId(`nav.${key}`)).toHaveAttribute('aria-selected', 'false')
     }
   })
@@ -107,13 +123,15 @@ describe('TC-SET-01 侧栏导航项与「设置」', () => {
     expect(screen.getByTestId('nav.library')).toHaveAttribute('aria-selected', 'false')
   })
 
-  it.each(['/overview', '/library', '/uploads', '/crawler', '/sync', '/recipes'])(
-    '%s 不高亮「设置」，/recipes 仍归「抓取」',
+  it.each(['/overview', '/library', '/uploads', '/ip-sync', '/crawler', '/sync', '/recipes'])(
+    '%s 不高亮「设置」；隐藏路由 /crawler、/recipes 无抓取项也不误选其它项',
     (path) => {
       renderAt(`#${path}`)
       expect(screen.getByTestId('nav.settings')).toHaveAttribute('aria-selected', 'false')
-      if (path === '/recipes') {
-        expect(screen.getByTestId('nav.crawler')).toHaveAttribute('aria-selected', 'true')
+      if (path === '/crawler' || path === '/recipes') {
+        expect(screen.queryByTestId('nav.crawler')).toBeNull()
+        expect(screen.getByTestId('nav.overview')).toHaveAttribute('aria-selected', 'false')
+        expect(screen.getByTestId('nav.ip-sync')).toHaveAttribute('aria-selected', 'false')
       }
     },
   )

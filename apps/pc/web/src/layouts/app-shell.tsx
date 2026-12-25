@@ -3,13 +3,14 @@ import { Layout, Menu } from 'antd'
 import { NAV_GROUPS, navGroupOf } from './menu'
 import type { NavGroup } from './menu'
 
-const SHELL_PAGES = new Set(['overview', 'library', 'uploads', 'crawler', 'recipes', 'sync', 'settings'])
+const SHELL_PAGES = new Set(['overview', 'library', 'uploads', 'ip-sync', 'crawler', 'recipes', 'sync', 'settings'])
 
 /** 原设计页（preview.html）侧栏图标的字形，沿用旧壳层同一套 */
 const NAV_ICONS: Record<NavGroup, string> = {
   overview: '◈',
   library: '▤',
   uploads: '↑',
+  'ip-sync': '⇅',
   crawler: '⌁',
   sync: '⇄',
   settings: '⚙',
@@ -26,6 +27,8 @@ export default function AppShell() {
   const navigate = useNavigate()
   const active = navGroupOf(pathname)
   const page = pageOf(pathname)
+  const visibleGroups = NAV_GROUPS.filter((g) => !g.hidden)
+  const activeVisible = visibleGroups.some((g) => g.key === active)
 
   return (
     <Layout data-testid="app-shell" className="shell">
@@ -35,12 +38,12 @@ export default function AppShell() {
           mode="inline"
           theme="dark"
           style={{ background: 'transparent' }}
-          selectedKeys={[active]}
+          selectedKeys={activeVisible ? [active] : []}
           onClick={({ key }) => {
-            const target = NAV_GROUPS.find((g) => g.key === key)
+            const target = visibleGroups.find((g) => g.key === key)
             if (target) navigate(target.path)
           }}
-          items={NAV_GROUPS.map((g) => ({
+          items={visibleGroups.map((g) => ({
             key: g.key,
             label: (
               <span className="nav-label">

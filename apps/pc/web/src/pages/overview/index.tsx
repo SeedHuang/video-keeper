@@ -87,7 +87,6 @@ export default function Overview() {
   const [summary, setSummary] = useState<Summary | null>(null)
   const [recent, setRecent] = useState<FileRow[]>([])
   const [recentLoaded, setRecentLoaded] = useState(false)
-  const [pending, setPending] = useState('0')
   const [tasks, setTasks] = useState('—')
   const [sync, setSync] = useState<SyncState>(EMPTY_SYNC)
 
@@ -198,26 +197,19 @@ export default function Overview() {
       const res = await api('/api/crawler/overview')
       if (!alive.current) return
       if (res.status === 503) {
-        setPending('—')
         setTasks('抓取服务未启动')
       } else if (!res.ok) {
-        setPending('—')
         setTasks('抓取摘要加载失败')
       } else {
         const body = (await res.json().catch(() => ({}))) as CrawlerOverview
         if (!alive.current) return
         const counts = body.jobs ?? {}
-        const pendingCount = body.pendingResults ?? 0
-        setPending(String(pendingCount))
         setTasks(
-          `运行 ${counts.running ?? 0} · 排队 ${counts.queued ?? 0} · 待确认 ${pendingCount} · 失败 ${counts.failed ?? 0}`,
+          `运行 ${counts.running ?? 0} · 排队 ${counts.queued ?? 0} · 待确认 ${body.pendingResults ?? 0} · 失败 ${counts.failed ?? 0}`,
         )
       }
     } catch {
-      if (alive.current) {
-        setPending('—')
-        setTasks('抓取摘要加载失败')
-      }
+      if (alive.current) setTasks('抓取摘要加载失败')
     }
 
     await loadSync()
@@ -422,7 +414,7 @@ export default function Overview() {
           >
             添加文件
           </Button>
-          <Button autoInsertSpace={false} onClick={() => navigate('/crawler')}>开始抓取</Button>
+          <Button autoInsertSpace={false} data-testid="overview.ip-sync" onClick={() => navigate('/ip-sync')}>IP 同步</Button>
         </div>
       </div>
 
@@ -463,18 +455,6 @@ export default function Overview() {
           >
             <Statistic title="已用" value={fmtBytes(summary?.usedBytes ?? 0)} />
             <div className="hint">{usedHint}</div>
-          </Card>
-          <Card
-            className="stat yellow"
-            data-testid="overview.stat-pending"
-            data-goto="/crawler?tab=pending"
-            role="link"
-            tabIndex={0}
-            onClick={() => navigate('/crawler?tab=pending')}
-            onKeyDown={(event) => activateOnKey(event, () => navigate('/crawler?tab=pending'))}
-          >
-            <Statistic title="待确认" value={pending} />
-            <div className="hint">抓取结果待确认</div>
           </Card>
           <Card
             className="stat"
@@ -541,9 +521,6 @@ export default function Overview() {
             <div className="panel">
               <div className="panel-head" data-testid="overview.head-tasks">
                 <h3>后台任务</h3>
-                <div className="right">
-                  <Button size="small" autoInsertSpace={false} onClick={() => navigate('/crawler')}>全部</Button>
-                </div>
               </div>
               <div className="card-body"><p className="meta" data-testid="overview.tasks">{tasks}</p></div>
             </div>
@@ -576,7 +553,7 @@ export default function Overview() {
                 >
                   添加文件
                 </Button>
-                <Button size="small" autoInsertSpace={false} onClick={() => navigate('/crawler')}>开始抓取</Button>
+                <Button size="small" autoInsertSpace={false} data-testid="overview.quick-ip-sync" onClick={() => navigate('/ip-sync')}>IP 同步</Button>
                 <Button
                   size="small"
                   autoInsertSpace={false}

@@ -159,9 +159,10 @@ describe('TC-SET-01 设置页与侧栏第五项', () => {
     expect(screen.getByTestId('page.settings')).toBeInTheDocument()
     expect(screen.getByTestId('nav.settings')).toHaveTextContent('设置')
     expect(screen.getByTestId('nav.settings')).toHaveAttribute('aria-selected', 'true')
-    for (const key of ['overview', 'library', 'crawler', 'sync']) {
+    for (const key of ['overview', 'library', 'uploads', 'ip-sync', 'sync']) {
       expect(screen.getByTestId(`nav.${key}`)).toHaveAttribute('aria-selected', 'false')
     }
+    expect(screen.queryByTestId('nav.crawler')).toBeNull()
     expect(screen.getByTestId('settings.sidebar')).toBeInTheDocument()
     expect(screen.getByTestId('settings.topbar-meta')).toBeInTheDocument()
   })

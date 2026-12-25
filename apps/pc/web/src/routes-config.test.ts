@@ -14,12 +14,12 @@ describe('TC-006 Umi 配置边界', () => {
     expect(config.mfsu).toBe(false)
   })
 
-  it('业务路由恰 9 条，且只有一条 * 兜底', () => {
+  it('业务路由恰 10 条，且只有一条 * 兜底', () => {
     const paths = flat(routes)
     const business = paths.filter((p) =>
-      ['/login', '/onboarding', '/overview', '/library', '/uploads', '/crawler', '/sync', '/recipes', '/settings'].includes(p),
+      ['/login', '/onboarding', '/overview', '/library', '/uploads', '/ip-sync', '/crawler', '/sync', '/recipes', '/settings'].includes(p),
     )
-    expect(business).toHaveLength(9)
+    expect(business).toHaveLength(10)
     expect(paths.filter((p) => p === '*')).toHaveLength(1)
   })
 })
@@ -37,7 +37,9 @@ describe('壳层嵌套', () => {
     expect(shell).toBeTruthy()
     const children = (shell?.routes ?? []) as Array<{ path?: string; component?: string }>
     const paths = children.map((c) => c.path)
-    expect(paths).toEqual(['/overview', '/library', '/uploads', '/crawler', '/sync', '/recipes', '/settings'])
+    expect(paths).toEqual(['/overview', '/library', '/uploads', '/ip-sync', '/crawler', '/sync', '/recipes', '/settings'])
+    const ipSync = children.find((c) => c.path === '/ip-sync')
+    expect(ipSync?.component).toBe('@/pages/ip-sync')
     const settings = children.find((c) => c.path === '/settings')
     expect(settings?.component).toBe('@/pages/settings')
     const uploads = children.find((c) => c.path === '/uploads')

@@ -19,6 +19,7 @@ const config = {
             { path: '/overview', component: '@/pages/overview' },
             { path: '/library', component: '@/pages/library' },
             { path: '/uploads', component: '@/pages/uploads' },
+            { path: '/ip-sync', component: '@/pages/ip-sync' },
             { path: '/crawler', component: '@/pages/crawler' },
             { path: '/sync', component: '@/pages/sync' },
             { path: '/recipes', component: '@/pages/recipes' },
