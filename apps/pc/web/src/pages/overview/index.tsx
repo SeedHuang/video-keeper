@@ -438,7 +438,7 @@ export default function Overview() {
             onKeyDown={(event) => activateOnKey(event, () => navigate('/library?view=byIp'))}
           >
             <Statistic title="作品" value={summary?.ipCount ?? 0} />
-            <div className="hint">按作品归并的物料组</div>
+            <div className="hint">可播放作品</div>
           </Card>
           <Card
             className="stat"

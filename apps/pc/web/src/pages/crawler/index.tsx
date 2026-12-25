@@ -42,7 +42,7 @@ type Row = Record<string, unknown>
 type RowSelection = NonNullable<TableProps<Row>['rowSelection']>
 
 const PAGE_SIZE = 20
-const CONFIDENCE_MIN = 0.8
+const NO_MATCH_TEXT = '未匹配到作品或缺少年份 / 季集'
 const RETRYABLE = new Set(['failed', 'no_match'])
 const MATCH_LABEL: Record<string, string> = { pending: '待确认', matched: '已匹配', confirmed: '已确认', rejected: '已忽略' }
 const JOB_ACTIVE = new Set(['running', 'queued', 'paused', 'failed', 'interrupted'])
@@ -156,12 +156,6 @@ function peopleCell(row: Row): string {
   if (directors.length > 0) parts.push(`导演：${directors.join('、')}`)
   if (cast.length > 0) parts.push(`演员：${cast.join('、')}`)
   return parts.length === 0 ? '—' : parts.join('；')
-}
-
-function confidenceCell(row: Row): string {
-  const value = row.confidence
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
-  return `${Math.round(value * 100)}%`
 }
 
 function Pager({
@@ -520,10 +514,6 @@ export default function Crawler() {
 
   const jobsSelectedRows = jobs.filter((row) => jobsSelected.includes(asString(row.id)))
   const pendingSelectedRows = pending.filter((row) => pendingSelected.includes(asString(row.id)))
-  const pendingLow = pendingSelectedRows.filter((row) => {
-    const value = row.confidence
-    return typeof value !== 'number' || !Number.isFinite(value) || value < CONFIDENCE_MIN
-  })
   const retryableSubsSelected = subs.filter(
     (row) => subsSelected.includes(asString(row.id)) && RETRYABLE.has(asString(row.state)),
   )
@@ -623,14 +613,14 @@ export default function Crawler() {
       const res = await api(`/api/crawler/results/${encodeURIComponent(id)}/confirm`, { method: 'POST' })
       if (!aliveRef.current) return
       if (!res.ok) {
-        await alertDialog('无法确认', '需要先匹配到作品（置信度不足或资源库里没有对得上的条目）。')
+        await alertDialog('无法确认', `需要先匹配到作品（${NO_MATCH_TEXT}，或资源库里没有对得上的条目）。`)
         return
       }
       unselectPending(id)
       await loadPending()
     } catch {
       if (aliveRef.current) {
-        await alertDialog('无法确认', '需要先匹配到作品（置信度不足或资源库里没有对得上的条目）。')
+        await alertDialog('无法确认', `需要先匹配到作品（${NO_MATCH_TEXT}，或资源库里没有对得上的条目）。`)
       }
     }
   }
@@ -692,7 +682,7 @@ export default function Crawler() {
     if (failed > 0) {
       await alertDialog(
         '部分结果未确认',
-        `${failed} 条未能确认：需要先匹配到作品（置信度不足或资源库里没有对得上的条目）。`,
+        `${failed} 条未能确认：需要先匹配到作品（${NO_MATCH_TEXT}，或资源库里没有对得上的条目）。`,
       )
     }
   }
@@ -815,7 +805,7 @@ export default function Crawler() {
   async function configureToken(): Promise<void> {
     const token = await promptDialog({
       title: '配置字幕 token',
-      message: '设置页还没实装，这里先把 token 存进本机（safeStorage）。',
+      message: '请到设置页 → 抓取与字幕 配置 token（/settings）；这里也可以先把 token 存进本机（safeStorage）。',
       placeholder: 'assrt token',
       okText: '保存',
     })
@@ -1095,13 +1085,6 @@ export default function Crawler() {
       render: (_: unknown, row: Row) => peopleCell(row),
     },
     {
-      title: '置信度',
-      key: 'confidence',
-      align: 'right',
-      className: 'num',
-      render: (_: unknown, row: Row) => confidenceCell(row),
-    },
-    {
       title: '状态',
       key: 'matchStatus',
       render: (_: unknown, row: Row) => MATCH_LABEL[asString(row.matchStatus)] ?? (asString(row.matchStatus) || '—'),
@@ -1249,8 +1232,7 @@ export default function Crawler() {
               data-testid="crawler.bulk-confirm"
               data-bulk="pending"
               hidden={tab !== 'pending'}
-              disabled={pendingSelectedRows.length === 0 || pendingLow.length > 0}
-              title={pendingLow.length > 0 ? `有 ${pendingLow.length} 条置信度低于 80%，请先逐条看` : ''}
+              disabled={pendingSelectedRows.length === 0}
               onClick={() => void confirmSelectedPending()}
             >
               批量确认

@@ -109,7 +109,7 @@ PC 端的**资源库**：扫描 `resource`、探测媒体、维护物料与绑�
 
 1. 只消费 `crawl_result.match_status = confirmed` 的行（`pending` 不合并）。
 2. 匹配顺序：`source_url` 已存在 → 跳过；路径精确 → hash 相同 → 标题 + 年份 + 季集号。
-3. 低置信度不覆盖已有值；冲突写进待确认，不静默选一边。
+3. 字段有差异时写进 `conflicts`，不静默选一边；不自动覆盖已有值。
 4. 合并成功后重新生成受影响分片，`dataVersion+1`。
 5. 同一 `source_url` 二次确认幂等，不重复写入。
 6. 合并写回字段：`title / year / overview / foreign_name / air_date` 与人物关系（导演 / 演员 / 角色）、季集关系（`series_season / season_episode`）、标签；缺字段写 `NULL`，不编造（2026-12-25 修订：Q-7）。

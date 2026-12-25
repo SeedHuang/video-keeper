@@ -167,6 +167,56 @@ test('TC-B3-16 资源页按作品：作品为主体，0 物料的孤立作品也
   }
 })
 
+test('TC-B3-18 按作品只列可播放 IP 叶子，剧集展示名为 标题 第N季 第N集', async () => {
+  const { server, db, libraryDb, base, token } = await setup(true)
+  try {
+    const lib = libraryDb as DatabaseSync
+    lib
+      .prepare(
+        `INSERT INTO library_ip (id, kind, content_type, title, year, season, episode, shard, updated_at)
+         VALUES ('ip_series','tvseries',NULL,'九门',NULL,NULL,NULL,'',1),
+                ('ip_season','season',NULL,'九门',NULL,1,NULL,'',1),
+                ('ip_ep','episode',NULL,'九门',NULL,1,1,'',1)`,
+      )
+      .run()
+    const list = (await (
+      await fetch(`${base}/api/library/ips?pageSize=200`, { headers: { 'x-keeper-token': token } })
+    ).json()) as {
+      items: { id: string; kind: string; title: string }[]
+    }
+    const ids = list.items.map((row) => row.id)
+    assert.equal(ids.includes('ip_series'), false, 'tvseries 容器不进入按作品列表')
+    assert.equal(ids.includes('ip_season'), false, 'season 容器不进入按作品列表')
+    const ep = list.items.find((row) => row.id === 'ip_ep')
+    assert.ok(ep !== undefined, 'episode 叶子要进入按作品列表')
+    assert.equal(ep.title, '九门 第一季 第一集')
+
+    const summary = (await (
+      await fetch(`${base}/api/library/summary`, { headers: { 'x-keeper-token': token } })
+    ).json()) as { ipCount: number }
+    assert.equal(summary.ipCount, 3, '作品数只统计可播放 IP 叶子（2 电影 + 1 集），不统计 tvseries / season 容器')
+
+    lib.prepare('UPDATE library_file SET probe_json = ? WHERE path = ?').run(
+      JSON.stringify({ durationSeconds: 125.4 }),
+      'media/video/a.mp4',
+    )
+    const withDuration = (await (
+      await fetch(`${base}/api/library/ips?pageSize=200`, { headers: { 'x-keeper-token': token } })
+    ).json()) as { items: { id: string; kind: string; title: string; duration_seconds?: number }[] }
+    const movie = withDuration.items.find((row) => row.kind === 'movie' && row.title === 'a')
+    assert.ok(movie !== undefined, '电影叶子存在')
+    assert.equal(movie.duration_seconds, 125.4, '按作品时长来自绑定文件的 probe_json.durationSeconds')
+    const files = (await (
+      await fetch(`${base}/api/library/files?pageSize=200`, { headers: { 'x-keeper-token': token } })
+    ).json()) as { items: { path: string; duration_seconds: number | null }[] }
+    const fileA = files.items.find((row) => row.path.endsWith('a.mp4'))
+    assert.equal(fileA?.duration_seconds, 125.4, '按文件行返回 duration_seconds')
+  } finally {
+    await server.close()
+    db.close()
+  }
+})
+
 test('TC-B3-17 人物维度接口：写入 / 按身份查 / 作品详情带人物 / 移除', async () => {
   const { server, db, base, token } = await setup(true)
   const auth = { 'x-keeper-token': token }

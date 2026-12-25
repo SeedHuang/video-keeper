@@ -7,21 +7,14 @@ type Call = (method: string, path: string, body?: unknown) => Promise<Reply>
 
 interface SeedOptions {
   status?: 'pending' | 'matched' | 'confirmed' | 'rejected'
-  confidence?: number | null
   matchedIpId?: string | null
 }
 
 function seedResult(db: DatabaseSync, id: string, title: string, year: number | null, opts: SeedOptions = {}): void {
   db.prepare(
-    `INSERT INTO crawl_result (id, job_id, source_url, payload_json, confidence, match_status, matched_ip_id, created_at)
-     VALUES (?, 'job-seed', 'https://example.com/list?page=1', ?, ?, ?, ?, 1)`,
-  ).run(
-    id,
-    JSON.stringify({ title, year }),
-    opts.confidence ?? null,
-    opts.status ?? 'pending',
-    opts.matchedIpId ?? null,
-  )
+    `INSERT INTO crawl_result (id, job_id, source_url, payload_json, match_status, matched_ip_id, created_at)
+     VALUES (?, 'job-seed', 'https://example.com/list?page=1', ?, ?, ?, 1)`,
+  ).run(id, JSON.stringify({ title, year }), opts.status ?? 'pending', opts.matchedIpId ?? null)
 }
 
 function seedIp(libraryDb: DatabaseSync, id: string, title: string, year: number | null): void {
@@ -43,7 +36,7 @@ test('P5 TC-B2-04 single confirm sets confirmed', async () => {
   const call = client(h)
   try {
     seedIp(h.libraryDb, 'ip-1', '流浪地球', 2019)
-    seedResult(h.db, 'r-1', '流浪地球', 2019, { status: 'matched', confidence: 0.867, matchedIpId: 'ip-1' })
+    seedResult(h.db, 'r-1', '流浪地球', 2019, { status: 'matched', matchedIpId: 'ip-1' })
     seedResult(h.db, 'r-2', '没匹配片', 1999)
 
     const confirmed = await call('POST', '/results/r-1/confirm')
@@ -75,37 +68,49 @@ test('P5 TC-B2-04 single confirm sets confirmed', async () => {
   }
 })
 
-test('P5 TC-B2-05 batch rejects low confidence', async () => {
+test('TC-RES-01 GET /results omits confidence; batch confirm no longer rejects by confidence', async () => {
   const h = await startHarness()
   const call = client(h)
   try {
     seedIp(h.libraryDb, 'ip-1', '流浪地球', 2019)
     h.libraryDb.prepare("INSERT OR REPLACE INTO library_meta (key, value) VALUES ('dataVersion:library', '3')").run()
-    seedResult(h.db, 'r-hi-1', '流浪地球', 2019, { status: 'matched', confidence: 0.9, matchedIpId: 'ip-1' })
-    seedResult(h.db, 'r-hi-2', '流浪地球', 2019, { status: 'matched', confidence: 0.9, matchedIpId: 'ip-1' })
-    seedResult(h.db, 'r-low', '流浪地球', 2020, { status: 'matched', confidence: 0.79, matchedIpId: 'ip-1' })
-
-    const ipBefore = dumpTable(h.libraryDb, 'library_ip')
-    const metaBefore = dumpTable(h.libraryDb, 'library_meta')
-    const fileBefore = dumpTable(h.libraryDb, 'library_file')
-
-    const res = await call('POST', '/results/confirm', { ids: ['r-hi-1', 'r-hi-2', 'r-low'] })
-    assert.equal(res.status, 422, 'batch rejects low confidence')
-    assert.equal(res.body.reason, 'low_confidence')
-    assert.deepEqual(res.body.ids, ['r-low'], '只点名不达标那条')
-
-    for (const id of ['r-hi-1', 'r-hi-2', 'r-low']) {
-      assert.equal(resultRow(h.db, id).match_status, 'matched', `${id} 整批零写入`)
-    }
-    assert.deepEqual(dumpTable(h.libraryDb, 'library_ip'), ipBefore, '422 不碰 library_ip')
-    assert.deepEqual(dumpTable(h.libraryDb, 'library_meta'), metaBefore, '422 不推 dataVersion')
-    assert.deepEqual(dumpTable(h.libraryDb, 'library_file'), fileBefore)
-
+    seedResult(h.db, 'r-hi-1', '流浪地球', 2019, { status: 'matched', matchedIpId: 'ip-1' })
+    seedResult(h.db, 'r-hi-2', '流浪地球', 2019, { status: 'matched', matchedIpId: 'ip-1' })
+    seedResult(h.db, 'r-old-low', '流浪地球', 2020, { status: 'matched', matchedIpId: 'ip-1' })
     seedResult(h.db, 'r-pending', '流浪地球', 2019, { status: 'pending' })
-    const withPending = await call('POST', '/results/confirm', { ids: ['r-hi-1', 'r-pending'] })
-    assert.equal(withPending.status, 422, '批次里含无置信度的 pending → 整批拒')
-    assert.deepEqual(withPending.body.ids, ['r-pending'])
-    assert.equal(resultRow(h.db, 'r-hi-1').match_status, 'matched')
+
+    const list = await call('GET', '/results')
+    const items = list.body.items as Record<string, unknown>[]
+    assert.equal(items.length, 4)
+    for (const item of items) {
+      assert.equal(Object.keys(item).includes('confidence'), false, 'GET /results 的 VM 不含 confidence 键')
+    }
+
+    const res = await call('POST', '/results/confirm', { ids: ['r-hi-1', 'r-hi-2', 'r-old-low', 'r-pending'] })
+    assert.equal(res.status, 200, '含原低置信行与 pending 的混合批不再 422')
+    assert.equal(res.body.confirmed, 4)
+    for (const id of ['r-hi-1', 'r-hi-2', 'r-old-low', 'r-pending']) {
+      assert.equal(resultRow(h.db, id).match_status, 'confirmed', `${id} 整批写入 confirmed`)
+    }
+
+    // 四条保留校验：ids 非空 / 存在性 / 已忽略拒绝 / 已确认幂等
+    seedResult(h.db, 'r-x', '待处理', 2021)
+    const empty = await call('POST', '/results/confirm', { ids: [] })
+    assert.equal(empty.status, 400, 'ids 为空 → 400')
+
+    const missing = await call('POST', '/results/confirm', { ids: ['r-x', 'nope'] })
+    assert.equal(missing.status, 404, '含未知 id → 404')
+    assert.equal(resultRow(h.db, 'r-x').match_status, 'pending', '404 零写入')
+
+    seedResult(h.db, 'r-rej', '已忽略', 2002, { status: 'rejected' })
+    const rejected = await call('POST', '/results/confirm', { ids: ['r-x', 'r-rej'] })
+    assert.equal(rejected.status, 422, '批次里有已忽略 → 422')
+    assert.equal(rejected.body.error, 'bad_state')
+    assert.equal(resultRow(h.db, 'r-x').match_status, 'pending', '422 零写入')
+
+    const already = await call('POST', '/results/confirm', { ids: ['r-hi-1'] })
+    assert.equal(already.status, 200, '已确认重复确认幂等 200')
+    assert.equal(already.body.confirmed, 0)
   } finally {
     await h.close()
   }
@@ -117,8 +122,8 @@ test('P5 TC-B2-06 confirm does not touch library_ip', async () => {
   try {
     seedIp(h.libraryDb, 'ip-1', '流浪地球', 2019)
     h.libraryDb.prepare("INSERT OR REPLACE INTO library_meta (key, value) VALUES ('dataVersion:library', '7')").run()
-    seedResult(h.db, 'r-1', '流浪地球', 2019, { status: 'matched', confidence: 0.867, matchedIpId: 'ip-1' })
-    seedResult(h.db, 'r-orphan', '已删片', 2001, { status: 'matched', confidence: 0.867, matchedIpId: 'ip-deleted' })
+    seedResult(h.db, 'r-1', '流浪地球', 2019, { status: 'matched', matchedIpId: 'ip-1' })
+    seedResult(h.db, 'r-orphan', '已删片', 2001, { status: 'matched', matchedIpId: 'ip-deleted' })
 
     const ipBefore = dumpTable(h.libraryDb, 'library_ip')
     const metaBefore = dumpTable(h.libraryDb, 'library_meta')
@@ -143,17 +148,17 @@ test('P5 TC-B2-06 confirm does not touch library_ip', async () => {
   }
 })
 
-test('P5 TC-B2-07 batch all above threshold', async () => {
+test('P5 TC-B2-07 batch confirm matched rows', async () => {
   const h = await startHarness()
   const call = client(h)
   try {
     seedIp(h.libraryDb, 'ip-1', '流浪地球', 2019)
-    seedResult(h.db, 'r-a', '流浪地球', 2019, { status: 'matched', confidence: 0.8, matchedIpId: 'ip-1' })
-    seedResult(h.db, 'r-b', '流浪地球', 2019, { status: 'matched', confidence: 0.8, matchedIpId: 'ip-1' })
-    seedResult(h.db, 'r-c', '流浪地球', 2019, { status: 'matched', confidence: 0.801, matchedIpId: 'ip-1' })
+    seedResult(h.db, 'r-a', '流浪地球', 2019, { status: 'matched', matchedIpId: 'ip-1' })
+    seedResult(h.db, 'r-b', '流浪地球', 2019, { status: 'matched', matchedIpId: 'ip-1' })
+    seedResult(h.db, 'r-c', '流浪地球', 2019, { status: 'matched', matchedIpId: 'ip-1' })
 
     const res = await call('POST', '/results/confirm', { ids: ['r-a', 'r-b', 'r-c'] })
-    assert.equal(res.status, 200, 'batch all above threshold')
+    assert.equal(res.status, 200, 'batch confirm matched rows')
     assert.equal(res.body.confirmed, 3)
     for (const id of ['r-a', 'r-b', 'r-c']) assert.equal(resultRow(h.db, id).match_status, 'confirmed')
 
@@ -161,7 +166,7 @@ test('P5 TC-B2-07 batch all above threshold', async () => {
     assert.equal(defaultList.body.total, 0, '默认筛选只返 pending + matched')
     assert.equal((defaultList.body.items as unknown[]).length, 0)
 
-    seedResult(h.db, 'r-extra', '流浪地球', 2019, { status: 'matched', confidence: 0.8, matchedIpId: 'ip-1' })
+    seedResult(h.db, 'r-extra', '流浪地球', 2019, { status: 'matched', matchedIpId: 'ip-1' })
     const withExtra = await call('GET', '/results')
     const items = withExtra.body.items as Record<string, unknown>[]
     assert.equal(items.length, 1)
@@ -178,7 +183,7 @@ test('P5.1 TC-B3-10 delete pending result, confirmed is kept', async () => {
   const call = client(h)
   try {
     seedResult(h.db, 'r-del', '待删结果', 2001)
-    seedResult(h.db, 'r-keep', '已确认结果', 2002, { status: 'confirmed', confidence: 0.9 })
+    seedResult(h.db, 'r-keep', '已确认结果', 2002, { status: 'confirmed' })
     const one = await call('DELETE', '/results/r-del')
     assert.equal(one.status, 200, 'delete pending result')
     assert.equal(one.body.deleted, 1)

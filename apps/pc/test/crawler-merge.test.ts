@@ -215,7 +215,6 @@ test('TC-030 merge writes overview and cast pair rows', () => {
           { actor: '乙', character: '二月红', role: 'supporting', ord: 2 },
         ],
         tags: ['悬疑', '民国'],
-        confidence: 0.9,
         sourceUrl: 'https://example.com/ep1',
       },
     ],
@@ -251,21 +250,89 @@ test('TC-030 merge writes overview and cast pair rows', () => {
   db.close()
 })
 
-test('TC-029 low confidence no overwrite and conflict recorded', () => {
+test('TC-029 TC-PC-03 导演列表差异进 conflicts，确认项仍写入 title / year 与非空扩展字段', () => {
   const { root, db } = makeRoot()
   seed(root, db)
   const ip = ipRow(db)
-  db.prepare("UPDATE library_ip SET overview = '本地简介' WHERE id = ?").run(ip.id)
-  const before = db.prepare('SELECT title, year, overview FROM library_ip WHERE id = ?').get(ip.id)
+  const first = mergeConfirmed(db, root, {
+    items: [item(ip.id, { overview: '本地简介', directors: ['柏杉'], sourceUrl: 'https://example.com/a' })],
+    now: 1000,
+  })
+  assert.equal(first.ok, true)
+  const versionBefore = dataVersion(db)
+
   const outcome = mergeConfirmed(db, root, {
-    items: [item(ip.id, { overview: '低置信抓取值', confidence: 0.5 })],
+    items: [
+      item(ip.id, {
+        title: '流浪地球2',
+        year: 2023,
+        overview: '抓取简介',
+        directors: ['司元甲'],
+        sourceUrl: 'https://example.com/b',
+      }),
+    ],
     now: 2000,
   })
   assert.equal(outcome.ok, true)
-  assert.equal(outcome.applied, 0, '低置信不写')
-  assert.deepEqual(outcome.conflicts, ['r-1'], '冲突进结构')
-  assert.deepEqual(db.prepare('SELECT title, year, overview FROM library_ip WHERE id = ?').get(ip.id), before, 'low confidence no overwrite')
-  assert.equal(dataVersion(db), 0)
+  assert.equal(outcome.applied, 1, '确认项照常写入')
+  assert.ok(Array.isArray(outcome.conflicts), 'conflicts 为数组结构')
+  assert.ok(outcome.conflicts.includes('r-1'), '导演差异进 conflicts')
+  const conflict = metaValue(db, `mergeConflict:${ip.id}`)
+  assert.ok(conflict, '冲突记录落库')
+  assert.equal((JSON.parse(conflict) as { field: string }).field, 'directors', '冲突字段为 directors')
+  assert.equal(ipRow(db).title, '流浪地球2', '确认覆盖 title')
+  assert.equal(ipRow(db).year, 2023, '确认覆盖 year')
+  const row = db.prepare('SELECT overview FROM library_ip WHERE id = ?').get(ip.id) as { overview: string }
+  assert.equal(row.overview, '抓取简介', '非空扩展字段写入')
+  assert.equal(dataVersion(db), versionBefore + 1, 'dataVersion +1')
+  db.close()
+})
+
+test('TC-PC-01 TC-PC-04 无置信度字段仍正常写入：覆盖 title / year、写入非空扩展字段、dataVersion +1', () => {
+  const { root, db } = makeRoot()
+  seed(root, db)
+  const ip = ipRow(db)
+  db.prepare("UPDATE library_ip SET title = '旧标题', year = 2000, overview = '本地简介' WHERE id = ?").run(ip.id)
+  const versionBefore = dataVersion(db)
+  const outcome = mergeConfirmed(db, root, {
+    items: [
+      item(ip.id, {
+        overview: '抓取简介',
+        airDate: '2019-02-05',
+        foreignName: 'The Wandering Earth',
+        poster: '/poster.jpg',
+      }),
+    ],
+    now: 2000,
+  })
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.applied, 1, '确认项照常写入')
+  assert.deepEqual(outcome.conflicts, [], '无字段差异不产生冲突')
+  const row = db.prepare('SELECT title, year, overview, air_date, foreign_name, poster FROM library_ip WHERE id = ?').get(ip.id) as Record<
+    string,
+    unknown
+  >
+  assert.deepEqual(
+    {
+      title: row.title,
+      year: row.year,
+      overview: row.overview,
+      air_date: row.air_date,
+      foreign_name: row.foreign_name,
+      poster: row.poster,
+    },
+    {
+      title: '流浪地球',
+      year: 2019,
+      overview: '抓取简介',
+      air_date: '2019-02-05',
+      foreign_name: 'The Wandering Earth',
+      poster: '/poster.jpg',
+    },
+    '确认覆盖 title / year，非空扩展字段写入',
+  )
+  assert.ok(metaValue(db, `${MERGE_OVERRIDE_PREFIX}${ip.id}`), 'mergeOverride 落库')
+  assert.equal(dataVersion(db), versionBefore + 1, 'dataVersion +1')
   db.close()
 })
 
@@ -285,7 +352,6 @@ test('TC-031 idempotent confirm keeps rows and version', () => {
     directors: ['柏杉'],
     cast: [{ actor: '甲', character: '张启山', role: 'lead', ord: 1 }],
     sourceUrl: 'https://example.com/same',
-    confidence: 0.95,
   }
   const first = mergeConfirmed(db, root, { items: [payload], now: 1000 })
   assert.equal(first.ok, true)
@@ -317,7 +383,6 @@ test('TC-032 repeat confirm no duplicate cast rows', () => {
       { actor: '甲', character: '张启山', role: 'lead', ord: 1 },
       { actor: '乙', character: '二月红', role: 'supporting', ord: 2 },
     ],
-    confidence: 0.9,
     sourceUrl: 'https://example.com/dup',
   }
   mergeConfirmed(db, root, { items: [payload], now: 1000 })
@@ -349,7 +414,6 @@ test('TC-033 rollback all on shard failure', () => {
         episode: 1,
         directors: ['柏杉'],
         cast: [{ actor: '甲', character: '张启山', role: 'lead', ord: 1 }],
-        confidence: 0.9,
       },
     ],
     now: 1000,
@@ -383,7 +447,6 @@ test('TC-034 source2 keeps old and conflict recorded', () => {
         title: '九门',
         year: 2024,
         directors: ['柏杉', '司元甲'],
-        confidence: 0.9,
         sourceUrl: 'https://example.com/a',
       },
     ],
@@ -398,7 +461,6 @@ test('TC-034 source2 keeps old and conflict recorded', () => {
         title: '九门',
         year: 2024,
         directors: ['柏杉'],
-        confidence: 0.9,
         sourceUrl: 'https://example.com/b',
       },
     ],
@@ -431,7 +493,6 @@ test('TC-035 override survives rebind', () => {
         foreignName: 'Nine Gates',
         directors: ['柏杉'],
         cast: [{ actor: '甲', character: '张启山', role: 'lead', ord: 1 }],
-        confidence: 0.9,
       },
     ],
     now: 1000,
@@ -463,7 +524,7 @@ test('TC-035 override survives rebind', () => {
 test('TC-039 only confirmed reaches shards', () => {
   const { root, db } = makeRoot()
   const episodeId = seedEpisode(root, db)
-  const base = { ipId: episodeId, title: '九门', year: 2024, confidence: 0.9 }
+  const base = { ipId: episodeId, title: '九门', year: 2024 }
   const outcome = mergeConfirmed(db, root, {
     items: [
       { ...base, resultId: 'r-pending', matchStatus: 'pending', overview: 'pending 污染' },
@@ -508,7 +569,6 @@ test('TC-057 repeat confirm no new rows', () => {
     episode: 1,
     directors: ['柏杉'],
     cast: [{ actor: '甲', character: '张启山', role: 'lead', ord: 1 }],
-    confidence: 0.9,
     sourceUrl: 'https://example.com/57',
   }
   mergeConfirmed(db, root, { items: [payload], now: 1000 })
@@ -565,7 +625,7 @@ test('P5 TC-B2-10 sidecar down returns 503 not zero counts', async () => {
   }
 })
 
-test('P5 TC-B2-10 merge route writes title only for confirmed', async () => {
+test('TC-PC-01 P5 TC-B2-10 merge route writes title only for confirmed', async () => {
   const { root, db } = makeRoot()
   seed(root, db)
   writeFileSync(join(root, 'config.json'), JSON.stringify({ resourcePath: root }), 'utf8')
@@ -581,7 +641,21 @@ test('P5 TC-B2-10 merge route writes title only for confirmed', async () => {
       if (path.startsWith('/results?status=confirmed')) {
         return {
           items: [
-            { id: 'r-1', title: '流浪地球', year: 2019, matchStatus: 'confirmed', matchedIpId: ip.id },
+            {
+              id: 'r-1',
+              title: '流浪地球',
+              year: 2019,
+              matchStatus: 'confirmed',
+              matchedIpId: ip.id,
+              overview: '抓取简介',
+              airDate: '2019-02-05',
+              foreignName: 'The Wandering Earth',
+              poster: '/poster.jpg',
+              directors: ['郭帆'],
+              cast: [{ actor: '吴京', character: '刘培强', role: 'lead', ord: 1 }],
+              tags: ['科幻'],
+              sourceUrl: 'https://example.com/1',
+            },
             { id: 'r-2', title: '不该进分片', year: 2020, matchStatus: 'pending', matchedIpId: ip.id },
           ],
         } as T
@@ -602,8 +676,89 @@ test('P5 TC-B2-10 merge route writes title only for confirmed', async () => {
     assert.equal(body.applied, 1, '只有 confirmed 一条被合并')
     assert.equal(body.dataVersion, 1)
     assert.equal(ipRow(db).title, '流浪地球')
+    const row = db
+      .prepare('SELECT title, year, overview, air_date, foreign_name, poster FROM library_ip WHERE id = ?')
+      .get(ip.id) as Record<string, unknown>
+    assert.deepEqual(
+      {
+        title: row.title,
+        year: row.year,
+        overview: row.overview,
+        air_date: row.air_date,
+        foreign_name: row.foreign_name,
+        poster: row.poster,
+      },
+      {
+        title: '流浪地球',
+        year: 2019,
+        overview: '抓取简介',
+        air_date: '2019-02-05',
+        foreign_name: 'The Wandering Earth',
+        poster: '/poster.jpg',
+      },
+      '转发字段（title / year / 扩展列）全部写入',
+    )
+    assert.equal(
+      (db.prepare("SELECT COUNT(*) AS c FROM library_credit WHERE ip_id = ? AND role = 'director'").get(ip.id) as { c: number }).c,
+      1,
+      '转发 directors 写入',
+    )
+    assert.equal(countOf(db, 'library_cast_pair'), 1, '转发 cast 写入')
+    assert.equal(countOf(db, 'library_tag'), 1, '转发 tags 写入')
     assert.ok(calls.includes('/results/r-1/ack-merged'), '成功后 ack-merged 只记日志')
     assert.ok(!calls.some((p) => p.includes('r-2')), 'pending 那条不进入合并流程')
+  } finally {
+    await server.close()
+    userDb.close()
+    db.close()
+  }
+})
+
+test('TC-PC-05 merge route failed batch returns 409 with all reverted ids and no conflicts key', async () => {
+  const { root, db } = makeRoot()
+  seed(root, db)
+  writeFileSync(join(root, 'config.json'), JSON.stringify({ resourcePath: root }), 'utf8')
+  const ip = ipRow(db)
+  const { userDb, token } = userDbWithSession(root)
+
+  const calls: string[] = []
+  const sidecar: CrawlerSidecar = {
+    isUp: () => true,
+    proxy: async () => ({ status: 200, body: {} }),
+    request: async <T,>(path: string): Promise<T> => {
+      calls.push(path)
+      if (path.startsWith('/results?status=confirmed')) {
+        return {
+          items: [
+            { id: 'r-good', title: '流浪地球', year: 2019, matchStatus: 'confirmed', matchedIpId: ip.id },
+            { id: 'r-bad', title: '不存在的目标', year: 2020, matchStatus: 'confirmed', matchedIpId: 'ip-missing' },
+          ],
+        } as T
+      }
+      return {} as T
+    },
+  }
+  const server = await startTestServer({ root, db: userDb, libraryDb: db, crawlerSidecar: sidecar })
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.port}/api/crawler/merge`, {
+      method: 'POST',
+      headers: { 'x-keeper-token': token, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    const body = (await res.json()) as Record<string, unknown>
+    assert.equal(res.status, 409)
+    assert.equal(body.ok, false)
+    assert.match(String(body.reason), /目标已删除/)
+    assert.deepEqual(body.reverted, ['r-good', 'r-bad'], '整批回退：两条 confirmed 全部 reverted')
+    assert.ok(!('conflicts' in body), '失败分支不带 conflicts 键')
+    const reverts = calls.filter((p) => p.endsWith('/revert'))
+    assert.deepEqual(
+      reverts,
+      ['/results/r-good/revert', '/results/r-bad/revert'],
+      '路由对全部 reverted 逐条调 /results/<id>/revert',
+    )
+    assert.ok(!calls.some((p) => p.endsWith('/ack-merged')), '失败不 ack-merged')
+    assert.equal(ipRow(db).title, ip.title, '整批回滚，好条目也未改库')
   } finally {
     await server.close()
     userDb.close()

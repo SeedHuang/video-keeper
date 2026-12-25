@@ -3,14 +3,16 @@ import { Layout, Menu } from 'antd'
 import { NAV_GROUPS, navGroupOf } from './menu'
 import type { NavGroup } from './menu'
 
-const SHELL_PAGES = new Set(['overview', 'library', 'crawler', 'recipes', 'sync'])
+const SHELL_PAGES = new Set(['overview', 'library', 'uploads', 'crawler', 'recipes', 'sync', 'settings'])
 
 /** 原设计页（preview.html）侧栏图标的字形，沿用旧壳层同一套 */
 const NAV_ICONS: Record<NavGroup, string> = {
   overview: '◈',
   library: '▤',
+  uploads: '↑',
   crawler: '⌁',
   sync: '⇄',
+  settings: '⚙',
 }
 
 /** R-21：旧页共有的 sidebar / topbar-meta 由壳层按当前路由输出 */

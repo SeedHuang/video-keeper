@@ -1,7 +1,7 @@
 // src/pages/library/index.tsx
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { HTMLAttributes } from 'react'
-import { useSearchParams } from '@umijs/max'
+import { useNavigate, useSearchParams } from '@umijs/max'
 import {
   Alert,
   App as AntdApp,
@@ -11,7 +11,6 @@ import {
   Empty,
   Input,
   Modal,
-  Progress,
   Segmented,
   Select,
   Statistic,
@@ -19,9 +18,10 @@ import {
   Tag,
 } from 'antd'
 import type { InputRef, TableColumnsType } from 'antd'
-import { api } from '@/services/api'
+import { api, BASE, getToken } from '@/services/api'
 import { usePolling } from '@/hooks/usePolling'
 import type { KeeperImportTask } from '@/types/keeper'
+import { ACTIVE_PHASES, sameImportTasks, summarizeImportProgress } from '@/pages/uploads/import-center'
 
 const VIEWS = ['byIp', 'byPerson', 'byFile'] as const
 export type View = (typeof VIEWS)[number]
@@ -34,7 +34,6 @@ const KIND_FILTERS = ['all', 'video', 'audio', 'subtitle', 'lyric'] as const
 const ROLE_FILTERS = ['all', 'actor', 'director', 'character', 'author', 'voicer'] as const
 const CREDIT_ROLES = ['actor', 'director', 'character', 'author', 'voicer'] as const
 const CREDIT_ROLE_OPTIONS = CREDIT_ROLES.map((value) => ({ value, label: ROLE_LABEL[value] }))
-const ACTIVE_PHASES = ['copying', 'indexing', 'probing']
 const ROOT_LOST_TEXT = '资源目录丢失或没有权限，请重新选择目录'
 const NO_ROOT_NOTICE = '尚未选择资源目录：请在概览页选择目录后再回来'
 const SUMMARY_LOST_NOTICE = '目录丢失或不可读，请重新选择目录'
@@ -144,6 +143,18 @@ function fmtTime(ts: unknown): string {
   return new Date(ts).toLocaleString()
 }
 
+function fmtDuration(seconds: unknown): string {
+  const raw = typeof seconds === 'number' ? seconds : Number(seconds)
+  if (!Number.isFinite(raw) || raw <= 0) return '—'
+  const total = Math.round(raw)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const mm = String(m).padStart(2, '0')
+  const ss = String(s).padStart(2, '0')
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
 function baseName(path: string): string {
   return path.split(/[\\/]/).filter((seg) => seg !== '').pop() ?? path
 }
@@ -156,6 +167,96 @@ function fileTitle(row: Row): string {
   const p = asString(row.path)
   if (p !== '') return baseName(p)
   return asString(row.name)
+}
+
+type PlayKind = 'video' | 'audio'
+
+const PLAY_VIDEO_EXTS = ['mp4', 'avi', 'mov', 'mkv', 'webm', '3gp', 'flv', 'mpeg']
+const PLAY_AUDIO_EXTS = ['wav', 'aiff', 'flac', 'alac', 'mp3', 'aac']
+
+/** 只有视频 / 音频可播放；字幕、歌词始终返回 null */
+function filePlayKind(row: Row): PlayKind | null {
+  const kind = asString(row.kind)
+  if (kind === 'video' || kind === 'audio') return kind
+  if (kind === 'subtitle' || kind === 'lyric') return null
+  const ext = asString(row.path).split('.').pop()?.toLowerCase() ?? ''
+  if (PLAY_VIDEO_EXTS.includes(ext)) return 'video'
+  if (PLAY_AUDIO_EXTS.includes(ext)) return 'audio'
+  return null
+}
+
+function mediaUrl(relPath: string): string {
+  const token = getToken() ?? ''
+  return `${BASE}/api/media/file?path=${encodeURIComponent(relPath)}&token=${encodeURIComponent(token)}`
+}
+
+interface PlayingMedia {
+  path: string
+  title: string
+  kind: PlayKind
+}
+
+function PlayModal({ media, onClose }: { media: PlayingMedia; onClose: () => void }) {
+  const [error, setError] = useState('')
+  const mediaRef = useRef<HTMLMediaElement | null>(null)
+
+  useEffect(
+    () => () => {
+      const el = mediaRef.current
+      if (el !== null) {
+        el.pause()
+        el.removeAttribute('src')
+        el.load()
+      }
+    },
+    [],
+  )
+
+  const onError = () => setError('当前格式无法在应用内播放，请尝试用系统播放器打开。')
+
+  return (
+    <Modal
+      open
+      title={media.title}
+      onCancel={onClose}
+      width={media.kind === 'video' ? 860 : 440}
+      centered
+      footer={
+        <Button size="small" autoInsertSpace={false} onClick={onClose}>
+          关闭
+        </Button>
+      }
+    >
+      <div className="player-body" data-testid="library.player">
+        {error !== '' ? <Alert type="error" showIcon message={error} /> : null}
+        {media.kind === 'video' ? (
+          <video
+            data-testid="library.player-video"
+            ref={(el) => {
+              mediaRef.current = el
+            }}
+            src={mediaUrl(media.path)}
+            controls
+            autoPlay
+            playsInline
+            onError={onError}
+          />
+        ) : (
+          <audio
+            data-testid="library.player-audio"
+            ref={(el) => {
+              mediaRef.current = el
+            }}
+            src={mediaUrl(media.path)}
+            controls
+            autoPlay
+            onError={onError}
+          />
+        )}
+        <p className="meta">{media.path}</p>
+      </div>
+    </Modal>
+  )
 }
 
 function roleValues(roles: unknown): string[] {
@@ -173,31 +274,6 @@ function rolesText(roles: unknown): string {
 function resolveAbs(root: string, target: string): string {
   if (/^[a-zA-Z]:[\\/]/.test(target) || target.startsWith('/') || target.startsWith('\\\\')) return target
   return root !== '' ? `${root}\\${target.replace(/\//g, '\\')}` : target
-}
-
-const PHASE_LABEL: Record<string, string> = {
-  copying: '复制中',
-  indexing: '建立索引',
-  probing: '探测元数据',
-  done: '完成',
-  canceled: '已取消',
-  failed: '失败',
-}
-
-function importPercent(task: KeeperImportTask): number {
-  if (task.totalBytes <= 0) return task.phase === 'done' ? 100 : 0
-  return Math.min(100, Math.round((task.copiedBytes / task.totalBytes) * 100))
-}
-
-function sameImportTasks(prev: KeeperImportTask[], next: KeeperImportTask[]): boolean {
-  if (prev === next) return true
-  if (prev.length !== next.length) return false
-  for (let i = 0; i < prev.length; i += 1) {
-    const a = prev[i]
-    const b = next[i]
-    if (a.id !== b.id || a.phase !== b.phase || a.copiedBytes !== b.copiedBytes || a.error !== b.error) return false
-  }
-  return true
 }
 
 function NameCell({ title, year = null, meta = '' }: { title: string; year?: unknown; meta?: string }) {
@@ -233,48 +309,9 @@ function StatusBadge({ row }: { row: Row }) {
   return null
 }
 
-function ImportCards({ tasks, onCancel }: { tasks: KeeperImportTask[]; onCancel: (id: string) => void }) {
-  return (
-    <>
-      {tasks.map((task) => {
-        const percent = importPercent(task)
-        const files = Array.isArray(task.files) ? task.files : []
-        const probeError = asString((task as { probeError?: unknown }).probeError)
-        const errorText = task.error === null || task.error === undefined || task.error === '' ? '' : ` · ${task.error}`
-        return (
-          <div className="import-card" key={task.id}>
-            <div className="meta">
-              {PHASE_LABEL[task.phase] ?? task.phase} · {percent}%（{fmtBytes(task.copiedBytes)} / {fmtBytes(task.totalBytes)}）
-              {errorText}
-              {probeError !== '' ? ` · 探测失败：${probeError}` : ''}
-            </div>
-            <Progress percent={percent} showInfo={false} size={['100%', 4]} />
-            <div className="import-files">
-              {files.map((file, index) => {
-                const cls = file.status === 'done' ? ' ok' : file.status === 'failed' ? ' bad' : ''
-                const reason = file.reason === null || file.reason === undefined || file.reason === '' ? '' : ` · ${file.reason}`
-                return (
-                  <span className={`import-file${cls}`} key={`${file.name}-${index}`}>
-                    {file.name} · {file.status}
-                    {reason}
-                  </span>
-                )
-              })}
-            </div>
-            {task.phase === 'copying' ? (
-              <Button size="small" autoInsertSpace={false} onClick={() => onCancel(task.id)}>
-                取消
-              </Button>
-            ) : null}
-          </div>
-        )
-      })}
-    </>
-  )
-}
-
 export default function Library() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const { message } = AntdApp.useApp()
   const view = resolveLibraryView(searchParams)
   const path = searchParams.get('path') ?? ''
@@ -314,6 +351,14 @@ export default function Library() {
   const [personDetail, setPersonDetail] = useState<PersonDetail | null>(null)
   const [personLoading, setPersonLoading] = useState(false)
   const [personError, setPersonError] = useState('')
+  const [playing, setPlaying] = useState<PlayingMedia | null>(null)
+
+  const startPlay = useCallback((row: Row) => {
+    const kind = filePlayKind(row)
+    const filePath = asString(row.path)
+    if (kind === null || filePath === '') return
+    setPlaying({ path: filePath, title: fileTitle(row), kind })
+  }, [])
 
   const showToast = useCallback(
     (text: string, kind: 'ok' | 'warn' | 'error' = 'ok') => {
@@ -919,16 +964,6 @@ export default function Library() {
     }
   }
 
-  async function handleCancelImport(id: string) {
-    const cancel = window.keeper?.library?.cancelImport
-    try {
-      if (typeof cancel === 'function') await cancel(id)
-    } catch {
-      setNotice({ text: '取消导入失败，请稍后重试', kind: 'danger' })
-    }
-    await refreshImports()
-  }
-
   function handleOpenSelectedDir() {
     if (view !== 'byFile') return
     const first = selectedRows[0]
@@ -1155,7 +1190,7 @@ export default function Library() {
             key: 'duration',
             align: 'right',
             className: 'num',
-            render: () => '—',
+            render: (_: unknown, row: Row) => fmtDuration(row.duration_seconds),
           },
           {
             title: '大小',
@@ -1247,6 +1282,13 @@ export default function Library() {
               render: (_: unknown, row: Row) => fmtBytes(rawSize(row)),
             },
             {
+              title: '时长',
+              key: 'duration',
+              align: 'right',
+              className: 'num',
+              render: (_: unknown, row: Row) => fmtDuration(row.duration_seconds),
+            },
+            {
               title: '状态',
               key: 'state',
               render: (_: unknown, row: Row) => <StatusBadge row={row} />,
@@ -1256,7 +1298,26 @@ export default function Library() {
               key: 'role',
               render: (_: unknown, row: Row) => asString(row.role),
             },
+            {
+              title: '操作',
+              key: 'actions',
+              render: (_: unknown, row: Row) =>
+                filePlayKind(row) !== null ? (
+                  <Button
+                    size="small"
+                    autoInsertSpace={false}
+                    data-play-path={asString(row.path)}
+                    onClick={() => startPlay(row)}
+                  >
+                    播放
+                  </Button>
+                ) : (
+                  <span className="meta">—</span>
+                ),
+            },
           ]
+
+  const importSummary = summarizeImportProgress(importTasks)
 
   return (
     <div
@@ -1269,6 +1330,30 @@ export default function Library() {
             <h1>资源管理</h1>
           </div>
           <div className="top-actions">
+            <button
+              type="button"
+              className="upload-indicator"
+              data-testid="library.imports"
+              title="打开上传中心"
+              onClick={() => navigate('/uploads')}
+            >
+              <span className="upload-indicator-text" data-testid="library.imports-list">
+                {importSummary.activeCount > 0
+                  ? `上传中 ${importSummary.activeCount} 个 · ${importSummary.percent}%`
+                  : importTasks.length > 0
+                    ? `上传中心 · ${importTasks.length} 条记录`
+                    : '上传中心'}
+              </span>
+              <span className="upload-indicator-bar" aria-hidden="true">
+                <i
+                  style={{
+                    width: `${
+                      importSummary.activeCount > 0 ? importSummary.percent : importTasks.length > 0 ? 100 : 0
+                    }%`,
+                  }}
+                />
+              </span>
+            </button>
             <Button
               autoInsertSpace={false}
               data-testid="library.rebuild"
@@ -1298,13 +1383,6 @@ export default function Library() {
           ) : null}
         </div>
 
-        <section className="imports" data-testid="library.imports" hidden={importTasks.length === 0}>
-          <div className="meta">本次导入</div>
-          <div className="imports-list" data-testid="library.imports-list">
-            <ImportCards tasks={importTasks} onCancel={(id) => void handleCancelImport(id)} />
-          </div>
-        </section>
-
         <div className="stats row" data-testid="library.stats-library">
           <Card className="stat">
             <Statistic title="已用" value={fmtBytes(summary?.usedBytes)} />
@@ -1316,7 +1394,7 @@ export default function Library() {
           </Card>
           <Card className="stat cyan">
             <Statistic title="作品" value={summary?.ipCount ?? 0} />
-            <div className="hint">按作品归并</div>
+            <div className="hint">可播放作品</div>
           </Card>
           <Card className="stat">
             <Statistic title="文件" value={summary?.fileCount ?? 0} />
@@ -1569,7 +1647,19 @@ export default function Library() {
                         <div>
                           <NameCell title={fileTitle(material)} meta={asString(material.path)} />
                         </div>
-                        <span className="grow">{fmtBytes(rawSize(material))}</span>
+                        <span className="grow">
+                          {fmtBytes(rawSize(material))} · {fmtDuration(material.duration_seconds)}
+                        </span>
+                        {filePlayKind(material) !== null ? (
+                          <Button
+                            size="small"
+                            autoInsertSpace={false}
+                            data-play-material={asString(material.path)}
+                            onClick={() => startPlay(material)}
+                          >
+                            播放
+                          </Button>
+                        ) : null}
                       </div>
                     ))
                   )
@@ -1606,6 +1696,16 @@ export default function Library() {
             <div className="dsec" data-testid="library.sec-actions" hidden={!showActions}>
               <h4>操作</h4>
               <div className="chips">
+                {drawerMode === 'file' && drawerFile !== null && filePlayKind(drawerFile) !== null ? (
+                  <Button
+                    size="small"
+                    autoInsertSpace={false}
+                    data-testid="library.drawer-play"
+                    onClick={() => startPlay(drawerFile)}
+                  >
+                    播放
+                  </Button>
+                ) : null}
                 <Button
                   size="small"
                   autoInsertSpace={false}
@@ -1630,6 +1730,8 @@ export default function Library() {
             </div>
           </div>
         </Drawer>
+
+        {playing !== null ? <PlayModal key={playing.path} media={playing} onClose={() => setPlaying(null)} /> : null}
 
         <Modal
           open={modal !== null}

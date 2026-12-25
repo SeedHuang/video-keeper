@@ -31,7 +31,7 @@ function tables(root: string): string[] {
   return rows.map((r) => r.name)
 }
 
-test('P5 TC-B0-01 空库建出六表且 user_version = 2（six tables exist / user_version = 2）', () => {
+test('P5 TC-B0-01 空库建出六表且 user_version = 3（six tables exist / user_version = 3）', () => {
   const root = makeRoot()
   ensureDatabases(root)
 
@@ -39,7 +39,7 @@ test('P5 TC-B0-01 空库建出六表且 user_version = 2（six tables exist / us
   for (const t of SIX_TABLES) assert.ok(names.includes(t), `缺表 ${t}`)
   const dup = names.filter((n) => /_(v2|new|old)$/.test(n))
   assert.deepEqual(dup, [], `出现重复前缀表 ${dup.join(',')}`)
-  assert.equal(userVersion(root), 2, 'user_version = 2')
+  assert.equal(userVersion(root), 3, 'user_version = 3')
 })
 
 test('P5 TC-B0-02 列名 / 状态值域 / 四索引（state domain / index count = 4）', () => {
@@ -81,6 +81,7 @@ test('P5 TC-B0-02 列名 / 状态值域 / 四索引（state domain / index count
 
   const ddl = (t: string): string =>
     (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?").get(t) as { sql: string }).sql
+  assert.ok(!cols('crawl_result').includes('confidence'), 'crawl_result 无 confidence 列')
   assert.match(ddl('crawl_result'), /matched_ip_id TEXT/)
   assert.doesNotMatch(ddl('crawl_result'), /REFERENCES/i)
   assert.match(ddl('subtitle_job'), /ip_id TEXT/)
@@ -103,14 +104,14 @@ test('P5 TC-B0-03 v1 老库升级保行、二次启动幂等、删库可重建�
   const names = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]
   for (const t of SIX_TABLES) assert.ok(names.some((n) => n.name === t), `缺表 ${t}`)
   db.close()
-  assert.equal(userVersion(root), 2)
+  assert.equal(userVersion(root), 3)
 
   const before = tables(root).length
   ensureDatabases(root)
-  assert.equal(userVersion(root), 2, 'idempotent open keeps version')
+  assert.equal(userVersion(root), 3, 'idempotent open keeps version')
   assert.equal(tables(root).length, before)
 
   rmSync(join(root, 'crawler.db'))
   ensureDatabases(root)
-  assert.equal(userVersion(root), 2)
+  assert.equal(userVersion(root), 3)
 })

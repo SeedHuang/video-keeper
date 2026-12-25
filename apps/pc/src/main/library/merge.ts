@@ -33,8 +33,6 @@ export interface MergeItem {
   directors?: string[]
   cast?: MergeCastInput[]
   tags?: string[]
-  /** 匹配置信度 0–1；低于 0.8 不写回、记为冲突（TC-029） */
-  confidence?: number | null
   sourceUrl?: string
 }
 
@@ -52,7 +50,7 @@ export interface MergeSuccess {
   applied: number
   dataVersion: number
   merged: string[]
-  /** 低置信 / 冲突未自动覆盖的 resultId（TC-029 / TC-034） */
+  /** 冲突未自动覆盖的 resultId（TC-034） */
   conflicts: string[]
 }
 
@@ -84,11 +82,6 @@ class MergeError extends Error {
   }
 }
 
-/** 与 crawler 侧门槛同口径：整数化比较，0.8 达标（TC-029） */
-function isLowConfidence(confidence: number | null | undefined): boolean {
-  return typeof confidence === 'number' && Math.round(confidence * 100) < 80
-}
-
 function readMeta(db: DatabaseSync, key: string): string | null {
   const row = db.prepare('SELECT value FROM library_meta WHERE key = ?').get(key) as { value: string } | undefined
   return row?.value ?? null
@@ -117,7 +110,7 @@ function tagIdOf(name: string): string {
 
 /**
  * 确认后的合并：单事务内「写 `library_ip` 扩展列 → 写人物 / 角色 / 季集关系 / 标签 → 写 `mergeOverride:<ipId>` → 生成分片」。
- * 低置信条目不写库、记入 `conflicts`；分片写失败整体 `ROLLBACK`，`dataVersion` 不前移（S-38、S-39、TC-029、TC-033）。
+ * `conflicts` 只由字段差异触发；分片写失败整体 `ROLLBACK`，`dataVersion` 不前移（S-38、S-39、TC-033、TC-PC-03）。
  */
 export function mergeConfirmed(db: DatabaseSync, resourceRoot: string, opts: MergeOptions): MergeOutcome {
   const confirmed = opts.items.filter(
@@ -129,14 +122,7 @@ export function mergeConfirmed(db: DatabaseSync, resourceRoot: string, opts: Mer
   }
 
   const conflicts: string[] = []
-  const applicable: MergeItem[] = []
-  for (const item of confirmed) {
-    if (isLowConfidence(item.confidence)) conflicts.push(item.resultId)
-    else applicable.push(item)
-  }
-  if (applicable.length === 0) {
-    return { ok: true, changed: false, applied: 0, dataVersion: previousVersion, merged: [], conflicts }
-  }
+  const applicable: MergeItem[] = confirmed
 
   const now = opts.now ?? Date.now()
   db.exec('BEGIN')

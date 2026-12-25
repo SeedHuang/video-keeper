@@ -145,8 +145,6 @@ interface CrawlResultVM {
   year?: number;
   /** 匹配到的本地 IP；未匹配为空 */
   matchedIpId?: string;
-  /** 匹配置信度，0–1 */
-  confidence?: number;
   matchStatus: "pending" | "matched" | "confirmed" | "rejected";
   sourceUrl: string;
   createdAt: number;

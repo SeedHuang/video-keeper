@@ -1,8 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-/** 批量确认门槛：整数化比较，避开 0.7999999 之类的浮点坑（S-34） */
-export const CONFIDENCE_THRESHOLD_PCT = 80
-
 /** 本地 IP 候选：只取 `library_ip` 的七列里匹配要用的三列 */
 export interface MatchCandidate {
   id: string
@@ -20,57 +17,35 @@ export interface MatchItem {
   episode?: number | null
 }
 
-export interface MatchVerdict {
-  status: 'pending' | 'matched'
-  matchedIpId: string | null
-  /** 没算出（0 命中 / 多命中）时为 `null`，不判 `matched` 也不崩（S-34） */
-  confidence: number | null
-  reason: string
-}
+export type MatchVerdict =
+  | { status: 'matched'; matchedIpId: string; reason: '唯一命中' }
+  | { status: 'pending'; matchedIpId: null; reason: string }
 
 function normalizeTitle(raw: string): string {
   return raw.normalize('NFKC').replace(/\s+/g, '').toLowerCase()
 }
 
-/** 综合分 = 1.0×标题 + 0.3×年份 + 0.2×季集，除以 1.5 归一到 0–1（S-32） */
-export function scoreMatch(item: MatchItem, candidate: MatchCandidate): number {
-  const title = normalizeTitle(item.title) === normalizeTitle(candidate.title) ? 1 : 0
-  const year = item.year != null && candidate.year != null && item.year === candidate.year ? 0.3 : 0
-  const episode =
-    item.season != null &&
-    candidate.season != null &&
-    item.season === candidate.season &&
-    item.episode != null &&
-    candidate.episode != null &&
-    item.episode === candidate.episode
-      ? 0.2
-      : 0
-  return Math.round(((title + year + episode) / 1.5) * 1000) / 1000
-}
-
-/** 门槛只走整数化比较（S-34） */
-export function meetsThreshold(confidence: number | null | undefined): boolean {
-  return typeof confidence === 'number' && Math.round(confidence * 100) >= CONFIDENCE_THRESHOLD_PCT
-}
-
 /**
- * 标题命中集恰好 1 个、且综合分过门槛才判 `matched`；
- * 0 个或多个都保持 `pending`（不随便挑一个，S-32）。
+ * 标题命中集恰好 1 个、且年份双方非空相等 或 季号与集号双方非空各自相等才判 `matched`；
+ * 0 个或多个都保持 `pending`（不随便挑一个，Q-7 A）。
  */
 export function judgeMatch(item: MatchItem, candidates: MatchCandidate[]): MatchVerdict {
   const wanted = normalizeTitle(item.title)
   const hits = candidates.filter((c) => normalizeTitle(c.title) === wanted)
   if (hits.length === 0) {
-    return { status: 'pending', matchedIpId: null, confidence: null, reason: '没有标题命中' }
+    return { status: 'pending', matchedIpId: null, reason: '没有标题命中' }
   }
   if (hits.length > 1) {
-    return { status: 'pending', matchedIpId: null, confidence: null, reason: `标题命中 ${hits.length} 个` }
+    return { status: 'pending', matchedIpId: null, reason: `标题命中 ${hits.length} 个` }
   }
-  const confidence = scoreMatch(item, hits[0])
-  if (!meetsThreshold(confidence)) {
-    return { status: 'pending', matchedIpId: null, confidence, reason: `置信度 ${confidence} 低于门槛` }
+  const hit = hits[0]
+  const yearEqual = item.year != null && hit.year != null && item.year === hit.year
+  const seasonEqual = item.season != null && hit.season != null && item.season === hit.season
+  const episodeEqual = item.episode != null && hit.episode != null && item.episode === hit.episode
+  if (yearEqual || (seasonEqual && episodeEqual)) {
+    return { status: 'matched', matchedIpId: hit.id, reason: '唯一命中' }
   }
-  return { status: 'matched', matchedIpId: hits[0].id, confidence, reason: '唯一命中' }
+  return { status: 'pending', matchedIpId: null, reason: '缺少可核对的年份或季集' }
 }
 
 export function parsePayload(raw: string): MatchItem {
@@ -108,19 +83,19 @@ export function listCandidates(libraryDb: DatabaseSync): MatchCandidate[] {
 
 /**
  * 把本任务还处于 `pending` 的结果跑一遍匹配。
- * 只动 `crawl_result` 的 `match_status / matched_ip_id / confidence` 三列，永不写 `confirmed`（S-33）。
+ * 只动 `crawl_result` 的 `match_status / matched_ip_id` 两列，永不写 `confirmed`（S-33）。
  */
 export function matchPending(db: DatabaseSync, candidates: MatchCandidate[]): number {
   const rows = db
-    .prepare("SELECT id, payload_json, confidence FROM crawl_result WHERE match_status = 'pending'")
-    .all() as unknown as { id: string; payload_json: string; confidence: number | null }[]
+    .prepare("SELECT id, payload_json FROM crawl_result WHERE match_status = 'pending'")
+    .all() as unknown as { id: string; payload_json: string }[]
   if (rows.length === 0) return 0
-  const update = db.prepare('UPDATE crawl_result SET match_status = ?, matched_ip_id = ?, confidence = ? WHERE id = ?')
+  const update = db.prepare('UPDATE crawl_result SET match_status = ?, matched_ip_id = ? WHERE id = ?')
   let matched = 0
   for (const row of rows) {
     const verdict = judgeMatch(parsePayload(row.payload_json), candidates)
     if (verdict.status === 'matched') matched += 1
-    update.run(verdict.status, verdict.matchedIpId, verdict.confidence ?? row.confidence, row.id)
+    update.run(verdict.status, verdict.matchedIpId, row.id)
   }
   return matched
 }

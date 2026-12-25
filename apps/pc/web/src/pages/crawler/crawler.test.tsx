@@ -268,7 +268,6 @@ describe('TC-039 深链 ?tab=pending 一次到位', () => {
               id: 'r1',
               title: '待确认影片',
               year: 2024,
-              confidence: 0.9,
               matchStatus: 'pending',
               matchedIpId: 'ip1',
               sourceUrl: 'https://example.com/1',
@@ -315,7 +314,6 @@ describe('P5.1 TC-B3-03 待确认行人员列', () => {
               id: 'r-people',
               title: '有人物影片',
               year: 2024,
-              confidence: 0.9,
               matchStatus: 'pending',
               matchedIpId: 'ip1',
               sourceUrl: 'https://example.com/1',
@@ -327,7 +325,6 @@ describe('P5.1 TC-B3-03 待确认行人员列', () => {
               id: 'r-empty',
               title: '无人物影片',
               year: 2024,
-              confidence: 0.5,
               matchStatus: 'pending',
               matchedIpId: 'ip2',
               sourceUrl: 'https://example.com/2',
@@ -344,10 +341,201 @@ describe('P5.1 TC-B3-03 待确认行人员列', () => {
 
     renderAt('/crawler?tab=pending')
     const peopleRow = await screen.findByTestId('crawler.row.r-people')
-    // 人员格是第 4 列（选择 / 片名 / 匹配 IP / 人员 / 置信度 / 状态 / 操作）
+    // 人员格是第 4 列（选择 / 标题 / 匹配作品 / 人员 / 状态 / 操作）
     expect(within(peopleRow).getAllByRole('cell')[3]).toHaveTextContent('导演：某导演；演员：某演员 · 某角色')
     const emptyRow = screen.getByTestId('crawler.row.r-empty')
     expect(within(emptyRow).getAllByRole('cell')[3].textContent).toBe('—')
+  })
+})
+
+/** 旧数据夹具：带后端已删的 confidence 字段，前端不读它也不应崩（TC-CF-04 兼容面） */
+const PENDING_LEGACY_ROW = {
+  id: 'r-low',
+  title: '旧数据影片',
+  year: 2024,
+  confidence: 0.5,
+  matchStatus: 'matched',
+  matchedIpId: 'ip1',
+  sourceUrl: 'https://example.com/low',
+  directors: [{ name: '某导演' }],
+  cast: [{ actor: '某演员', character: '某角色' }],
+  failed: false,
+}
+
+const PENDING_PLAIN_ROW = {
+  id: 'r-plain',
+  title: '新数据影片',
+  year: 2023,
+  matchStatus: 'pending',
+  matchedIpId: 'ip2',
+  sourceUrl: 'https://example.com/plain',
+  directors: [],
+  cast: [],
+  failed: false,
+}
+
+/** 待确认夹具：GET /results 返回 items；单条确认 POST 可按需改写或抛错 */
+function stubPending(
+  items: unknown[],
+  onConfirm?: (url: string, init?: RequestInit) => Response | null,
+) {
+  return stubCrawler((url, init) => {
+    if (init?.method === 'POST' && /\/api\/crawler\/results\/[^/]+\/confirm$/.test(url)) {
+      return onConfirm ? onConfirm(url, init) : jsonResponse({ id: 'r', matchStatus: 'confirmed' })
+    }
+    if (url.includes('/api/crawler/results')) return jsonResponse({ items, total: items.length })
+    return null
+  })
+}
+
+describe('TC-CF-01 待确认表 6 列、无置信度列、批量确认不因低置信禁用', () => {
+  it('待确认表 6 列（选择 / 标题 / 匹配作品 / 人员 / 状态 / 操作）无置信度列与百分比格；选中旧低置信行后批量确认可点且无 title 提示', async () => {
+    stubPending([PENDING_LEGACY_ROW, PENDING_PLAIN_ROW])
+    renderAt('/crawler?tab=pending')
+
+    const legacyRow = await screen.findByTestId('crawler.row.r-low')
+    const table = screen.getByTestId('crawler.table-pending')
+
+    // 表头 6 列：选择 + 5 个数据列，且整表无「置信度」字样
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(6)
+    expect(table).not.toHaveTextContent('置信度')
+    expect(screen.queryByText('置信度')).toBeNull()
+
+    // 行内 6 格；人员仍第 4 格（index 3）；无百分比单元格
+    const cells = within(legacyRow).getAllByRole('cell')
+    expect(cells).toHaveLength(6)
+    expect(cells[3]).toHaveTextContent('导演：某导演；演员：某演员 · 某角色')
+    expect(cells.every((cell) => !/%/.test(cell.textContent ?? ''))).toBe(true)
+
+    const bulkConfirm = screen.getByTestId('crawler.bulk-confirm')
+    expect(bulkConfirm).toBeDisabled()
+
+    // 勾选带旧 confidence: 0.5 的行 → 批量确认可点、无 title 提示
+    fireEvent.click(within(legacyRow).getByRole('checkbox'))
+    await waitFor(() => expect(bulkConfirm).not.toBeDisabled())
+    expect(bulkConfirm.getAttribute('title') ?? '').toBe('')
+    expect(bulkConfirm).toHaveTextContent('批量确认')
+
+    // 取消勾选 → 只按选中数置灰
+    fireEvent.click(within(legacyRow).getByRole('checkbox'))
+    await waitFor(() => expect(bulkConfirm).toBeDisabled())
+  })
+})
+
+describe('TC-CF-04 选中含原低置信行的结果时批量确认仍可点、不发额外拦截', () => {
+  it('带 / 不带旧 confidence 的行勾选后批量确认均可点，点后确认请求含所选 id 且不弹拦截框', async () => {
+    const confirms: string[] = []
+    stubPending([PENDING_LEGACY_ROW, PENDING_PLAIN_ROW], (url) => {
+      confirms.push(url)
+      const id = url.split('/').slice(-2)[0]
+      return jsonResponse({ id, matchStatus: 'confirmed' })
+    })
+    renderAt('/crawler?tab=pending')
+
+    const legacyRow = await screen.findByTestId('crawler.row.r-low')
+    const plainRow = screen.getByTestId('crawler.row.r-plain')
+    const bulkConfirm = screen.getByTestId('crawler.bulk-confirm')
+    expect(bulkConfirm).toBeDisabled()
+
+    // 旧低置信行（confidence: 0.5）选中后不被置灰
+    fireEvent.click(within(legacyRow).getByRole('checkbox'))
+    await waitFor(() => expect(bulkConfirm).not.toBeDisabled())
+    expect(bulkConfirm.getAttribute('title') ?? '').toBe('')
+
+    // 不带 confidence 的新行同样可点
+    fireEvent.click(within(plainRow).getByRole('checkbox'))
+    await waitFor(() => expect(bulkConfirm).not.toBeDisabled())
+    expect(bulkConfirm.getAttribute('title') ?? '').toBe('')
+
+    fireEvent.click(bulkConfirm)
+    await waitFor(() => expect(confirms).toHaveLength(2))
+    expect(confirms.some((url) => url.endsWith('/api/crawler/results/r-low/confirm'))).toBe(true)
+    expect(confirms.some((url) => url.endsWith('/api/crawler/results/r-plain/confirm'))).toBe(true)
+    expect(screen.queryByText('无法确认')).toBeNull()
+    expect(screen.queryByText('部分结果未确认')).toBeNull()
+  })
+})
+
+describe('TC-CF-03 三处确认失败文案已改为「未匹配到作品或缺少年份 / 季集」、token 弹窗指向设置页', () => {
+  it('单条确认接口返回非 2xx → 「无法确认」弹窗显示新文案', async () => {
+    stubPending([PENDING_LEGACY_ROW], () =>
+      jsonResponse({ error: 'bad_request', message: '确认前需要匹配目标 IP' }, 422),
+    )
+    renderAt('/crawler?tab=pending')
+
+    const row = await screen.findByTestId('crawler.row.r-low')
+    fireEvent.click(within(row).getByRole('button', { name: '确认' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('无法确认')
+    expect(dialog).toHaveTextContent('未匹配到作品或缺少年份 / 季集')
+  })
+
+  it('单条确认请求抛错（网络拒绝）→ 「无法确认」弹窗显示新文案', async () => {
+    stubPending([PENDING_LEGACY_ROW], () => {
+      throw new Error('offline')
+    })
+    renderAt('/crawler?tab=pending')
+
+    const row = await screen.findByTestId('crawler.row.r-low')
+    fireEvent.click(within(row).getByRole('button', { name: '确认' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('无法确认')
+    expect(dialog).toHaveTextContent('未匹配到作品或缺少年份 / 季集')
+  })
+
+  it('批量确认部分失败 → 「部分结果未确认」弹窗显示新文案', async () => {
+    stubPending([PENDING_LEGACY_ROW, PENDING_PLAIN_ROW], (url) =>
+      url.endsWith('/r-low/confirm')
+        ? jsonResponse({ error: 'bad_request', message: '确认前需要匹配目标 IP' }, 422)
+        : jsonResponse({ id: 'r-plain', matchStatus: 'confirmed' }),
+    )
+    renderAt('/crawler?tab=pending')
+
+    const legacyRow = await screen.findByTestId('crawler.row.r-low')
+    const plainRow = screen.getByTestId('crawler.row.r-plain')
+    fireEvent.click(within(legacyRow).getByRole('checkbox'))
+    fireEvent.click(within(plainRow).getByRole('checkbox'))
+    const bulkConfirm = screen.getByTestId('crawler.bulk-confirm')
+    await waitFor(() => expect(bulkConfirm).not.toBeDisabled())
+    fireEvent.click(bulkConfirm)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('部分结果未确认')
+    expect(dialog).toHaveTextContent('未匹配到作品或缺少年份 / 季集')
+  })
+
+  it('旧 token 入口保留：点「去设置」弹出「配置字幕 token」，文案指向设置页（/settings），不再说设置页还没实装', async () => {
+    stubCrawler((url) => {
+      if (url.includes('/api/crawler/secrets-status')) return jsonResponse({ provider: 'assrt', configured: false })
+      return null
+    })
+    renderAt('/crawler?tab=subtitles')
+
+    const blocked = await screen.findByTestId('crawler.subtitle-blocked')
+    await waitFor(() => expect(blocked).not.toHaveAttribute('hidden'))
+    fireEvent.click(screen.getByTestId('crawler.go-settings'))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('配置字幕 token')
+    expect(dialog).toHaveTextContent('设置页')
+    expect(dialog).toHaveTextContent('/settings')
+    expect(dialog).not.toHaveTextContent('设置页还没实装')
+    expect(within(dialog).getByLabelText('assrt token')).toBeInTheDocument()
+  })
+})
+
+describe('TC-CF-05 6 列下待确认行人员列仍在第 4 格', () => {
+  it('人员格仍是 getAllByRole(cell)[3]：两段都在给「导演：…；演员：… · …」，空时给 —；列清单 6 列且无置信度', async () => {
+    stubPending([PENDING_LEGACY_ROW, PENDING_PLAIN_ROW])
+    renderAt('/crawler?tab=pending')
+
+    const legacyRow = await screen.findByTestId('crawler.row.r-low')
+    const plainRow = screen.getByTestId('crawler.row.r-plain')
+    // 人员格是第 4 列（选择 / 标题 / 匹配作品 / 人员 / 状态 / 操作）
+    expect(within(legacyRow).getAllByRole('cell')).toHaveLength(6)
+    expect(within(legacyRow).getAllByRole('cell')[3]).toHaveTextContent('导演：某导演；演员：某演员 · 某角色')
+    expect(within(plainRow).getAllByRole('cell')[3].textContent).toBe('—')
+    expect(screen.queryByText('置信度')).toBeNull()
   })
 })
 

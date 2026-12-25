@@ -2,12 +2,13 @@ import type { FastifyInstance } from 'fastify'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { systemClock, type Clock } from '../../clock.ts'
+import { DeepSeekConfig } from '../../config/deepseek.ts'
 import { createConfigService, type ConfigService } from '../../config/settings.ts'
 import type { Logger } from '../../logging/logger.ts'
 import type { ImportService } from '../../library/import.ts'
 import { registerAccount } from './account.ts'
 import { registerAuth } from './auth.ts'
-import { registerConfig } from './config.ts'
+import { registerConfigRoutes } from './config.ts'
 import { registerCrawler, type CrawlerSecrets, type CrawlerSidecar } from './crawler.ts'
 import { registerDevices } from './devices.ts'
 import { registerImports } from './imports.ts'
@@ -16,6 +17,7 @@ import { registerMedia } from './media.ts'
 import { registerOnboarding } from './onboarding.ts'
 import { registerPairing } from './pairing.ts'
 import { registerPcLogin } from './pc-login.ts'
+import { registerSettings } from './settings.ts'
 import { registerSync } from './sync.ts'
 
 export interface RouteDeps {
@@ -35,6 +37,10 @@ export interface RouteDeps {
   crawlerSecrets?: CrawlerSecrets
   /** 导入任务队列：给了才注册 `/api/library/imports` */
   importService?: ImportService
+  /** DeepSeek 配置：缺省按 `~/.Keeper/deepseek.json` 新建，测试注入临时目录与假 cipher */
+  deepseek?: DeepSeekConfig
+  /** 最近一次 root 切换失败原因：经 `GET /api/config` 可选回传 */
+  getRootSwitchError?: () => string | null
 }
 
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
@@ -46,7 +52,13 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   registerDevices(app, { db: deps.db, clock })
   registerPcLogin(app, { db: deps.db, clock })
   registerOnboarding(app, { db: deps.db, clock, root: deps.root, service: config })
-  registerConfig(app, { db: deps.db, clock, service: config })
+  registerConfigRoutes(app, {
+    db: deps.db,
+    clock,
+    service: config,
+    getRootSwitchError: deps.getRootSwitchError,
+  })
+  registerSettings(app, { db: deps.db, clock, deepseek: deps.deepseek ?? new DeepSeekConfig() })
   registerMedia(app, { db: deps.db, clock, config })
   registerLibrary(app, {
     db: deps.db,

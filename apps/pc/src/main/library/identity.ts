@@ -83,7 +83,7 @@ export function parseMediaName(fileName: string): ParsedName {
     episode = Number(sxxexx[2])
     base = base.slice(0, sxxexx.index)
   } else {
-    const eOnly = base.match(/(?<![A-Za-z0-9])[Ee](\d{1,3})(?![0-9])/)
+    const eOnly = base.match(/(?<![A-Za-z0-9])[Ee][Pp]?[._-]?(\d{1,3})(?![0-9])/)
     const zhEp = base.match(/第\s*(\d{1,3})\s*集/)
     const hit = eOnly ?? zhEp
     if (hit?.index !== undefined) {

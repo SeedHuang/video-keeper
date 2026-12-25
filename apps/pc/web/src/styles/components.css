@@ -1716,7 +1716,75 @@ tbody tr.sel {
   color: var(--text-3);
 }
 
-/* ---------- 导入进度 ---------- */
+/* ---------- 资源页媒体播放 ---------- */
+.player-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.player-body video {
+  width: 100%;
+  max-height: 68vh;
+  background: var(--bg);
+}
+
+.player-body audio {
+  width: 100%;
+}
+
+/* ---------- 上传进度组件（资源页顶栏） ---------- */
+.upload-indicator {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 132px;
+  height: 32px;
+  padding: 4px 10px;
+  border: var(--border) solid var(--line);
+  background: var(--elevated);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  clip-path: var(--clip-sm);
+}
+
+.upload-indicator:hover {
+  border-color: var(--cyan);
+}
+
+.upload-indicator-text {
+  white-space: nowrap;
+}
+
+.upload-indicator-bar {
+  display: block;
+  height: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.upload-indicator-bar i {
+  display: block;
+  height: 100%;
+  background: var(--cyan);
+  transition: width var(--dur-160);
+}
+
+/* ---------- 导入进度 / 上传中心 ---------- */
+.uploads-panel .imports-list {
+  max-height: 60vh;
+}
+
+.uploads-empty {
+  padding: 18px 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
 .imports {
   border: var(--border) solid var(--line);
   background: var(--elevated);

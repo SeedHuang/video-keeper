@@ -19,6 +19,7 @@ function renderAt(entry: string) {
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/library" element={<Library />} />
+          <Route path="/uploads" element={<div data-testid="uploads.stub">上传中心</div>} />
         </Routes>
       </MemoryRouter>
     </AntdApp>,
@@ -368,7 +369,7 @@ describe('TC-037 导入轮询卸载即停', () => {
     const n = importTasks.mock.calls.length
     expect(n).toBeGreaterThan(0)
     expect(screen.getByTestId('library.imports')).not.toHaveAttribute('hidden')
-    expect(screen.getByTestId('library.imports-list')).toHaveTextContent('复制中')
+    expect(screen.getByTestId('library.imports-list')).toHaveTextContent('上传中 1 个 · 10%')
 
     view.unmount()
     await act(async () => {
@@ -376,6 +377,96 @@ describe('TC-037 导入轮询卸载即停', () => {
     })
     expect(importTasks.mock.calls.length).toBe(n)
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('上传进度联动上传中心', () => {
+  it('资源页顶栏显示上传数量和进度，点击跳到 /uploads', async () => {
+    vi.useFakeTimers()
+    const importTasks = vi.fn(async () => [
+      { id: 't1', phase: 'copying', totalBytes: 200, copiedBytes: 50, files: [], scanned: 0, error: null },
+      { id: 't2', phase: 'copying', totalBytes: 200, copiedBytes: 150, files: [], scanned: 0, error: null },
+    ])
+    vi.stubGlobal('keeper', { file: { pickFolder: async () => null }, library: { importTasks } })
+    stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 0, fileCount: 0 })
+      return jsonResponse({ items: [], counts: {} })
+    })
+
+    renderAt('/library?view=byFile')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600)
+    })
+    const indicator = screen.getByTestId('library.imports')
+    expect(indicator).not.toHaveAttribute('hidden')
+    expect(screen.getByTestId('library.imports-list')).toHaveTextContent('上传中 2 个 · 50%')
+
+    fireEvent.click(indicator)
+    expect(screen.getByTestId('uploads.stub')).toBeInTheDocument()
+  })
+})
+
+describe('媒体播放', () => {
+  it('视频/音频有播放按钮、字幕没有；点击打开播放器且同一时间只渲染一个媒体', async () => {
+    stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) {
+        return jsonResponse({ usedBytes: 30, reclaimableBytes: 0, ipCount: 0, fileCount: 3 })
+      }
+      if (url.includes('/api/library/files')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 'f1',
+              path: 'media/video/a.mp4',
+              name: 'a.mp4',
+              kind: 'video',
+              size_bytes: 10,
+              duration_seconds: 125,
+              state: 'usable',
+            },
+            {
+              id: 'f2',
+              path: 'media/audio/b.mp3',
+              name: 'b.mp3',
+              kind: 'audio',
+              size_bytes: 10,
+              duration_seconds: 65,
+              state: 'usable',
+            },
+            { id: 'f3', path: 'media/subtitles/c.srt', name: 'c.srt', kind: 'subtitle', size_bytes: 10, state: 'usable' },
+          ],
+          total: 3,
+          counts: { all: 3, video: 1, audio: 1, subtitle: 1 },
+        })
+      }
+      return jsonResponse({ items: [], counts: {} })
+    })
+    renderAt('/library?view=byFile')
+    await waitFor(() =>
+      expect(screen.getByTestId('library.table-library').querySelectorAll('tbody tr').length).toBe(3),
+    )
+    const playButtons = screen.getAllByRole('button', { name: '播放' })
+    expect(playButtons).toHaveLength(2)
+    expect(screen.getByTestId('library.table-library')).toHaveTextContent('时长')
+    expect(screen.getByTestId('library.table-library')).toHaveTextContent('02:05')
+    expect(screen.getByTestId('library.table-library')).toHaveTextContent('01:05')
+
+    fireEvent.click(playButtons[0])
+    const video = await screen.findByTestId('library.player-video')
+    expect(video.getAttribute('src')).toBe('/api/media/file?path=media%2Fvideo%2Fa.mp4&token=t0ken')
+    expect(screen.queryByTestId('library.player-audio')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    await waitFor(() => expect(screen.queryByTestId('library.player')).toBeNull())
+
+    fireEvent.click(screen.getAllByRole('button', { name: '播放' })[1])
+    const audio = await screen.findByTestId('library.player-audio')
+    expect(audio.getAttribute('src')).toBe('/api/media/file?path=media%2Faudio%2Fb.mp3&token=t0ken')
+    expect(screen.queryByTestId('library.player-video')).toBeNull()
   })
 })
 

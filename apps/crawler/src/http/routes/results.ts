@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { CONFIDENCE_THRESHOLD_PCT, meetsThreshold, parsePayload } from '../../match/match.ts'
+import { parsePayload } from '../../match/match.ts'
 import { errorReply, type HttpReply, type Route } from '../types.ts'
 
 interface ResultRow {
@@ -7,7 +7,6 @@ interface ResultRow {
   job_id: string
   source_url: string
   payload_json: string
-  confidence: number | null
   match_status: string
   matched_ip_id: string | null
   created_at: number
@@ -65,7 +64,6 @@ function toResultVM(row: ResultRow): Record<string, unknown> {
     sourceUrl: row.source_url,
     title: payload.title,
     year: payload.year,
-    confidence: row.confidence,
     matchStatus: row.match_status,
     matchedIpId: row.matched_ip_id,
     createdAt: row.created_at,
@@ -158,19 +156,6 @@ export function resultRoutes(): Route[] {
         if (rows.length !== ids.length) {
           const found = new Set(rows.map((r) => r.id))
           return errorReply(404, 'E_RESULT_NOT_FOUND', '有结果不存在', JSON.stringify(ids.filter((id) => !found.has(id))))
-        }
-        // 接口层先整批校验，任一条空置信度或未达门槛就整批 422，零写入（S-36）
-        const low = rows.filter((row) => !meetsThreshold(row.confidence)).map((row) => row.id)
-        if (low.length > 0) {
-          return {
-            status: 422,
-            body: {
-              error: 'low_confidence',
-              reason: 'low_confidence',
-              message: `置信度低于 ${CONFIDENCE_THRESHOLD_PCT}%，整批未写入`,
-              ids: low,
-            },
-          }
         }
         if (rows.some((row) => row.match_status === 'rejected')) {
           return errorReply(422, 'bad_state', '批次里有已忽略的结果')

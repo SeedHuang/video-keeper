@@ -51,8 +51,8 @@ function saveCheckpoint(db: DatabaseSync, jobId: string, cp: Checkpoint, doneIte
 /** S-23：`payload_json` 存整份 payload（详情任务即整份 `normalized`），旧 `title` / `year` 键照旧在 */
 function insertResult(db: DatabaseSync, jobId: string, url: string, payload: Record<string, unknown>, now: number): void {
   db.prepare(
-    `INSERT INTO crawl_result (id, job_id, source_url, payload_json, confidence, match_status, created_at)
-     VALUES (?, ?, ?, ?, NULL, 'pending', ?)`,
+    `INSERT INTO crawl_result (id, job_id, source_url, payload_json, match_status, created_at)
+     VALUES (?, ?, ?, ?, 'pending', ?)`,
   ).run(randomUUID(), jobId, url, JSON.stringify(payload), now)
 }
 

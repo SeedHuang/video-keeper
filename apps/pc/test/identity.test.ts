@@ -63,3 +63,14 @@ test('TC-016 resolution not episode', () => {
   assert.equal(d.episode, null, 'resolution not episode: x265 不当集号')
   assert.equal(d.year, null, 'resolution not episode: 无年份时 year = null')
 })
+
+test('TC-016b EP 前缀集号识别', () => {
+  const a = parseMediaName('九门.EP01.mkv')
+  assert.equal(a.title, '九门')
+  assert.equal(a.season, 1)
+  assert.equal(a.episode, 1)
+  const b = parseMediaName('九门 EP02.mkv')
+  assert.equal(b.title, '九门')
+  assert.equal(b.season, 1)
+  assert.equal(b.episode, 2)
+})

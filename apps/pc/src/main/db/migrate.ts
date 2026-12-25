@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DB_FILES, ensureWritableDir, resolveDataRoot } from './paths.ts'
 import { CHAINS } from './migrations/index.ts'
-import { CRAWLER_V2 } from './migrations/crawler.ts'
+import { CRAWLER_V3 } from './migrations/crawler.ts'
 
 export interface EnsureResult {
   created: string[]
@@ -34,7 +34,7 @@ function repairOptionalColumns(db: DatabaseSync, file: string): void {
  * sidecar 启动后 `recoverRunning` 直接报 `no such table: crawl_job` 并退出。
  */
 const OPTIONAL_TABLES: Record<string, { table: string; ddl: string }[]> = {
-  'crawler.db': [{ table: 'crawl_job', ddl: CRAWLER_V2 }],
+  'crawler.db': [{ table: 'crawl_job', ddl: CRAWLER_V3 }],
 }
 
 function repairOptionalTables(db: DatabaseSync, file: string): void {
@@ -85,7 +85,8 @@ export function ensureDatabases(root: string): EnsureResult {
       db.exec('PRAGMA journal_mode = WAL;')
       try {
         // 版本 1 每次启动都重跑：既保证幂等，也让「库被占用 / 只读」在写操作上暴露出来
-        db.exec(chain.steps[1])
+        const step1 = chain.steps[1]
+        if (typeof step1 !== 'function') db.exec(step1)
         let version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
         if (version < 1) {
           db.exec('PRAGMA user_version = 1')
@@ -100,9 +101,10 @@ export function ensureDatabases(root: string): EnsureResult {
           try {
             while (version < chain.target) {
               const next = version + 1
-              const sql = chain.steps[next]
-              if (!sql) throw new Error(`缺少版本 ${next} 的迁移脚本`)
-              db.exec(sql)
+              const step = chain.steps[next]
+              if (!step) throw new Error(`缺少版本 ${next} 的迁移脚本`)
+              if (typeof step === 'function') step(db)
+              else db.exec(step)
               db.exec(`PRAGMA user_version = ${next}`)
               version = next
             }

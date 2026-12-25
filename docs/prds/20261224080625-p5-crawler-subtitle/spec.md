@@ -1,5 +1,6 @@
 # P5 抓取与字幕 — 技术设计（spec）
 
+> **被本 PRD 修订**：`docs/prds/20261225105556-pc-settings-center-and-pending-cleanup/index.md`（去置信度：Q-6/Q-7/Q-8；本文件正文不改写，仅增本指向）
 > **状态**：草案（待评审）｜**创建**：2026-12-24｜**设计档**：全量｜**N=3**
 > **来源 PRD**：`docs/prds/20261224080625-p5-crawler-subtitle/index.md`（已定稿，commit `aaf969c`；Q-1..Q-6 全裁 A）
 > **Testcase**：`docs/prds/20261224080625-p5-crawler-subtitle/testcase.md`（76 TC / 72 R / V-1..V-22 全覆盖）

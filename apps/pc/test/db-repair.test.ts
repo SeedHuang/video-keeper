@@ -59,8 +59,10 @@ test('TC-B3-19 crawler.db 版本号已到 2 却没有抓取表时启动补齐', 
     for (const table of ['crawl_source', 'crawl_job', 'crawl_result', 'subtitle_job', 'subtitle_result', 'crawl_meta']) {
       assert.ok(tables.includes(table), `补齐抓取表 ${table}`)
     }
+    const cols = (db.prepare('PRAGMA table_info(crawl_result)').all() as { name: string }[]).map((c) => c.name)
+    assert.ok(!cols.includes('confidence'), '补出的 crawl_result 无 confidence 列')
     const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-    assert.equal(version, 2, '补表不跳版本，仍由迁移链管版本号')
+    assert.equal(version, 3, '补表不跳版本，仍由迁移链管版本号')
   } finally {
     db.close()
   }

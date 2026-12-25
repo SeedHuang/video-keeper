@@ -14,11 +14,16 @@ function fail(reply: FastifyReply, err: unknown) {
   return { error: 'E_INTERNAL' }
 }
 
-export function registerConfig(
+export function registerConfigRoutes(
   app: FastifyInstance,
-  deps: { db: DatabaseSync; clock: Clock; service: ConfigService },
+  deps: {
+    db: DatabaseSync
+    clock: Clock
+    service: ConfigService
+    getRootSwitchError?: () => string | null
+  },
 ) {
-  const { db, clock, service } = deps
+  const { db, clock, service, getRootSwitchError } = deps
 
   app.get('/api/config', async (req, reply) => {
     if (!requireSession(db, clock, req).ok) {
@@ -26,7 +31,9 @@ export function registerConfig(
       return UNAUTHORIZED
     }
     const { configVersion, updatedAt } = service.getConfigVersion()
-    return { settings: service.getSettings(), resourceRoot: service.getSettings().resourcePath, configVersion, updatedAt }
+    const base = { settings: service.getSettings(), resourceRoot: service.getSettings().resourcePath, configVersion, updatedAt }
+    const rootSwitchError = getRootSwitchError?.() ?? null
+    return rootSwitchError ? { ...base, rootSwitchError } : base
   })
 
   app.put('/api/config', async (req, reply) => {

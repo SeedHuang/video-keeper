@@ -14,16 +14,18 @@ describe('TC-006 Umi 配置边界', () => {
     expect(config.mfsu).toBe(false)
   })
 
-  it('业务路由恰 7 条，且只有一条 * 兜底', () => {
+  it('业务路由恰 9 条，且只有一条 * 兜底', () => {
     const paths = flat(routes)
-    const business = paths.filter((p) => ['/login', '/onboarding', '/overview', '/library', '/crawler', '/sync', '/recipes'].includes(p))
-    expect(business).toHaveLength(7)
+    const business = paths.filter((p) =>
+      ['/login', '/onboarding', '/overview', '/library', '/uploads', '/crawler', '/sync', '/recipes', '/settings'].includes(p),
+    )
+    expect(business).toHaveLength(9)
     expect(paths.filter((p) => p === '*')).toHaveLength(1)
   })
 })
 
 describe('壳层嵌套', () => {
-  it('5 条业务路由都挂在 app-shell 下，login/onboarding 不在壳层下', () => {
+  it('7 条业务路由都挂在 app-shell 下，login/onboarding 不在壳层下', () => {
     const guard = (routes as Array<{ component?: string; routes?: unknown[] }>).find(
       (r) => r.component === '@/guards/guard',
     )
@@ -33,9 +35,13 @@ describe('壳层嵌套', () => {
     // app-shell 挂在 guard 下面的第二层（见 .umirc.ts），不是顶层
     const shell = guardChildren.find((c) => c.component === '@/layouts/app-shell')
     expect(shell).toBeTruthy()
-    const children = (shell?.routes ?? []) as Array<{ path?: string }>
+    const children = (shell?.routes ?? []) as Array<{ path?: string; component?: string }>
     const paths = children.map((c) => c.path)
-    expect(paths).toEqual(['/overview', '/library', '/crawler', '/sync', '/recipes'])
+    expect(paths).toEqual(['/overview', '/library', '/uploads', '/crawler', '/sync', '/recipes', '/settings'])
+    const settings = children.find((c) => c.path === '/settings')
+    expect(settings?.component).toBe('@/pages/settings')
+    const uploads = children.find((c) => c.path === '/uploads')
+    expect(uploads?.component).toBe('@/pages/uploads')
 
     const authPaths = guardChildren.filter((c) => c.component?.includes('login') || c.component?.includes('onboarding'))
     expect(authPaths.map((c) => c.path)).toEqual(['/login', '/onboarding'])

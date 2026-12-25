@@ -18,9 +18,11 @@ const config = {
           routes: [
             { path: '/overview', component: '@/pages/overview' },
             { path: '/library', component: '@/pages/library' },
+            { path: '/uploads', component: '@/pages/uploads' },
             { path: '/crawler', component: '@/pages/crawler' },
             { path: '/sync', component: '@/pages/sync' },
             { path: '/recipes', component: '@/pages/recipes' },
+            { path: '/settings', component: '@/pages/settings' },
           ],
         },
         { path: '*', component: '@/pages/not-found' },

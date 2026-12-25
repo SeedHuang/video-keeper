@@ -17,6 +17,8 @@ export interface CrawlerSidecar {
 export interface CrawlerSecrets {
   status(): { provider: string; configured: boolean }
   save(token: string): { ok: boolean; reason?: string }
+  /** 删除已存凭证文件；无凭证也不抛 */
+  clear(): void
   /** 主进程内部用：转发给 sidecar，绝不下发 renderer */
   token?(): string | null
 }
@@ -48,7 +50,6 @@ interface SidecarResultRow {
   directors?: string[]
   cast?: { actor: string; character?: string; role?: string; ord?: number }[]
   tags?: string[]
-  confidence?: number | null
   sourceUrl?: string
 }
 
@@ -256,7 +257,6 @@ export function registerCrawler(app: FastifyInstance, deps: CrawlerDeps) {
         ...(row.directors !== undefined ? { directors: row.directors } : {}),
         ...(row.cast !== undefined ? { cast: row.cast } : {}),
         ...(row.tags !== undefined ? { tags: row.tags } : {}),
-        ...(row.confidence !== undefined ? { confidence: row.confidence } : {}),
         ...(row.sourceUrl !== undefined ? { sourceUrl: row.sourceUrl } : {}),
       }))
 
@@ -322,6 +322,17 @@ export function registerCrawler(app: FastifyInstance, deps: CrawlerDeps) {
       reply.code(500)
       return { error: 'E_PROVIDER_AUTH', message: saved.reason ?? '凭证保存失败' }
     }
+    return { ok: true, provider: deps.secrets.status().provider }
+  })
+
+  // 清除字幕凭证：无凭证同样 200 幂等
+  app.delete('/api/crawler/subtitle-token', async (req, reply) => {
+    if (!needAuth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    if (!deps.secrets) return { ok: true, provider: 'assrt' }
+    deps.secrets.clear()
     return { ok: true, provider: deps.secrets.status().provider }
   })
 }

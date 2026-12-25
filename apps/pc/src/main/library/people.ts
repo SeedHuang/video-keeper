@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { ListBlock } from './query.ts'
+import { formatIpTitle, PLAYABLE_IP_KINDS, type ListBlock } from './query.ts'
 
 /** 人物身份：演员 / 角色 / 导演 / 作者 / 歌手（声优） */
 export const CREDIT_ROLES = ['actor', 'character', 'director', 'author', 'voicer'] as const
@@ -162,12 +162,13 @@ export interface PeoplePage extends ListBlock<PersonRow> {
   roleCounts: Record<string, number>
 }
 
-/** 按人物维度看：一行一个人，作品数由 library_credit 算出 */
+/** 按人物维度看：一行一个人，作品数由 library_credit 按可播放 IP 去重算出 */
 export function listPeople(db: DatabaseSync, q: PeopleQueryInput = {}): PeoplePage {
   const page = Math.max(1, q.page ?? 1)
   const pageSize = Math.min(500, Math.max(1, q.pageSize ?? 100))
-  const where: string[] = []
-  const params: (string | number)[] = []
+  const kindPlaceholders = PLAYABLE_IP_KINDS.map(() => '?').join(',')
+  const where: string[] = [`i.kind IN (${kindPlaceholders})`]
+  const params: (string | number)[] = [...PLAYABLE_IP_KINDS]
   if (q.role && q.role !== 'all') {
     where.push('c.role = ?')
     params.push(q.role)
@@ -176,13 +177,16 @@ export function listPeople(db: DatabaseSync, q: PeopleQueryInput = {}): PeoplePa
     where.push('p.name LIKE ?')
     params.push(`%${q.keyword}%`)
   }
-  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const whereSql = `WHERE ${where.join(' AND ')}`
 
   const total = (
     db
       .prepare(
         `SELECT COUNT(DISTINCT p.id) AS c
-         FROM library_person p JOIN library_credit c ON c.person_id = p.id ${whereSql}`,
+         FROM library_person p
+         JOIN library_credit c ON c.person_id = p.id
+         JOIN library_ip i ON i.id = c.ip_id
+         ${whereSql}`,
       )
       .get(...params) as { c: number }
   ).c
@@ -190,9 +194,11 @@ export function listPeople(db: DatabaseSync, q: PeopleQueryInput = {}): PeoplePa
   const items = db
     .prepare(
       `SELECT p.id, p.name, p.is_character, p.updated_at,
-              COUNT(c.ip_id) AS work_count,
+              COUNT(DISTINCT c.ip_id) AS work_count,
               GROUP_CONCAT(DISTINCT c.role) AS roles
-       FROM library_person p JOIN library_credit c ON c.person_id = p.id
+       FROM library_person p
+       JOIN library_credit c ON c.person_id = p.id
+       JOIN library_ip i ON i.id = c.ip_id
        ${whereSql}
        GROUP BY p.id
        ORDER BY work_count DESC, p.name ASC
@@ -202,12 +208,23 @@ export function listPeople(db: DatabaseSync, q: PeopleQueryInput = {}): PeoplePa
 
   const roleCounts: Record<string, number> = {}
   for (const row of db
-    .prepare('SELECT role, COUNT(DISTINCT person_id) AS c FROM library_credit GROUP BY role')
-    .all() as { role: string; c: number }[]) {
+    .prepare(
+      `SELECT c.role, COUNT(DISTINCT c.person_id) AS c
+       FROM library_credit c JOIN library_ip i ON i.id = c.ip_id
+       WHERE i.kind IN (${kindPlaceholders})
+       GROUP BY c.role`,
+    )
+    .all(...PLAYABLE_IP_KINDS) as { role: string; c: number }[]) {
     roleCounts[row.role] = row.c
   }
   roleCounts.all = (
-    db.prepare('SELECT COUNT(DISTINCT person_id) AS c FROM library_credit').get() as { c: number }
+    db
+      .prepare(
+        `SELECT COUNT(DISTINCT c.person_id) AS c
+         FROM library_credit c JOIN library_ip i ON i.id = c.ip_id
+         WHERE i.kind IN (${kindPlaceholders})`,
+      )
+      .get(...PLAYABLE_IP_KINDS) as { c: number }
   ).c
 
   return { items, total, page, pageSize, counts: {}, roleCounts }
@@ -221,14 +238,22 @@ export function getPersonDetail(
     .prepare('SELECT id, name, is_character FROM library_person WHERE id = ?')
     .get(personId) as { id: string; name: string; is_character: number } | undefined
   if (person === undefined) return { person: null, works: [] }
-  const works = db
+  const kindPlaceholders = PLAYABLE_IP_KINDS.map(() => '?').join(',')
+  const rows = db
     .prepare(
-      `SELECT i.id, i.title, i.year, i.kind, i.updated_at, GROUP_CONCAT(DISTINCT c.role) AS roles
+      `SELECT i.id, i.title, i.year, i.season, i.episode, i.kind, i.updated_at, GROUP_CONCAT(DISTINCT c.role) AS roles
        FROM library_credit c JOIN library_ip i ON i.id = c.ip_id
-       WHERE c.person_id = ?
+       WHERE c.person_id = ? AND i.kind IN (${kindPlaceholders})
        GROUP BY i.id
        ORDER BY i.updated_at DESC`,
     )
-    .all(personId) as unknown as PersonWork[]
+    .all(personId, ...PLAYABLE_IP_KINDS) as unknown as (PersonWork & {
+    season: number | null
+    episode: number | null
+  })[]
+  const works: PersonWork[] = rows.map(({ season, episode, ...work }) => ({
+    ...work,
+    title: formatIpTitle({ kind: work.kind, title: work.title, season, episode }),
+  }))
   return { person, works }
 }

@@ -76,6 +76,31 @@ test('TC-B3-17 人物维度：演员/导演/角色/作者/歌手可写入并按�
   }
 })
 
+test('TC-B3-17c 人物作品数与作品列表只算可播放 IP，不含 tvseries / season 容器', () => {
+  const { db, close } = setup()
+  try {
+    db.prepare("INSERT INTO library_ip (id, kind, content_type, title, shard, updated_at) VALUES ('ip-series','tvseries',NULL,'九门','',30)").run()
+    db.prepare("INSERT INTO library_ip (id, kind, content_type, title, season, shard, updated_at) VALUES ('ip-season','season',NULL,'九门',1,'',40)").run()
+    db.prepare("INSERT INTO library_ip (id, kind, content_type, title, season, episode, shard, updated_at) VALUES ('ip-ep','episode',NULL,'九门',1,1,'',50)").run()
+    addCredit(db, { ipId: 'ip-series', name: '张三', role: 'actor' }, 1)
+    addCredit(db, { ipId: 'ip-season', name: '张三', role: 'actor' }, 1)
+    addCredit(db, { ipId: 'ip-ep', name: '张三', role: 'actor' }, 1)
+
+    const actor = listPeople(db, { role: 'actor' })
+    assert.equal(actor.total, 1)
+    assert.equal(actor.items[0].work_count, 1, '同一演员只算可播放叶子 IP，且不重复计入容器')
+    assert.equal(actor.roleCounts.actor, 1)
+    assert.equal(actor.roleCounts.all, 1)
+
+    const detail = getPersonDetail(db, computePersonId('张三', false))
+    assert.equal(detail.works.length, 1)
+    assert.equal(detail.works[0].id, 'ip-ep')
+    assert.equal(detail.works[0].title, '九门 第一季 第一集')
+  } finally {
+    close()
+  }
+})
+
 test('TC-B3-17b 同名的角色与真人分成两条，不会并成一个人', () => {
   const { db, close } = setup()
   try {

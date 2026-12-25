@@ -1,11 +1,43 @@
 import { createReadStream, statSync } from 'node:fs'
-import { resolve, sep } from 'node:path'
+import { extname, resolve, sep } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Clock } from '../../clock.ts'
 import { ConfigError, type ConfigService } from '../../config/settings.ts'
 import { contentRange, parseRange } from '../file-range.ts'
 import { requireSession, UNAUTHORIZED } from './guard.ts'
+
+const MEDIA_CONTENT_TYPES: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  mov: 'video/quicktime',
+  avi: 'video/x-msvideo',
+  '3gp': 'video/3gpp',
+  flv: 'video/x-flv',
+  mpeg: 'video/mpeg',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  aiff: 'audio/aiff',
+  flac: 'audio/flac',
+  aac: 'audio/aac',
+  alac: 'audio/mp4',
+  ogg: 'audio/ogg',
+  opus: 'audio/opus',
+  m4a: 'audio/mp4',
+  srt: 'text/plain; charset=utf-8',
+  ass: 'text/plain; charset=utf-8',
+  ssa: 'text/plain; charset=utf-8',
+  sub: 'text/plain; charset=utf-8',
+  lrc: 'text/plain; charset=utf-8',
+  vtt: 'text/vtt; charset=utf-8',
+}
+
+function contentTypeOf(absPath: string): string {
+  const ext = extname(absPath).slice(1).toLowerCase()
+  return MEDIA_CONTENT_TYPES[ext] ?? 'application/octet-stream'
+}
 
 export function registerMedia(
   app: FastifyInstance,
@@ -61,16 +93,17 @@ export function registerMedia(
       return { error: 'E_RANGE_INVALID' }
     }
 
+    const contentType = contentTypeOf(abs)
     reply.header('Accept-Ranges', 'bytes')
     if (parsed.kind === 'full') {
       reply.header('Content-Length', String(size))
-      reply.code(200).type('application/octet-stream')
+      reply.code(200).type(contentType)
       return reply.send(createReadStream(abs))
     }
 
     reply.header('Content-Range', contentRange(parsed.start, parsed.end, size))
     reply.header('Content-Length', String(parsed.end - parsed.start + 1))
-    reply.code(206).type('application/octet-stream')
+    reply.code(206).type(contentType)
     return reply.send(createReadStream(abs, { start: parsed.start, end: parsed.end }))
   })
 }

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { hasActiveSession } from './auth/session.ts'
 import { systemClock } from './clock.ts'
+import { DeepSeekConfig } from './config/deepseek.ts'
 import { ConfigError, createConfigService } from './config/settings.ts'
 import { CrawlerSecrets } from './crawler/secrets.ts'
 import { importRecipeFile } from './crawler/recipe-file.ts'
@@ -11,9 +12,10 @@ import { CrawlerSupervisor } from './crawler/supervisor.ts'
 import { AUDIO_EXTS, ImportService, SUBTITLE_EXTS, VIDEO_EXTS } from './library/import.ts'
 import { bindAll } from './library/bind.ts'
 import { reconcile } from './library/reconcile.ts'
+import { createRootedBatchHandler, switchLibraryRoot } from './library/root-switch.ts'
 import { scanAll } from './library/scan.ts'
 import { buildShards } from './library/shards.ts'
-import { startWatcher } from './library/watch.ts'
+import { startWatcher, type Watcher } from './library/watch.ts'
 import { resolveFfprobe } from './media/ffprobe.ts'
 import { probePending } from './media/probe.ts'
 import { getOrigin } from './sync/meta.ts'
@@ -32,6 +34,10 @@ const root = resolveDataRoot()
 const logger = createLogger({ root })
 /** token 只进 `secrets.json`（`safeStorage`），不落 `config.json`、不进日志（S-06） */
 const crawlerSecrets = new CrawlerSecrets({ dataRoot: root })
+/** DeepSeek 配置落 `~/.Keeper/deepseek.json`，Key 只经 `safeStorage` 加密（不随数据根走） */
+const deepseek = new DeepSeekConfig()
+/** 最近一次 root 切换失败原因，经 `GET /api/config` 可选回传；切换开始前清空 */
+let rootSwitchError: string | null = null
 
 function registerIpc(): void {
   ipcMain.handle('file:pickRecipeFile', async () => {
@@ -118,7 +124,9 @@ app.whenReady().then(async () => {
           config,
           crawlerSidecar: supervisor,
           crawlerSecrets,
+          deepseek,
           importService,
+          getRootSwitchError: () => rootSwitchError,
         }),
     })
 
@@ -150,43 +158,54 @@ app.whenReady().then(async () => {
       typeof id === 'string' ? importService.cancel(id) : false,
     )
 
+    // 批处理与对账每次现读根，不闭包捕获旧 mediaRoot（切换后立即作用于新根）
+    let watcher: Watcher | null = null
+    const currentRoot = (): string | null => {
+      try {
+        return config.getResourceRoot()
+      } catch {
+        return null
+      }
+    }
+    const runBatch = createRootedBatchHandler(currentRoot, (mediaRoot) => {
+      scanAll(libraryDb as DatabaseSync, mediaRoot, { logger })
+      bindAll(libraryDb as DatabaseSync, Date.now())
+      buildShards(libraryDb as DatabaseSync, mediaRoot, { deviceId: 'local-pc', now: Date.now() })
+    })
+    const runReconcile = createRootedBatchHandler(currentRoot, (mediaRoot) => {
+      reconcile(libraryDb as DatabaseSync, mediaRoot, {
+        logger,
+        onMissing: (ev) => {
+          const nowMs = Date.now()
+          const origin = getOrigin(syncDb, ev.rel)
+          recordDeletion(syncDb, {
+            path: ev.rel,
+            sizeBytes: ev.sizeBytes,
+            deviceId: 'local-pc',
+            originDeviceId: origin,
+            deletedAt: nowMs,
+          })
+          if (origin) {
+            recordRejection(syncDb, { path: ev.rel, sizeBytes: ev.sizeBytes, originDeviceId: origin, now: nowMs })
+          }
+        },
+      })
+    })
+
     // 启动即对账一次：扫描 → 绑定 → 分片 → 异步探测
     try {
       const mediaRoot = config.getResourceRoot()
       scanAll(libraryDb, mediaRoot, { logger })
       bindAll(libraryDb, Date.now())
       buildShards(libraryDb, mediaRoot, { deviceId: 'local-pc', now: Date.now() })
-      startWatcher(mediaRoot, {
-        logger,
-        onBatch: () => {
-          scanAll(libraryDb as DatabaseSync, mediaRoot, { logger })
-          bindAll(libraryDb as DatabaseSync, Date.now())
-          buildShards(libraryDb as DatabaseSync, mediaRoot, { deviceId: 'local-pc', now: Date.now() })
-        },
-      })
+      watcher = startWatcher(mediaRoot, { logger, onBatch: runBatch })
       void probePending(libraryDb, { root: mediaRoot, bin: resolveFfprobe({ repoRoot: process.cwd() }), logger })
 
       // 每小时对账；标缺失即写删除事件，供手机进待确认
       const reconcileTick = () => {
         try {
-          const nowMs = Date.now()
-          pruneDeletions(syncDb, nowMs)
-          reconcile(libraryDb as DatabaseSync, mediaRoot, {
-            logger,
-            onMissing: (ev) => {
-              const origin = getOrigin(syncDb, ev.rel)
-              recordDeletion(syncDb, {
-                path: ev.rel,
-                sizeBytes: ev.sizeBytes,
-                deviceId: 'local-pc',
-                originDeviceId: origin,
-                deletedAt: nowMs,
-              })
-              if (origin) {
-                recordRejection(syncDb, { path: ev.rel, sizeBytes: ev.sizeBytes, originDeviceId: origin, now: nowMs })
-              }
-            },
-          })
+          pruneDeletions(syncDb, Date.now())
+          runReconcile()
         } catch (err) {
           logger.warn('对账失败', { err: String(err) })
         }
@@ -196,6 +215,48 @@ app.whenReady().then(async () => {
     } catch (err) {
       if (!(err instanceof ConfigError)) logger.error('启动扫描失败', { err })
     }
+
+    // root 切换：同步完成「停旧 watcher → 新根扫描 / 绑定 / 分片 / 探测 → 重启 watcher」（P-5 / P-6）
+    config.onConfigChanged((event) => {
+      if (event.kind !== 'root') return
+      rootSwitchError = null
+      let nextRoot: string
+      try {
+        nextRoot = config.getResourceRoot()
+      } catch (err) {
+        rootSwitchError = err instanceof Error ? err.message : '请先选择资源目录'
+        logger.warn('目录切换失败', { err: String(err) })
+        return
+      }
+      const result = switchLibraryRoot(
+        {
+          stopWatcher: () => watcher?.stop(),
+          scanAll: (root) => scanAll(libraryDb as DatabaseSync, root, { logger }),
+          bindAll: () => bindAll(libraryDb as DatabaseSync, Date.now()),
+          buildShards: () =>
+            buildShards(libraryDb as DatabaseSync, config.getResourceRoot(), {
+              deviceId: 'local-pc',
+              now: Date.now(),
+            }),
+          probePending: (root) => {
+            void probePending(libraryDb as DatabaseSync, {
+              root,
+              bin: resolveFfprobe({ repoRoot: process.cwd() }),
+              logger,
+            })
+          },
+          startWatcher: (root) => {
+            watcher = startWatcher(root, { logger, onBatch: runBatch })
+          },
+        },
+        nextRoot,
+        (stage, err) => logger.warn('目录切换阶段失败', { stage, err: String(err) }),
+      )
+      if (!result.ok) {
+        rootSwitchError = result.message ?? '资源目录切换失败'
+        logger.warn('目录切换失败', { message: rootSwitchError })
+      }
+    })
   } catch (err) {
     logger.error('启动失败', { err })
     process.exitCode = 1

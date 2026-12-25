@@ -170,7 +170,6 @@ CREATE TABLE crawl_result (
   job_id         TEXT NOT NULL,
   source_url     TEXT NOT NULL,
   payload_json   TEXT NOT NULL,            -- 规范化后的字段
-  confidence     REAL,                     -- 与本地文件的匹配置信度
   match_status   TEXT NOT NULL,            -- pending | matched | confirmed | rejected
   matched_ip_id  TEXT,                     -- 确认后指向本地 IP
   created_at     INTEGER NOT NULL
@@ -261,7 +260,7 @@ rate: { concurrency: 2, delayMs: 800 }
 | 限速 | 并发 ≤ 2、请求间隔可配；同一域名串行 |
 | 归一化 | 只映射到项目类型，不直接生成库表 |
 | 失败 | 单条目失败不终止任务；连续失败超阈值暂停任务 |
-| 来源 | 每条结果带 `source_url`、抓取时间、引擎、置信度 |
+| 来源 | 每条结果带 `source_url`、抓取时间、引擎 |
 
 ### 5.1 内置模板
 
@@ -377,7 +376,7 @@ flowchart LR
 4. PC 的元数据生成流程只消费 `confirmed` 的结果，生成 / 更新 `ipinfo` 分片。
 5. 手机端通过既有同步链路拿到元数据；爬虫不直接写手机库。
 
-- 低置信度不自动覆盖已有元数据；宁可让用户点一下。
+- 不自动覆盖已有元数据；宁可让用户点一下。
 - 抓取失败与「没匹配到」是两种状态，不能都记成 failed。
 
 ## 九、异常与恢复
