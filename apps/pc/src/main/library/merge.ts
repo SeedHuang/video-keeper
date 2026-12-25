@@ -64,12 +64,15 @@ export interface MergeFailure {
 
 export type MergeOutcome = MergeSuccess | MergeFailure
 
-interface MergeOverride {
+/** 写入 `library_meta` 的覆盖记录：`bindAll` 之后按此重放，压住文件名解析值 */
+export interface MergeOverride {
   title: string
   year: number | null
   overview?: string | null
   airDate?: string | null
   foreignName?: string | null
+  poster?: string | null
+  source?: string
   at: number
 }
 
@@ -94,7 +97,7 @@ function writeMeta(db: DatabaseSync, key: string, value: string): void {
   ).run(key, value)
 }
 
-function writeOverride(db: DatabaseSync, ipId: string, override: MergeOverride): void {
+export function writeMergeOverride(db: DatabaseSync, ipId: string, override: MergeOverride): void {
   writeMeta(db, `${MERGE_OVERRIDE_PREFIX}${ipId}`, JSON.stringify(override))
 }
 
@@ -104,7 +107,7 @@ const clean = (v: string | null | undefined): string | null => {
   return t === '' ? null : t
 }
 
-function tagIdOf(name: string): string {
+export function tagIdOf(name: string): string {
   return 'tag_' + createHash('sha256').update(normalizeTitle(name)).digest('hex').slice(0, 32)
 }
 
@@ -169,12 +172,13 @@ export function mergeConfirmed(db: DatabaseSync, resourceRoot: string, opts: Mer
         ipId,
       )
       if (Number(result.changes) === 0) throw new MergeError('target_missing', `目标已删除：${ipId}`)
-      writeOverride(db, ipId, {
+      writeMergeOverride(db, ipId, {
         title: item.title,
         year: item.year,
         overview: clean(item.overview),
         airDate: clean(item.airDate),
         foreignName: clean(item.foreignName),
+        poster: clean(item.poster),
         at: now,
       })
 
@@ -281,6 +285,7 @@ export function reapplyMergeOverrides(db: DatabaseSync): number {
        overview = COALESCE(?, overview),
        air_date = COALESCE(?, air_date),
        foreign_name = COALESCE(?, foreign_name),
+       poster = COALESCE(?, poster),
        updated_at = COALESCE(?, updated_at)
      WHERE id = ?`,
   )
@@ -301,6 +306,7 @@ export function reapplyMergeOverrides(db: DatabaseSync): number {
         clean(override.overview),
         clean(override.airDate),
         clean(override.foreignName),
+        clean(override.poster),
         override.at ?? null,
         ipId,
       ).changes,

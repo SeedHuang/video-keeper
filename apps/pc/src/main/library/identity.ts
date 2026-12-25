@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 
-export type IpKind = 'movie' | 'tvseries' | 'season' | 'episode' | 'shortVideo' | 'music' | 'album' | 'audiobook'
+export type IpKind = 'movie' | 'tvseries' | 'season' | 'episode' | 'shortVideo' | 'music' | 'album' | 'audiobook' | 'origin'
 
 /** 物料身份 = 相对 `resource` 的路径（`library/index.md:39`） */
 export function matId(relPath: string): string {
