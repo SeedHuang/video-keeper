@@ -27,11 +27,46 @@ export interface LibraryDeps {
   /** 本地封面缓存目录；缺省取 cacheDir 同级的 covers */
   coversDir?: string
   repoRoot?: string
+  /** 封面自愈：读取到影视类旧 PNG 缓存（疑似视频首帧）时触发重新解析；失败不影响旧缓存返回 */
+  refreshCover?: (ipId: string) => Promise<unknown>
 }
 
 export function registerLibrary(app: FastifyInstance, deps: LibraryDeps) {
   const { db, clock, config } = deps
   const data = deps.libraryDb
+  const coversDir = deps.coversDir ?? join(deps.cacheDir, '..', 'covers')
+  const coverHealAttemptAt = new Map<string, number>()
+  const coverHealInFlight = new Map<string, Promise<void>>()
+  const COVER_HEAL_COOLDOWN_MS = 60_000
+
+  /** 影视旧 PNG 缓存疑似视频首帧：请求封面时按需自愈一次，成功后旧 PNG 被新海报替换 */
+  const healSuspectVideoCover = async (id: string, file: string): Promise<string | null> => {
+    const refresh = deps.refreshCover
+    if (refresh === undefined || !file.toLowerCase().endsWith('.png')) return file
+    const row = data.prepare('SELECT kind FROM library_ip WHERE id = ?').get(id) as { kind: string } | undefined
+    if (row?.kind !== 'movie' && row?.kind !== 'tvseries') return file
+    const pending = coverHealInFlight.get(id)
+    if (pending !== undefined) {
+      await pending
+      return coverFilePath(coversDir, id)
+    }
+    const now = Date.now()
+    const last = coverHealAttemptAt.get(id)
+    if (last !== undefined && now - last < COVER_HEAL_COOLDOWN_MS) return file
+    coverHealAttemptAt.set(id, now)
+    const task = Promise.resolve()
+      .then(() => refresh(id))
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        coverHealInFlight.delete(id)
+      })
+    coverHealInFlight.set(id, task)
+    await task
+    return coverFilePath(coversDir, id)
+  }
 
   const needAuth = (req: Parameters<typeof requireSession>[2]) => requireSession(db, clock, req).ok
   const rootOr409 = (reply: { code: (n: number) => unknown }) => {
@@ -182,8 +217,8 @@ export function registerLibrary(app: FastifyInstance, deps: LibraryDeps) {
       return UNAUTHORIZED
     }
     const { id } = req.params as { id: string }
-    const coversDir = deps.coversDir ?? join(deps.cacheDir, '..', 'covers')
-    const file = coverFilePath(coversDir, id)
+    let file = coverFilePath(coversDir, id)
+    if (file !== null) file = await healSuspectVideoCover(id, file)
     if (!file) {
       reply.code(404)
       return { error: 'E_COVER_NOT_FOUND' }

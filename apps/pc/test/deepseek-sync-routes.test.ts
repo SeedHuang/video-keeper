@@ -151,3 +151,83 @@ test('TC-DS-API2 start → 轮询 state → items；响应脱敏；choose/cancel
     env.db.close()
   }
 })
+
+test('TC-DS-API3 start-selected 仅同步选中 IP：无目标 400、运行中 409、mode=resync', async () => {
+  const env = await setup()
+  try {
+    const empty = await env.call('POST', '/api/library/deepseek-sync/start-selected', { ipIds: [] })
+    assert.equal(empty.status, 400)
+    assert.equal(empty.json.error, 'E_NO_TARGET')
+    const badShape = await env.call('POST', '/api/library/deepseek-sync/start-selected', { ipIds: 'x' })
+    assert.equal(badShape.status, 400)
+    assert.equal(badShape.json.error, 'E_NO_TARGET')
+
+    const ep = env.libraryDb.prepare("SELECT id FROM library_ip WHERE kind = 'episode' LIMIT 1").get() as
+      | { id: string }
+      | undefined
+    const series = env.libraryDb.prepare("SELECT id FROM library_ip WHERE kind = 'tvseries' LIMIT 1").get() as
+      | { id: string }
+      | undefined
+    assert.ok(ep !== undefined && series !== undefined)
+
+    // 运行中互斥：同步连续调用两次服务，避免 HTTP 往返期间本轮已跑完
+    const first = env.service.startSelected([ep.id])
+    assert.equal(first.ok, true)
+    const busy = env.service.startSelected([series.id])
+    assert.equal(busy.ok, false)
+    assert.equal(busy.ok ? '' : busy.error, 'E_SYNC_RUNNING')
+    await env.service.waitForIdle()
+
+    // 批量：同时选剧集根与单集（重复 id 去重），只生成这两个对象的计划项
+    const started = await env.call('POST', '/api/library/deepseek-sync/start-selected', {
+      ipIds: [ep.id, series.id, ep.id],
+    })
+    assert.equal(started.status, 200)
+    const runId = started.json.runId as string
+    await env.service.waitForIdle()
+
+    const state = await env.call('GET', '/api/library/deepseek-sync/state')
+    const latest = state.json.latest as {
+      id: string
+      mode: string
+      status: string
+      total: number
+      succeeded: number
+    }
+    assert.equal(latest.id, runId)
+    assert.equal(latest.mode, 'resync')
+    assert.equal(latest.status, 'succeeded')
+    assert.equal(latest.total, 2)
+    assert.equal(latest.succeeded, 2)
+
+    const rows = env.libraryDb
+      .prepare("SELECT ip_id FROM library_deepseek_sync WHERE status = 'success' ORDER BY ip_id")
+      .all() as { ip_id: string }[]
+    assert.deepEqual(rows.map((r) => r.ip_id).sort(), [ep.id, series.id].sort())
+  } finally {
+    await env.server.close()
+    env.db.close()
+  }
+})
+
+test('TC-DS-API4 start-selected 选单集且库中无根同步记录时仍能按父剧回退查询', async () => {
+  const env = await setup()
+  try {
+    const ep = env.libraryDb.prepare("SELECT id FROM library_ip WHERE kind = 'episode' LIMIT 1").get() as
+      | { id: string }
+      | undefined
+    assert.ok(ep !== undefined)
+    const started = await env.call('POST', '/api/library/deepseek-sync/start-selected', { ipIds: [ep.id] })
+    assert.equal(started.status, 200)
+    await env.service.waitForIdle()
+    const state = await env.call('GET', '/api/library/deepseek-sync/state')
+    const latest = state.json.latest as { status: string; total: number; succeeded: number; failed: number }
+    assert.equal(latest.status, 'succeeded')
+    assert.equal(latest.total, 1)
+    assert.equal(latest.succeeded, 1)
+    assert.equal(latest.failed, 0)
+  } finally {
+    await env.server.close()
+    env.db.close()
+  }
+})

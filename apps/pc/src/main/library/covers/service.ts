@@ -7,6 +7,7 @@ import { readMergeOverride, writeMergeOverride } from '../merge.ts'
 import {
   COVER_USER_AGENT,
   findLocalCoverFile,
+  searchDoubanCovers,
   searchItunesCovers,
   searchKugouCovers,
   searchMusicBrainzCovers,
@@ -153,7 +154,9 @@ export class CoverService {
     if (!row) return { ok: false, poster: null }
     if (!COVER_KINDS.has(row.kind)) return { ok: false, poster: row.poster }
     const cached = row.poster !== null && row.poster.startsWith(COVER_ROUTE_PREFIX) ? coverFilePath(this.coversDir, ipId) : null
-    if (cached) return { ok: true, poster: row.poster, source: 'cache' }
+    // 旧版本曾把视频首帧抽成 PNG 当影视封面；影视缓存为 PNG 时视为可疑，重新走 TMDB/海报兜底自愈
+    const suspectVideoFrame = cached !== null && (row.kind === 'movie' || row.kind === 'tvseries') && cached.toLowerCase().endsWith('.png')
+    if (cached && !suspectVideoFrame) return { ok: true, poster: row.poster, source: 'cache' }
 
     const files = this.materialFiles(ipId)
     const credits = this.collectArtists(ipId)
@@ -174,17 +177,21 @@ export class CoverService {
       const saved = this.saveBytes(ipId, this.readLocalImage(localFile))
       if (saved) return this.commitPoster(ipId, saved, 'local')
     }
-    // 2) 本地音频内嵌封面（有 ffmpeg 才尝试）
-    for (const file of files.slice(0, 3)) {
-      const bytes = extractEmbeddedCover(this.deps.ffmpegPath, file)
-      if (!bytes) continue
-      const saved = this.saveBytes(ipId, bytes)
-      if (saved) return this.commitPoster(ipId, saved, 'local')
+    // 2) 本地音频内嵌封面（只对音频类提取；视频用 ffmpeg 抽首帧会得到黑屏/视频画面，不是海报）
+    if (row.kind === 'music' || row.kind === 'audiobook') {
+      for (const file of files.slice(0, 3)) {
+        const bytes = extractEmbeddedCover(this.deps.ffmpegPath, file)
+        if (!bytes) continue
+        const saved = this.saveBytes(ipId, bytes)
+        if (saved) return this.commitPoster(ipId, saved, 'local')
+      }
     }
 
     // 3) 在线源
     const providers: Array<() => Promise<CoverCandidate[]>> = []
     if (row.kind === 'movie' || row.kind === 'tvseries') {
+      // 豆瓣无需令牌且国内可直连，作为影视封面首选；TMDB 作为国际作品/备用源
+      providers.push(() => searchDoubanCovers(query, this.fetchWithTimeout()))
       const tmdbToken = (this.deps.getTmdbToken?.() ?? '').trim()
       if (tmdbToken !== '') {
         providers.push(() => searchTmdbCovers(query, this.fetchWithTimeout(), tmdbToken))

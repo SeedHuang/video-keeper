@@ -268,18 +268,94 @@ test('TC-COVER-S6 影视 IP 走 TMDB（有令牌时），无令牌不发请求�
   assert.ok(!calls.some((u) => u.includes('kugou')))
   assert.ok(!calls.some((u) => u.includes('musicbrainz')))
 
-  // 无令牌：影视不调用任何在线源
+  // 无令牌：影视仍可查豆瓣（免令牌），但不调用 TMDB 或音乐源
   const noTokenEnv = await setup()
   const movie2 = ensureSeriesRoot(noTokenEnv.db, { title: '九门', year: 2026, now: 1 })
   const noTokenCalls: string[] = []
   const noTokenSvc = noTokenEnv.make(onlineFetch({ calls: noTokenCalls }))
   const r2 = await noTokenSvc.resolveForIp(movie2)
   assert.equal(r2.ok, false)
-  assert.equal(noTokenCalls.length, 0)
+  assert.ok(noTokenCalls.length > 0 && noTokenCalls.every((u) => u.includes('movie.douban.com')))
 
-  // 非封面覆盖类型：直接跳过
+  // 非封面覆盖类型：直接跳过，不发任何请求
   const videoId = ensureLeafIp(noTokenEnv.db, { kind: 'shortVideo', title: '片段', year: null, now: 1 })
+  const callsBeforeSkip = noTokenCalls.length
   const r3 = await noTokenSvc.resolveForIp(videoId)
   assert.equal(r3.ok, false)
-  assert.equal(noTokenCalls.length, 0)
+  assert.equal(noTokenCalls.length, callsBeforeSkip)
+})
+
+test('TC-COVER-S10 影视作品不把旧 PNG 视频帧缓存当封面，重新走 TMDB 自愈', async () => {
+  const env = await setup({ tmdbToken: 'tmdb-read-token' })
+  const movieId = ensureLeafIp(env.db, { kind: 'movie', title: '鹿鼎记Ⅱ：神龙教', year: 1992, now: 1 })
+  env.db.prepare("UPDATE library_ip SET foreign_name = 'Royal Tramp II' WHERE id = ?").run(movieId)
+  mkdirSync(env.coversDir, { recursive: true })
+  // 模拟旧版本 ffmpeg 抽帧留下的 PNG 缓存
+  writeFileSync(
+    join(env.coversDir, `${movieId}.png`),
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  )
+  env.db.prepare('UPDATE library_ip SET poster = ? WHERE id = ?').run(`${COVER_ROUTE_PREFIX}${movieId}`, movieId)
+  let calledSearch = false
+  const posterUrl = 'https://image.tmdb.org/t/p/w500/royal-tramp-ii.jpg'
+  const fakeFetch = (async (input: string) => {
+    const url = String(input)
+    if (url.startsWith('https://api.themoviedb.org/3/search/movie?')) {
+      calledSearch = true
+      return jsonResponse({
+        results: [{ title: 'Royal Tramp II', release_date: '1992-01-01', poster_path: '/royal-tramp-ii.jpg' }],
+      })
+    }
+    if (url === posterUrl) return imageResponse(JPEG)
+    return new Response('not found', { status: 404 })
+  }) as unknown as typeof fetch
+  const svc = env.make(fakeFetch)
+  const r = await svc.resolveForIp(movieId)
+  assert.equal(calledSearch, true, '可疑 PNG 缓存不应直接短路')
+  assert.equal(r.ok, true)
+  assert.equal(r.source, 'tmdb')
+  assert.ok(coverFilePath(env.coversDir, movieId)?.endsWith('.jpg'), '自愈后缓存为正常 JPG 海报')
+  assert.equal(existsSync(join(env.coversDir, `${movieId}.png`)), false, '旧 PNG 视频帧缓存被替换清理')
+})
+
+test('TC-COVER-S11 神龙教：豆瓣联想补封面（罗马数字标题转数字），旧 PNG 缓存被替换', async () => {
+  const env = await setup()
+  const movieId = ensureLeafIp(env.db, { kind: 'movie', title: '鹿鼎记Ⅱ：神龙教', year: 1992, now: 1 })
+  env.db.prepare("UPDATE library_ip SET foreign_name = 'Royal Tramp II' WHERE id = ?").run(movieId)
+  mkdirSync(env.coversDir, { recursive: true })
+  writeFileSync(join(env.coversDir, `${movieId}.png`), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  env.db.prepare('UPDATE library_ip SET poster = ? WHERE id = ?').run(`${COVER_ROUTE_PREFIX}${movieId}`, movieId)
+  const imgUrl = 'https://img9.doubanio.com/view/photo/s_ratio_poster/public/p2929349766.jpg'
+  const calls: string[] = []
+  let sawReferer = false
+  const fakeFetch = (async (input: string, init?: RequestInit) => {
+    const url = String(input)
+    calls.push(url)
+    if (url.startsWith('https://movie.douban.com/j/subject_suggest')) {
+      if (decodeURIComponent(url).includes('鹿鼎记2')) {
+        return jsonResponse([
+          { title: '鹿鼎记2', sub_title: '鹿鼎記II 神龍教', year: '1992', img: imgUrl, id: '1306951' },
+        ])
+      }
+      return jsonResponse([])
+    }
+    if (url === imgUrl) {
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      sawReferer = headers.referer === 'https://movie.douban.com/'
+      return imageResponse(JPEG)
+    }
+    return new Response('not found', { status: 404 })
+  }) as unknown as typeof fetch
+  const svc = env.make(fakeFetch)
+  const r = await svc.resolveForIp(movieId)
+  assert.equal(r.ok, true)
+  assert.equal(r.source, 'douban')
+  assert.equal(sawReferer, true, '豆瓣图片必须带 Referer')
+  assert.ok(
+    calls.some(
+      (u) => u.includes('movie.douban.com/j/subject_suggest') && decodeURIComponent(u).includes('鹿鼎记2'),
+    ),
+  )
+  assert.ok(coverFilePath(env.coversDir, movieId)?.endsWith('.jpg'))
+  assert.equal(existsSync(join(env.coversDir, `${movieId}.png`)), false)
 })

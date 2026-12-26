@@ -57,6 +57,7 @@ interface ItemsBlock {
   total: number
 }
 
+const RUN_MODE_LABEL: Record<string, string> = { full: '全量', incremental: '增量', resync: '重新同步' }
 const RUN_STATUS_LABEL: Record<string, string> = {
   running: '运行中',
   succeeded: '已完成',
@@ -316,7 +317,7 @@ export default function IpSync() {
                 }}
                 options={state.runs.map((run) => ({
                   value: run.id,
-                  label: `${new Date(run.startedAt).toLocaleString()} · ${run.mode === 'full' ? '全量' : '增量'} · ${RUN_STATUS_LABEL[run.status] ?? run.status}`,
+                  label: `${new Date(run.startedAt).toLocaleString()} · ${RUN_MODE_LABEL[run.mode] ?? run.mode} · ${RUN_STATUS_LABEL[run.status] ?? run.status}`,
                 }))}
               />
               {viewRun ? <Tag data-testid="ip-sync.run-status">{RUN_STATUS_LABEL[viewRun.status] ?? viewRun.status}</Tag> : null}

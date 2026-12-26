@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { DeepSeekConfig } from '../../config/deepseek.ts'
 import { DeepSeekClient, type ParsedOutcome } from './client.ts'
 import { applyDetailResult, bindMaterial, ensureEpisodeIp, ensureLeafIp, ensureSeriesRoot } from './merge.ts'
-import { parseSyncKey, resolveEpisodeRootKey } from './normalize.ts'
+import { parseSyncKey, resolveEpisodeRootKey, syncEpisodeKey, syncRootKey } from './normalize.ts'
 import { buildPlan, detailKindOfKind, type PlanAction, type PlanItem, type SyncMode } from './planner.ts'
 import {
   buildClassifyRequest,
@@ -24,7 +24,7 @@ import { buildShards } from '../shards.ts'
 import { COVER_KINDS } from '../covers/service.ts'
 import { resolveIpParents } from '../hierarchy.ts'
 import { computeGroupId, normalizeTitle } from '../identity.ts'
-import { resolveIpDisplayTitle } from '../query.ts'
+import { formatIpTitle, resolveIpDisplayTitle } from '../query.ts'
 
 export const SYNC_SCHEMA_VERSION = 1
 
@@ -157,9 +157,11 @@ function mergeWebCandidates(
   return { ...parsed, candidates: merged.slice(0, 10) }
 }
 
+export type SyncRunMode = SyncMode | 'resync'
+
 export interface SyncRunVM {
   id: string
-  mode: SyncMode
+  mode: SyncRunMode
   status: 'running' | 'succeeded' | 'cancelled' | 'failed' | 'interrupted'
   total: number
   done: number
@@ -223,7 +225,7 @@ export interface ListBlock<T> {
 
 export type StartResult =
   | { ok: true; runId: string }
-  | { ok: false; error: 'not_configured' | 'E_INVALID_MODE' | 'E_SYNC_RUNNING'; status: number }
+  | { ok: false; error: 'not_configured' | 'E_INVALID_MODE' | 'E_SYNC_RUNNING' | 'E_NO_TARGET'; status: number }
 export type ChooseResult =
   | { ok: true; status: 'choosing' }
   | { ok: false; code: 'E_AMBIGUOUS_NOT_FOUND' | 'E_CANDIDATE_INVALID' | 'E_CHOOSE_IN_PROGRESS'; status: number }
@@ -287,7 +289,7 @@ interface SyncRow {
 
 const mapRun = (row: RunRow): SyncRunVM => ({
   id: row.id,
-  mode: row.mode as SyncMode,
+  mode: row.mode as SyncRunMode,
   status: row.status as SyncRunVM['status'],
   total: row.total,
   done: row.done,
@@ -415,6 +417,82 @@ export class DeepSeekSyncService {
     this.controller = controller
     this.running = runId
     this.runTask = this.execute(runId, plan.items, controller.signal, opts.maxRequests ?? null).finally(() => {
+      if (this.running === runId) {
+        this.running = null
+        this.controller = null
+      }
+    })
+    return { ok: true, runId }
+  }
+
+  /** 仅重新同步选中的 IP：复用全量计划中属于目标 IP 的对象，强制重新查询并覆盖其信息 */
+  startSelected(ipIds: string[], opts: { maxRequests?: number | null } = {}): StartResult {
+    if (!this.deps.deepseek.getStatus().configured) return { ok: false, error: 'not_configured', status: 400 }
+    if (this.running !== null) return { ok: false, error: 'E_SYNC_RUNNING', status: 409 }
+    const targets = new Set(
+      ipIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '').map((id) => id.trim()),
+    )
+    if (targets.size === 0) return { ok: false, error: 'E_NO_TARGET', status: 400 }
+
+    const db = this.deps.db
+    const plan = buildPlan(db, 'full')
+    const picked = new Map<string, PlanItem>()
+    for (const item of plan.items) {
+      if (item.action === 'skip_garbage' || item.ipId === null || !targets.has(item.ipId)) continue
+      picked.set(item.key, item)
+    }
+    // 选中的是剧集根（tvseries）时，连同其下已绑定的单集一起重新同步
+    const pickedSeriesRoots = new Set<string>()
+    for (const item of [...picked.values()]) {
+      if (item.key.startsWith('episode|') || item.ipId === null) continue
+      const row = db.prepare('SELECT kind FROM library_ip WHERE id = ?').get(item.ipId) as { kind: string } | undefined
+      if (row?.kind === 'tvseries') pickedSeriesRoots.add(item.key)
+    }
+    if (pickedSeriesRoots.size > 0) {
+      for (const item of plan.items) {
+        if (item.action === 'skip_garbage' || !item.key.startsWith('episode|') || picked.has(item.key)) continue
+        const rootKey = resolveEpisodeRootKey(item.key)
+        if (rootKey !== null && pickedSeriesRoots.has(rootKey)) picked.set(item.key, item)
+      }
+    }
+    // 计划未覆盖的目标（历史同步记录导致计划裁剪等）：按库行兜底构造
+    for (const ipId of targets) {
+      if ([...picked.values()].some((item) => item.ipId === ipId)) continue
+      const fallback = this.selectedFallbackItem(ipId)
+      if (fallback !== null && !picked.has(fallback.key)) picked.set(fallback.key, fallback)
+    }
+
+    const items: PlanItem[] = [...picked.values()]
+      .sort(byKey)
+      .map((item) => {
+        if (item.key.startsWith('episode|')) {
+          return { ...item, action: 'sync' as const, candidatesJson: null, detailKind: 'episode' as const, kind: null }
+        }
+        const kind = item.kind === 'unknown' ? null : item.kind
+        return {
+          ...item,
+          action: 'sync' as const,
+          candidatesJson: null,
+          kind,
+          detailKind: kind !== null ? detailKindOfKind(kind) : null,
+        }
+      })
+    if (items.length === 0) return { ok: false, error: 'E_NO_TARGET', status: 400 }
+
+    const now = this.now()
+    const runId = this.newRunId()
+    db.prepare("INSERT INTO library_sync_run (id, mode, status, total, started_at) VALUES (?, 'resync', 'running', ?, ?)").run(
+      runId,
+      items.length,
+      now,
+    )
+    this.insertItemRows(runId, items, now)
+    const controller = new AbortController()
+    this.controller = controller
+    this.running = runId
+    this.runTask = this.execute(runId, items, controller.signal, opts.maxRequests ?? null, {
+      seriesKindFallback: true,
+    }).finally(() => {
       if (this.running === runId) {
         this.running = null
         this.controller = null
@@ -571,6 +649,7 @@ export class DeepSeekSyncService {
     planItems: PlanItem[],
     signal: AbortSignal,
     maxRequests: number | null,
+    opts: { seriesKindFallback?: boolean } = {},
   ): Promise<void> {
     const db = this.deps.db
     this.client.setMaxRequests(maxRequests)
@@ -649,7 +728,11 @@ export class DeepSeekSyncService {
         for (const it of detailItems) {
           if (it.key.startsWith('episode|')) {
             const rootKey = resolveEpisodeRootKey(it.key)
-            const k = rootKey ? rootKind.get(rootKey) ?? this.cachedKindOf(rootKey) : null
+            const k = rootKey
+              ? rootKind.get(rootKey) ??
+                this.cachedKindOf(rootKey) ??
+                (opts.seriesKindFallback === true ? this.dbSeriesKindOf(it) : null)
+              : null
             if (k === 'tvseries') it.detailKind = 'episode'
             else if (k === null) {
               // 根本次分类失败或未能得到分类（无缓存）：按可重试失败落库，不写 unknown/skipped（否则 planner 会永久跳过）
@@ -1234,6 +1317,97 @@ export class DeepSeekSyncService {
       | { kind: string | null }
       | undefined
     return (row?.kind as ClassifyType | null) ?? null
+  }
+
+  /** 单集所属剧根类型：本轮计划未带根对象时回退库中父剧行，保证定向重同步单集可查详情 */
+  private dbSeriesKindOf(it: PlanItem): ClassifyType | null {
+    if (!it.ipId) return null
+    try {
+      const parents = resolveIpParents(this.deps.db, it.ipId)
+      const seriesId = parents.seriesId ?? parents.seasonId
+      if (!seriesId) return null
+      const row = this.deps.db.prepare('SELECT kind FROM library_ip WHERE id = ?').get(seriesId) as
+        | { kind: string }
+        | undefined
+      return row?.kind === 'tvseries' ? 'tvseries' : null
+    } catch {
+      return null
+    }
+  }
+
+  /** 计划未含目标 IP 时，按库中 IP 行补一个可执行的单对象计划项 */
+  private selectedFallbackItem(ipId: string): PlanItem | null {
+    const db = this.deps.db
+    const row = db
+      .prepare('SELECT id, kind, title, year, season, episode FROM library_ip WHERE id = ?')
+      .get(ipId) as
+      | {
+          id: string
+          kind: string
+          title: string
+          year: number | null
+          season: number | null
+          episode: number | null
+        }
+      | undefined
+    if (!row) return null
+    const mapped = db.prepare('SELECT key, kind FROM library_deepseek_sync WHERE ip_id = ?').get(ipId) as
+      | { key: string; kind: string | null }
+      | undefined
+    if (row.kind === 'episode') {
+      const parents = resolveIpParents(db, row.id)
+      const seriesId = parents.seriesId ?? parents.seasonId
+      const seriesRow = seriesId
+        ? (db.prepare('SELECT title, year FROM library_ip WHERE id = ?').get(seriesId) as
+            | { title: string; year: number | null }
+            | undefined)
+        : undefined
+      const seriesTitle = seriesRow?.title && seriesRow.title.trim() !== '' ? seriesRow.title : row.title
+      const seriesYear = seriesRow ? seriesRow.year : row.year
+      const rootSync = seriesId
+        ? (db.prepare('SELECT key FROM library_deepseek_sync WHERE ip_id = ?').get(seriesId) as
+            | { key: string }
+            | undefined)
+        : undefined
+      const rootKey = rootSync?.key ?? syncRootKey(seriesTitle, seriesYear)
+      const season = row.season ?? 1
+      const episodeNo = row.episode ?? 1
+      return {
+        key: mapped?.key ?? syncEpisodeKey(rootKey, season, episodeNo),
+        label: formatIpTitle({ kind: 'episode', title: row.title, season, episode: episodeNo, seriesTitle }),
+        title: seriesTitle,
+        year: seriesYear,
+        season,
+        episode: episodeNo,
+        kind: null,
+        detailKind: 'episode',
+        ipId: row.id,
+        action: 'sync',
+        candidatesJson: null,
+        materialIds: [],
+        sourcePaths: [],
+      }
+    }
+    const rawKind = mapped?.kind
+    const kind =
+      rawKind !== null && rawKind !== undefined && rawKind !== 'unknown' && rawKind !== 'episode'
+        ? (rawKind as ClassifyType)
+        : null
+    return {
+      key: mapped?.key ?? syncRootKey(row.title, row.year),
+      label: row.title,
+      title: row.title,
+      year: row.year,
+      season: null,
+      episode: null,
+      kind,
+      detailKind: kind !== null ? detailKindOfKind(kind) : null,
+      ipId: row.id,
+      action: 'sync',
+      candidatesJson: null,
+      materialIds: [],
+      sourcePaths: [],
+    }
   }
 
   private newRunId(): string {

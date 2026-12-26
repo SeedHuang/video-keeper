@@ -717,13 +717,75 @@ describe('DeepSeek 同步入口与原著行', () => {
     expect(JSON.parse(String((call as [RequestInfo, RequestInit])[1]?.body))).toEqual({ mode: 'full' })
   })
 
-  it('IP 抽屉：带原著渲染标题/作者，无原著隐藏原著区', async () => {
+  it('每个 IP 行可单独重新同步：确认后 POST start-selected { ipIds } 并跳 /ip-sync', async () => {
+    const ips = [{ id: 'ip1', kind: 'movie', title: '九门', year: 2026, updated_at: 1 }]
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: true })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 1, fileCount: 1 })
+      if (url.includes('/api/library/ips')) return jsonResponse({ items: ips, total: 1, counts: { all: 1 } })
+      if (url.includes('/api/library/deepseek-sync/start-selected')) return jsonResponse({ ok: true, runId: 'run_r1' })
+      return jsonResponse({ items: [], total: 0, counts: {} })
+    })
+    renderAt('/library')
+    const resyncBtn = await waitFor(() => {
+      const el = document.querySelector('[data-resync-ip="ip1"]') as HTMLElement | null
+      expect(el).not.toBeNull()
+      return el as HTMLElement
+    })
+    fireEvent.click(resyncBtn)
+    expect(await screen.findByText('重新同步「九门」')).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/library/deepseek-sync/start-selected')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '确认重新同步' }))
+    await waitFor(() => expect(callsTo(fetchMock, '/api/library/deepseek-sync/start-selected')).toHaveLength(1))
+    const call = callsTo(fetchMock, '/api/library/deepseek-sync/start-selected')[0]
+    expect(JSON.parse(String((call as [RequestInfo, RequestInit])[1]?.body))).toEqual({ ipIds: ['ip1'] })
+    await waitFor(() => expect(screen.getByTestId('ip-sync.stub')).toBeInTheDocument())
+  })
+
+  it('勾选多个 IP 后可批量重新同步选中', async () => {
+    const ips = [
+      { id: 'ip1', kind: 'movie', title: '九门', year: 2026, updated_at: 1 },
+      { id: 'ip2', kind: 'movie', title: '神龙教', year: 2025, updated_at: 1 },
+    ]
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: true })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 2, fileCount: 2 })
+      if (url.includes('/api/library/ips')) return jsonResponse({ items: ips, total: 2, counts: { all: 2 } })
+      if (url.includes('/api/library/deepseek-sync/start-selected')) return jsonResponse({ ok: true, runId: 'run_r2' })
+      return jsonResponse({ items: [], total: 0, counts: {} })
+    })
+    renderAt('/library')
+    const table = await waitFor(() => {
+      const el = screen.getByTestId('library.table-library')
+      expect(el.querySelector('tbody input[type="checkbox"]')).not.toBeNull()
+      return el
+    })
+    const boxes = table.querySelectorAll('tbody input[type="checkbox"]')
+    fireEvent.click(boxes[0] as HTMLInputElement)
+    fireEvent.click(boxes[1] as HTMLInputElement)
+    await waitFor(() => expect(screen.getByTestId('library.selection-text')).toHaveTextContent('已选 2 项'))
+
+    fireEvent.click(screen.getByTestId('library.resync-selected'))
+    expect(await screen.findByText('重新同步选中 IP 信息')).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/library/deepseek-sync/start-selected')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '确认重新同步' }))
+    await waitFor(() => expect(callsTo(fetchMock, '/api/library/deepseek-sync/start-selected')).toHaveLength(1))
+    const call = callsTo(fetchMock, '/api/library/deepseek-sync/start-selected')[0]
+    expect(JSON.parse(String((call as [RequestInfo, RequestInit])[1]?.body))).toEqual({ ipIds: ['ip1', 'ip2'] })
+    await waitFor(() => expect(screen.getByTestId('ip-sync.stub')).toBeInTheDocument())
+  })
+
+  it('IP 抽屉：带原著渲染标题/作者，可打开所在目录，无原著显示暂无', async () => {
+    const openPath = vi.fn(async () => true)
+    ;(window as unknown as { keeper?: unknown }).keeper = { shell: { openPath } }
     const ips = [
       { id: 'ip1', kind: 'movie', title: '九门', year: 2026, updated_at: 1 },
       { id: 'ip2', kind: 'movie', title: '无原著', year: 2025, updated_at: 1 },
     ]
     stubFetch((url) => {
-      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:\\media' })
       if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: false })
       if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 2, fileCount: 2 })
       if (url.includes('/api/library/ips')) return jsonResponse({ items: ips, total: 2, counts: { all: 2 } })
@@ -741,7 +803,9 @@ describe('DeepSeek 同步入口与原著行', () => {
             tags: ['剧情', '奇幻'],
           },
           origin: { id: 'o1', title: '九门原著', year: 2010, overview: '原著简介', authors: ['作者甲'] },
-          materials: [],
+          materials: [
+            { id: 'm1', path: 'media/video/九门.E26.mkv', size_bytes: 100, duration_seconds: 60, kind: 'video' },
+          ],
           credits: [{ person_id: 'p1', name: '陈伟霆', role: 'actor', character_name: '张启山', cast_role: 'lead' }],
         })
       }
@@ -771,9 +835,15 @@ describe('DeepSeek 同步入口与原著行', () => {
     expect(screen.getByTestId('library.drawer-ip-info')).toHaveTextContent('九门简介')
     expect(screen.getByTestId('library.drawer-tags')).toHaveTextContent('剧情')
     expect(screen.getByTestId('library.drawer-credits')).toHaveTextContent('饰 张启山')
+    // 作品抽屉也能打开所在目录：取物料所在目录而不是把视频文件本身交给系统打开
+    expect(screen.getByTestId('library.drawer-open')).not.toBeDisabled()
+    fireEvent.click(screen.getByTestId('library.drawer-open'))
+    await waitFor(() => expect(openPath).toHaveBeenCalledWith('D:\\media\\media\\video'))
 
     fireEvent.click(document.querySelector('[data-open-ip="ip2"]') as HTMLElement)
     await waitFor(() => expect(screen.getByTestId('library.drawer-origin')).toHaveTextContent('暂无原著信息'))
     expect(screen.getByTestId('library.sec-origin')).not.toHaveAttribute('hidden')
+    expect(screen.getByTestId('library.drawer-open')).toBeDisabled()
+    delete (window as unknown as { keeper?: unknown }).keeper
   })
 })

@@ -17,6 +17,7 @@ const START_MESSAGE: Record<string, string> = {
   not_configured: '尚未配置 DeepSeek API Key',
   E_SYNC_RUNNING: '已有同步任务在运行',
   E_INVALID_MODE: 'mode 只能是 incremental 或 full',
+  E_NO_TARGET: '请至少选择一个 IP',
 }
 const CHOOSE_MESSAGE: Record<string, string> = {
   E_AMBIGUOUS_NOT_FOUND: '该对象不在待选择状态',
@@ -55,6 +56,31 @@ export function registerDeepSeekSync(app: FastifyInstance, deps: DeepSeekSyncRou
         ? body.maxRequests
         : null
     const res = service.start(body.mode, { maxRequests })
+    if (!res.ok) {
+      reply.code(res.status)
+      return { error: res.error, message: START_MESSAGE[res.error] ?? '启动失败' }
+    }
+    return { ok: true, runId: res.runId }
+  })
+
+  app.post('/api/library/deepseek-sync/start-selected', async (req, reply) => {
+    if (!requireSession(db, clock, req).ok) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const body = (req.body ?? {}) as { ipIds?: unknown; maxRequests?: unknown }
+    const ipIds = Array.isArray(body.ipIds)
+      ? body.ipIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
+      : []
+    if (ipIds.length === 0) {
+      reply.code(400)
+      return { error: 'E_NO_TARGET', message: START_MESSAGE.E_NO_TARGET }
+    }
+    const maxRequests =
+      typeof body.maxRequests === 'number' && Number.isInteger(body.maxRequests) && body.maxRequests > 0
+        ? body.maxRequests
+        : null
+    const res = service.startSelected(ipIds, { maxRequests })
     if (!res.ok) {
       reply.code(res.status)
       return { error: res.error, message: START_MESSAGE[res.error] ?? '启动失败' }

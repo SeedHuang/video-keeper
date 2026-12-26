@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-export type CoverSource = 'local' | 'itunes' | 'musicbrainz' | 'kugou' | 'tmdb'
+export type CoverSource = 'local' | 'itunes' | 'musicbrainz' | 'kugou' | 'tmdb' | 'douban'
 
 export interface CoverCandidate {
   source: CoverSource
@@ -345,6 +345,113 @@ export function pickTmdbPosterUrls(
   // kind 只用于显式说明调用方上下文：movie/tvseries 共用同一套海报挑选规则
   void kind
   return urls
+}
+
+const DOUBAN_SUGGEST_URL = 'https://movie.douban.com/j/subject_suggest?q='
+const ROMAN_DIGITS: Record<string, string> = {
+  'Ⅰ': '1',
+  'Ⅱ': '2',
+  'Ⅲ': '3',
+  'Ⅳ': '4',
+  'Ⅴ': '5',
+  'Ⅵ': '6',
+  'Ⅶ': '7',
+  'Ⅷ': '8',
+  'Ⅸ': '9',
+  'Ⅹ': '10',
+}
+
+/** 罗马数字统一成阿拉伯数字：豆瓣联想对「鹿鼎记Ⅱ：神龙教」无结果，对「鹿鼎记2：神龙教」可命中 */
+export function romanToDigits(input: string): string {
+  return input.replace(/[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]/g, (ch) => ROMAN_DIGITS[ch] ?? ch)
+}
+
+/** 影视封面豆瓣关键词：原名 → 罗马数字转数字 → 冒号前后片段 → 外文名 */
+function doubanCoverKeywords(query: CoverQuery): string[] {
+  const out: string[] = []
+  const push = (raw: string) => {
+    const t = raw.trim()
+    if (t !== '' && !out.includes(t)) out.push(t)
+  }
+  const title = query.title.trim()
+  if (title !== '') {
+    push(title)
+    const digits = romanToDigits(title)
+    push(digits)
+    const parts = digits.split(/[：:·\-—–/]/).map((s) => s.trim())
+    for (const part of parts) if (part.length >= 2) push(part)
+  }
+  if (query.foreignTitle) push(query.foreignTitle)
+  return out
+}
+
+export interface DoubanSuggestItem {
+  title?: unknown
+  sub_title?: unknown
+  year?: unknown
+  img?: unknown
+}
+
+/** 从豆瓣联想结果挑出符合标题与年份的海报地址 */
+export function pickDoubanCoverUrls(
+  payload: unknown,
+  wantedTitles: string[],
+  year: number | null | undefined,
+): string[] {
+  if (!Array.isArray(payload)) return []
+  const wanted = wantedTitles.map((t) => normalizeCoverText(romanToDigits(t))).filter((t) => t !== '')
+  if (wanted.length === 0) return []
+  const targetYear = typeof year === 'number' && Number.isFinite(year) ? year : null
+  const scored: Array<{ score: number; url: string; order: number }> = []
+  payload.forEach((raw, order) => {
+    if (!raw || typeof raw !== 'object') return
+    const item = raw as DoubanSuggestItem
+    const url = typeof item.img === 'string' ? item.img.trim() : ''
+    if (!/^https?:\/\//i.test(url)) return
+    const names = [item.title, item.sub_title].filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+    let titleScore = 0
+    for (const name of names) {
+      const n = normalizeCoverText(romanToDigits(name))
+      if (n === '') continue
+      for (const w of wanted) {
+        if (n === w) titleScore = Math.max(titleScore, 3)
+        else if (n.startsWith(w) || w.startsWith(n)) titleScore = Math.max(titleScore, 2)
+        else if (n.includes(w) || w.includes(n)) titleScore = Math.max(titleScore, 1)
+      }
+    }
+    if (titleScore === 0) return
+    const rawYear = typeof item.year === 'number' ? String(item.year) : typeof item.year === 'string' ? item.year : ''
+    const yearMatch = /((?:19|20)\d{2})/.exec(rawYear)
+    const itemYear = yearMatch ? Number(yearMatch[1]) : null
+    let score = titleScore * 4
+    if (targetYear !== null && itemYear !== null) score += itemYear === targetYear ? 3 : -2
+    if (typeof item.sub_title === 'string' && item.sub_title.trim() !== '') score += 1
+    scored.push({ score, url, order })
+  })
+  scored.sort((a, b) => b.score - a.score || a.order - b.order)
+  const urls: string[] = []
+  for (const item of scored) {
+    if (urls.includes(item.url)) continue
+    urls.push(item.url)
+    if (urls.length >= 3) break
+  }
+  return urls
+}
+
+export async function searchDoubanCovers(query: CoverQuery, fetchImpl: typeof fetch): Promise<CoverCandidate[]> {
+  const keywords = doubanCoverKeywords(query)
+  if (keywords.length === 0) return []
+  const wanted = [query.title, ...(query.foreignTitle ? [query.foreignTitle] : [])]
+  for (const keyword of keywords) {
+    const res = await fetchImpl(`${DOUBAN_SUGGEST_URL}${encodeURIComponent(keyword)}`, {
+      headers: { accept: 'application/json', 'user-agent': COVER_USER_AGENT },
+    })
+    if (!res.ok) continue
+    const payload = await res.json().catch(() => null)
+    const urls = pickDoubanCoverUrls(payload, wanted, query.year)
+    if (urls.length > 0) return urls.map((coverUrl) => ({ source: 'douban' as const, url: coverUrl }))
+  }
+  return []
 }
 
 export async function searchTmdbCovers(

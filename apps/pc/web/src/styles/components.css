@@ -33,9 +33,23 @@
 }
 
 html,
-body {
+body,
+#root {
   margin: 0;
   height: 100%;
+}
+
+#root {
+  min-height: 0;
+}
+
+/* Ant Design <App> 会包一层 .ant-app：不锁高度会被内容撑开，导致 .shell/.tablewrap 失去滚动 */
+#root > .ant-app {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 body {
@@ -96,7 +110,15 @@ a {
 
 .shell {
   flex: 1;
+  height: 100%;
   display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell > .ant-layout {
+  height: 100%;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -216,6 +238,7 @@ a.nav {
   display: flex;
   flex-direction: column;
   position: relative;
+  overflow: hidden;
 }
 
 .topbar {
@@ -252,7 +275,10 @@ a.nav {
 
 .scroll {
   flex: 1;
-  overflow: auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 14px 20px 30px;
 }
 
@@ -925,7 +951,10 @@ tbody tr.sel {
 
 .tablewrap {
   flex: 1;
-  overflow: auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: auto;
+  overscroll-behavior: contain;
   padding: 0 20px 70px;
   position: relative;
   display: flex;
@@ -939,12 +968,14 @@ tbody tr.sel {
   justify-content: center;
 }
 
-.tablewrap thead th {
+.tablewrap thead th,
+.tablewrap .ant-table-thead > tr > th {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 3;
   background: var(--bg);
   padding: 10px;
+  box-shadow: inset 0 -1px 0 var(--line);
 }
 
 .tablewrap tbody td {
@@ -2395,6 +2426,9 @@ textarea.ant-input {
   color: var(--text-2);
   font-size: 12px;
   line-height: 1.7;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ant-drawer .ant-drawer-footer {

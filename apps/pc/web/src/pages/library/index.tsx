@@ -289,6 +289,12 @@ function resolveAbs(root: string, target: string): string {
   return root !== '' ? `${root}\\${target.replace(/\//g, '\\')}` : target
 }
 
+/** 取文件相对路径所在的目录（传给 shell 打开目录而不是直接播放文件） */
+function dirOfRel(target: string): string {
+  const index = Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\'))
+  return index > 0 ? target.slice(0, index) : ''
+}
+
 function CoverImage({ poster, alt, size }: { poster: unknown; alt: string; size: 'thumb' | 'drawer' }) {
   const posterText = asString(poster)
   const [src, setSrc] = useState('')
@@ -411,7 +417,7 @@ export default function Library() {
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [rebuilding, setRebuilding] = useState(false)
   const [deepseekConfigured, setDeepseekConfigured] = useState(false)
-  const [syncBusy, setSyncBusy] = useState<'incremental' | 'full' | null>(null)
+  const [syncBusy, setSyncBusy] = useState<'incremental' | 'full' | 'resync' | null>(null)
   const [importTasks, setImportTasks] = useState<KeeperImportTask[]>([])
   const [modal, setModal] = useState<ModalState | null>(null)
 
@@ -838,6 +844,10 @@ export default function Library() {
   const selectedCount = selectedRows.length
   const selectedBytes = selectedRows.reduce((sum, row) => sum + (rawSize(row) ?? 0), 0)
   const showBulkBar = view !== 'byPerson' && selectedCount > 0
+  const selectedIpIds = useMemo(
+    () => (view === 'byIp' ? selectedRows.map((row) => asString(row.id)).filter((id) => id !== '') : []),
+    [view, selectedRows],
+  )
 
   const hasFilter = keyword.trim() !== '' || (view !== 'byPerson' && kind !== 'all') || (view === 'byPerson' && role !== 'all')
   const emptyText = useMemo(() => {
@@ -1050,10 +1060,15 @@ export default function Library() {
   }
 
   function handleDrawerOpen() {
-    if (drawerMode !== 'file' || drawerFile === null) return
-    const target = asString(drawerFile.path)
+    let target = ''
+    if (drawerMode === 'file' && drawerFile !== null) {
+      target = asString(drawerFile.path)
+    } else if (drawerMode === 'ip') {
+      const firstMaterial = (ipDetail?.materials ?? []).find((m) => asString(m.path) !== '')
+      target = asString(firstMaterial?.path)
+    }
     if (target === '') return
-    void openInShell(resolveAbs(root, target))
+    void openInShell(resolveAbs(root, dirOfRel(target)))
   }
 
   async function deletePaths(paths: string[], successText: string) {
@@ -1265,6 +1280,49 @@ export default function Library() {
     }
   }
 
+  async function handleResyncIps(ipIds: string[], title: string, message: string) {
+    if (syncBusy !== null) return
+    const ids = ipIds.map((id) => id.trim()).filter((id) => id !== '')
+    if (ids.length === 0) {
+      await alertDialog('无法重新同步', '请先勾选要重新同步的 IP。')
+      return
+    }
+    if (!deepseekConfigured) {
+      await alertDialog('尚未配置 DeepSeek', '请先到「设置」页配置 DeepSeek API Key 再同步。')
+      return
+    }
+    const ok = await confirmDialog({
+      title,
+      message: `${message}\n将重新向 DeepSeek 查询并覆盖 IP 信息，会消耗 token。确认继续？`,
+      okText: '确认重新同步',
+    })
+    if (!ok) return
+    setSyncBusy('resync')
+    try {
+      const res = await api('/api/library/deepseek-sync/start-selected', {
+        method: 'POST',
+        body: JSON.stringify({ ipIds: ids }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+      if (!res.ok) {
+        if (body.error === 'not_configured') setDeepseekConfigured(false)
+        if (body.error === 'E_SYNC_RUNNING') {
+          showToast('已有同步任务在运行')
+          navigate('/ip-sync')
+          return
+        }
+        await alertDialog('无法开始同步', body.message ?? '同步没有开始，请稍后重试。')
+        return
+      }
+      setSelectedKeys([])
+      navigate('/ip-sync')
+    } catch {
+      await alertDialog('无法开始同步', '同步没有开始，请稍后重试。')
+    } finally {
+      setSyncBusy(null)
+    }
+  }
+
   async function handleDrawerRemove() {
     if (drawerMode !== 'file' || drawerFile === null) return
     const target = asString(drawerFile.path)
@@ -1398,16 +1456,40 @@ export default function Library() {
           {
             title: '操作',
             key: 'actions',
-            render: (_: unknown, row: Row) => (
-              <Button
-                size="small"
-                autoInsertSpace={false}
-                data-open-ip={asString(row.id)}
-                onClick={() => void openIpDrawer(row)}
-              >
-                查看
-              </Button>
-            ),
+            render: (_: unknown, row: Row) => {
+              const ipId = asString(row.id)
+              const title = asString(row.title)
+              return (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <Button
+                    size="small"
+                    autoInsertSpace={false}
+                    data-open-ip={ipId}
+                    onClick={() => void openIpDrawer(row)}
+                  >
+                    查看
+                  </Button>
+                  <Button
+                    size="small"
+                    autoInsertSpace={false}
+                    data-resync-ip={ipId}
+                    disabled={!deepseekConfigured || syncBusy !== null || ipId === ''}
+                    title={
+                      deepseekConfigured ? '重新查询并覆盖该 IP 的信息' : '请先在设置页配置 DeepSeek API Key'
+                    }
+                    onClick={() =>
+                      void handleResyncIps(
+                        [ipId],
+                        `重新同步「${title}」`,
+                        `将重新查询并覆盖「${title}」的 IP 信息。`,
+                      )
+                    }
+                  >
+                    重新同步
+                  </Button>
+                </div>
+              )
+            },
           },
         ]
       : view === 'byPerson'
@@ -1728,6 +1810,28 @@ export default function Library() {
             </span>
           ) : null}
           <div className="grow">
+            {view === 'byIp' ? (
+              <Button
+                size="small"
+                autoInsertSpace={false}
+                data-testid="library.resync-selected"
+                disabled={!deepseekConfigured || syncBusy !== null || selectedIpIds.length === 0}
+                title={
+                  deepseekConfigured
+                    ? '重新查询并覆盖选中 IP 的信息'
+                    : '请先在设置页配置 DeepSeek API Key'
+                }
+                onClick={() =>
+                  void handleResyncIps(
+                    selectedIpIds,
+                    '重新同步选中 IP 信息',
+                    `将重新同步选中的 ${selectedIpIds.length} 个 IP。`,
+                  )
+                }
+              >
+                {syncBusy === 'resync' ? '同步中…' : '重新同步选中'}
+              </Button>
+            ) : null}
             <Button
               size="small"
               autoInsertSpace={false}
@@ -1965,7 +2069,13 @@ export default function Library() {
                   size="small"
                   autoInsertSpace={false}
                   data-testid="library.drawer-open"
-                  disabled={drawerMode !== 'file'}
+                  disabled={
+                    drawerMode === 'file'
+                      ? asString(drawerFile?.path) === ''
+                      : drawerMode === 'ip'
+                        ? ipMaterials.every((m) => asString(m.path) === '')
+                        : true
+                  }
                   onClick={handleDrawerOpen}
                 >
                   打开所在目录

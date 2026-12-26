@@ -1,5 +1,6 @@
 import { app, BrowserWindow, Notification, dialog, ipcMain, shell } from 'electron'
-import { join } from 'node:path'
+import { statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { hasActiveSession } from './auth/session.ts'
@@ -66,8 +67,23 @@ function registerIpc(): void {
     BrowserWindow.getAllWindows()[0]?.show()
   })
   ipcMain.handle('shell:openPath', async (_event, p: string) => {
-    const r = await shell.openPath(p)
-    return r === ''
+    if (typeof p !== 'string' || p.trim() === '') return false
+    const input = p.trim()
+    let target = input
+    try {
+      // 传文件时打开所在目录；传目录时直接打开目录，避免把媒体文件交给默认程序播放
+      if (statSync(input).isFile()) target = dirname(input)
+    } catch {
+      logger.warn('shell.openPath 路径不存在', { input })
+      return false
+    }
+    logger.info('shell.openPath', { input, target })
+    const r = await shell.openPath(target)
+    if (r !== '') {
+      logger.warn('shell.openPath 失败', { target, error: r })
+      return false
+    }
+    return true
   })
   ipcMain.handle('notify:send', (_event, payload: { title: string; body: string }) => {
     if (!Notification.isSupported()) return false

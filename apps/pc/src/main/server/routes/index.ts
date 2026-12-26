@@ -74,25 +74,6 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   registerSettings(app, { db: deps.db, clock, deepseek, tmdb })
   registerMedia(app, { db: deps.db, clock, config })
   const coversDir = join(deps.root, 'cache', 'covers')
-  registerLibrary(app, {
-    db: deps.db,
-    libraryDb,
-    clock,
-    config,
-    deviceId: deps.deviceId ?? 'local-pc',
-    cacheDir: join(deps.root, 'cache', 'thumbs'),
-    coversDir,
-    repoRoot: deps.repoRoot,
-  })
-  registerSync(app, {
-    db: deps.db,
-    libraryDb: deps.libraryDb ?? deps.db,
-    syncDb: deps.syncDb ?? deps.db,
-    clock,
-    config,
-    dataRoot: deps.root,
-    deviceId: deps.deviceId ?? 'local-pc',
-  })
   const covers = new CoverService({
     db: libraryDb,
     coversDir,
@@ -108,6 +89,26 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     // 仅在默认 DeepSeek 同步服务启用时尝试内嵌封面提取，避免测试注入服务也触发外部进程查找
     ffmpegPath: deps.deepseekSync ? null : resolveFfmpeg({ repoRoot: deps.repoRoot }),
     logger: deps.logger,
+  })
+  registerLibrary(app, {
+    db: deps.db,
+    libraryDb,
+    clock,
+    config,
+    deviceId: deps.deviceId ?? 'local-pc',
+    cacheDir: join(deps.root, 'cache', 'thumbs'),
+    coversDir,
+    repoRoot: deps.repoRoot,
+    refreshCover: (ipId) => covers.resolveForIp(ipId),
+  })
+  registerSync(app, {
+    db: deps.db,
+    libraryDb: deps.libraryDb ?? deps.db,
+    syncDb: deps.syncDb ?? deps.db,
+    clock,
+    config,
+    dataRoot: deps.root,
+    deviceId: deps.deviceId ?? 'local-pc',
   })
   const deepseekSync =
     deps.deepseekSync ??

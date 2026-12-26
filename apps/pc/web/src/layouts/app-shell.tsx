@@ -55,7 +55,8 @@ export default function AppShell() {
         />
       </Layout.Sider>
       <Layout>
-        <Layout.Header className="topbar" data-testid={page ? `${page}.topbar-meta` : undefined} />
+        {/* 页面各自已有标题栏；壳层顶栏不再占用空白高度，只保留页级标记供测试与兼容 */}
+        <Layout.Header className="topbar" hidden data-testid={page ? `${page}.topbar-meta` : undefined} />
         <Layout.Content className="main">
           <Outlet />
         </Layout.Content>
