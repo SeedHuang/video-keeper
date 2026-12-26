@@ -71,9 +71,10 @@ import com.keeper.ui.components.KeeperToastHost
 import com.keeper.ui.components.KeeperToastKind
 import com.keeper.ui.components.MethodCard
 import com.keeper.ui.components.rememberToastHost
+import com.keeper.ui.pages.AppNavigator
+import com.keeper.ui.pages.NavTab
 import com.keeper.ui.pages.PageHostActivity
 import com.keeper.ui.pages.PageRoute
-import com.keeper.ui.sync.SyncCenterActivity
 import com.keeper.ui.theme.KeeperColors
 import com.keeper.ui.theme.KeeperIcons
 import com.keeper.ui.theme.KeeperShape
@@ -122,12 +123,17 @@ class LoginActivity : AppCompatActivity() {
                     initialReason = reason,
                     onBiometric = { onSuccess, onError -> showBiometric(onSuccess, onError) },
                     onOpenHome = {
-                        openPage(PageRoute.HOME)
-                        finish()
-                    },
-                    onOpenSync = {
-                        startActivity(Intent(this, SyncCenterActivity::class.java))
-                        finish()
+                        when (from) {
+                            FROM_SYNC -> {
+                                AppNavigator.resetTo(NavTab.SYNC)
+                                finish()
+                            }
+                            FROM_SETTINGS -> finish()
+                            else -> {
+                                openPage(PageRoute.HOME)
+                                finish()
+                            }
+                        }
                     },
                     onFinish = { finish() },
                 )
@@ -136,36 +142,14 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun openPage(route: PageRoute) {
+        if (route == PageRoute.HOME) AppNavigator.resetTo(NavTab.HOME)
         startActivity(
             Intent(this, PageHostActivity::class.java).putExtra(PageHostActivity.EXTRA_ROUTE, route.name),
         )
     }
 
     private fun showBiometric(onSuccess: () -> Unit, onError: (String) -> Unit) {
-        val executor = ContextCompat.getMainExecutor(this)
-        val prompt = BiometricPrompt(
-            this,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    onSuccess()
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    onError(errString.toString())
-                }
-            },
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("解锁已保存的会话")
-            .setSubtitle("指纹只用于解锁本机已保存的登录会话")
-            .setNegativeButtonText("取消")
-            .build()
-        try {
-            prompt.authenticate(info)
-        } catch (e: Exception) {
-            onError("当前设备不支持生物识别：${e.message ?: "不可用"}")
-        }
+        runBiometricPrompt(this, onSuccess, onError)
     }
 
     companion object {
@@ -199,61 +183,33 @@ private fun LoginRoot(
     initialReason: String?,
     onBiometric: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     onOpenHome: () -> Unit,
-    onOpenSync: () -> Unit,
     onFinish: () -> Unit,
 ) {
     var signedIn by remember { mutableStateOf(!store.token.isNullOrBlank() && !store.accountId.isNullOrBlank()) }
-    var showAccountPanel by remember { mutableStateOf(signedIn && from == LoginActivity.FROM_SETTINGS) }
     var reason by remember { mutableStateOf(initialReason) }
 
     BackHandler {
-        if (showAccountPanel) onFinish() else onOpenHome()
+        onOpenHome()
     }
 
-    if (showAccountPanel && signedIn) {
-        AccountPanel(
-            store = store,
-            conn = conn,
-            client = client,
-            onBiometric = onBiometric,
-            onOpenHome = onOpenHome,
-            onOpenSync = onOpenSync,
-            onBack = onFinish,
-            onSwitchAccount = {
-                showAccountPanel = false
-                reason = null
-            },
-            onLoggedOut = {
-                signedIn = false
-                showAccountPanel = false
-                reason = "logout"
-            },
-            onResetIdentity = {
-                signedIn = false
-                showAccountPanel = false
-                reason = null
-            },
-        )
-    } else {
-        LoginScreen(
-            store = store,
-            conn = conn,
-            client = client,
-            hasLocalSession = signedIn,
-            initialReason = reason,
-            onBiometric = onBiometric,
-            onOpenHome = onOpenHome,
-            onLoggedIn = {
-                signedIn = true
-                if (from != LoginActivity.FROM_SETTINGS) onOpenHome() else onFinish()
-            },
-            onResetIdentity = {
-                signedIn = false
-                reason = null
-            },
-            onBack = onOpenHome,
-        )
-    }
+    LoginScreen(
+        store = store,
+        conn = conn,
+        client = client,
+        hasLocalSession = signedIn,
+        initialReason = reason,
+        onBiometric = onBiometric,
+        onOpenHome = onOpenHome,
+        onLoggedIn = {
+            signedIn = true
+            onOpenHome()
+        },
+        onResetIdentity = {
+            signedIn = false
+            reason = null
+        },
+        onBack = onOpenHome,
+    )
 }
 
 @Composable
@@ -1020,23 +976,25 @@ private fun ServerEditSheet(
 // ---------------------------------------------------------------- 账号与安全面板（设置 tab 进入）
 
 @Composable
-private fun AccountPanel(
+internal fun AccountPanel(
     store: SessionStore,
     conn: ConnectionPrefs,
     client: RemoteClient,
     onBiometric: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     onOpenHome: () -> Unit,
     onOpenSync: () -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onSwitchAccount: () -> Unit,
     onLoggedOut: () -> Unit,
     onResetIdentity: () -> Unit,
+    asTab: Boolean = false,
+    sessionTick: Int = 0,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val toastHost = rememberToastHost()
     var serverUrl by remember { mutableStateOf(conn.serverUrl) }
-    val accountId = store.accountId.orEmpty()
+    val accountId = remember(sessionTick) { store.accountId.orEmpty() }
     val deviceId = remember { store.deviceId ?: UUID.randomUUID().toString() }
     var lockUntil by remember { mutableLongStateOf(conn.lockUntilMs.coerceAtLeast(0L)) }
     var lockRemain by remember { mutableLongStateOf(lockRemainSeconds(lockUntil)) }
@@ -1083,7 +1041,7 @@ private fun AccountPanel(
 
     Box(modifier = Modifier.fillMaxSize().background(KeeperColors.Bg)) {
         Column(modifier = Modifier.fillMaxSize()) {
-            KeeperTopBar(title = "账号与安全", onBack = onBack)
+            KeeperTopBar(title = if (asTab) "设置" else "账号与安全", onBack = onBack)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1106,14 +1064,24 @@ private fun AccountPanel(
                         Text("凭据只保存在本机会话存储中，会话 30 天内滑动有效。", style = KeeperType.Caption)
                     }
                 }
-                KeeperButton("进入守藏", onOpenHome, Modifier.fillMaxWidth(), style = KeeperButtonStyle.PRIMARY)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    KeeperButton("同步中心", onOpenSync, Modifier.weight(1f), style = KeeperButtonStyle.OUTLINE)
+                if (!asTab) {
+                    KeeperButton("进入守藏", onOpenHome, Modifier.fillMaxWidth(), style = KeeperButtonStyle.PRIMARY)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        KeeperButton("同步中心", onOpenSync, Modifier.weight(1f), style = KeeperButtonStyle.OUTLINE)
+                        KeeperButton(
+                            "扫码授权电脑",
+                            enabled = !busy && !locked,
+                            style = KeeperButtonStyle.OUTLINE,
+                            modifier = Modifier.weight(1f),
+                            onClick = { qrLauncher.launch(Intent(context, QrScanActivity::class.java)) },
+                        )
+                    }
+                } else {
                     KeeperButton(
                         "扫码授权电脑",
                         enabled = !busy && !locked,
                         style = KeeperButtonStyle.OUTLINE,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = { qrLauncher.launch(Intent(context, QrScanActivity::class.java)) },
                     )
                 }
@@ -1291,6 +1259,34 @@ private fun AccountPanel(
                 },
             )
         }
+    }
+}
+
+/** 指纹/面容解锁：仅用于解锁本机已保存会话，设置页与登录页共用。 */
+internal fun runBiometricPrompt(context: android.content.Context, onSuccess: () -> Unit, onError: (String) -> Unit) {
+    val activity = context as? androidx.fragment.app.FragmentActivity
+    if (activity == null) {
+        onError("当前界面不支持生物识别")
+        return
+    }
+    val executor = ContextCompat.getMainExecutor(activity)
+    val prompt = BiometricPrompt(
+        activity,
+        executor,
+        object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = onError(errString.toString())
+        },
+    )
+    val info = BiometricPrompt.PromptInfo.Builder()
+        .setTitle("解锁已保存的会话")
+        .setSubtitle("指纹只用于解锁本机已保存的登录会话")
+        .setNegativeButtonText("取消")
+        .build()
+    try {
+        prompt.authenticate(info)
+    } catch (e: Exception) {
+        onError("当前设备不支持生物识别：${e.message ?: "不可用"}")
     }
 }
 

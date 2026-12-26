@@ -1,6 +1,5 @@
 package com.keeper.ui.pages
 
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,7 +38,6 @@ import com.keeper.ui.components.KeeperTopBar
 import com.keeper.ui.pages.home.HomeViewModel
 import com.keeper.ui.pages.soundHome.SoundHomeViewModel
 import com.keeper.ui.pages.videoHome.VideoHomeViewModel
-import com.keeper.ui.sync.SyncCenterActivity
 import com.keeper.ui.sync.SyncRuntime
 import com.keeper.ui.theme.KeeperColors
 import com.keeper.ui.theme.KeeperIcons
@@ -95,7 +93,7 @@ fun HomeScreen(graph: KeeperAppGraph, route: PageRoute) {
             if (hasTask || pendingCount > 0) {
                 KeeperCard(
                     modifier = Modifier.fillMaxWidth().clickable {
-                        context.startActivity(Intent(context, SyncCenterActivity::class.java))
+                        PageNav.switchTab(context, NavTab.SYNC)
                     },
                     padding = androidx.compose.foundation.layout.PaddingValues(11.dp),
                 ) {
@@ -120,7 +118,7 @@ fun HomeScreen(graph: KeeperAppGraph, route: PageRoute) {
                         tick++
                     }
                 },
-                onGoSync = { context.startActivity(Intent(context, SyncCenterActivity::class.java)) },
+                onGoSync = { PageNav.switchTab(context, NavTab.SYNC) },
             ) { data ->
                 Column(verticalArrangement = Arrangement.spacedBy(KeeperSpace.S3)) {
                     KeeperCard(modifier = Modifier.fillMaxWidth(), padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
@@ -157,7 +155,6 @@ fun HomeScreen(graph: KeeperAppGraph, route: PageRoute) {
                 }
             }
         }
-        PageBottomBar(route, syncRunning)
     }
 }
 
@@ -208,7 +205,7 @@ fun VideoHomeScreen(graph: KeeperAppGraph, route: PageRoute) {
                         tick++
                     }
                 },
-                onGoSync = { context.startActivity(Intent(context, SyncCenterActivity::class.java)) },
+                onGoSync = { PageNav.switchTab(context, NavTab.SYNC) },
             ) { data ->
                 Column(verticalArrangement = Arrangement.spacedBy(KeeperSpace.S3)) {
                     CarouselBlock(carousel = data.carousel, onOpen = { PageNav.openCard(context, it) })
@@ -225,7 +222,6 @@ fun VideoHomeScreen(graph: KeeperAppGraph, route: PageRoute) {
                 }
             }
         }
-        PageBottomBar(route, syncRunning)
     }
 }
 
@@ -283,7 +279,7 @@ fun SoundHomeScreen(graph: KeeperAppGraph, route: PageRoute) {
                         tick++
                     }
                 },
-                onGoSync = { context.startActivity(Intent(context, SyncCenterActivity::class.java)) },
+                onGoSync = { PageNav.switchTab(context, NavTab.SYNC) },
             ) { data ->
                 Column(verticalArrangement = Arrangement.spacedBy(KeeperSpace.S3)) {
                     if (tab == "ranking") {
@@ -321,6 +317,5 @@ fun SoundHomeScreen(graph: KeeperAppGraph, route: PageRoute) {
                 }
             }
         }
-        PageBottomBar(route, syncRunning)
     }
 }

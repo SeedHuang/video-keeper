@@ -67,7 +67,6 @@ import com.keeper.ui.pages.records.RecordsViewModel
 import com.keeper.ui.pages.search.SearchData
 import com.keeper.ui.pages.search.SearchViewModel
 import com.keeper.ui.pages.searchResult.SearchResultViewModel
-import com.keeper.ui.sync.SyncCenterActivity
 import com.keeper.ui.theme.KeeperColors
 import com.keeper.ui.theme.KeeperIcons
 import com.keeper.ui.theme.KeeperShape
@@ -84,9 +83,7 @@ private fun BackIcon() {
 }
 
 private fun closeSearchPage(context: android.content.Context) {
-    if (context is Activity) {
-        if (context.isTaskRoot) PageNav.open(context, PageRoute.HOME) else context.finish()
-    }
+    if (!PageNav.back()) PageNav.switchTab(context, NavTab.HOME)
 }
 
 @Composable
@@ -394,7 +391,7 @@ fun SearchResultScreen(graph: KeeperAppGraph, queryParam: String, scopeParam: St
                 PageStateBox(
                     state = browseState,
                     onRetry = { scope.launch { loadBrowse() } },
-                    onGoSync = { context.startActivity(Intent(context, SyncCenterActivity::class.java)) },
+                    onGoSync = { PageNav.switchTab(context, NavTab.SYNC) },
                 ) { (items, total) ->
                     Column(verticalArrangement = Arrangement.spacedBy(KeeperSpace.S2)) {
                         Text(
@@ -640,7 +637,7 @@ fun RecordsScreen(graph: KeeperAppGraph) {
                             tick++
                         }
                     },
-                    onGoSync = { context.startActivity(Intent(context, SyncCenterActivity::class.java)) },
+                    onGoSync = { PageNav.switchTab(context, NavTab.SYNC) },
                 ) { data ->
                     Column(verticalArrangement = Arrangement.spacedBy(KeeperSpace.S2)) {
                         val kinds = listOf("all", "movie", "episode", "shortVideo", "music", "audiobook", "album")

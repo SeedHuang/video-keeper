@@ -18,9 +18,6 @@
             android:name=".auth.QrScanActivity"
             android:exported="false" />
         <activity
-            android:name=".ui.sync.SyncCenterActivity"
-            android:exported="false" />
-        <activity
             android:name=".ui.pages.PageHostActivity"
             android:exported="false" />
         <activity

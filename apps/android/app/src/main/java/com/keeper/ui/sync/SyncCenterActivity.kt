@@ -80,28 +80,11 @@ import com.keeper.ui.theme.KeeperSpace
 import com.keeper.ui.theme.KeeperTheme
 import com.keeper.ui.theme.KeeperType
 
-/** 同步中心（docs/prds/20261220220000_Begin/ui/android/pages/syncCenter）：一级页，有底部导航。 */
-class SyncCenterActivity : AppCompatActivity() {
-    private var controller: SyncCenterController? = null
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val ctrl = SyncCenterController(applicationContext)
-        controller = ctrl
-        setContent {
-            KeeperTheme { SyncCenterRoot(ctrl) }
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        controller?.connect()
-    }
-
-    override fun onDestroy() {
-        controller?.close()
-        super.onDestroy()
-    }
+/** 同步中心一级页签内容（docs/prds/20261220220000_Begin/ui/android/pages/syncCenter）：底部导航由宿主统一提供。 */
+@Composable
+fun SyncCenterTab(controller: SyncCenterController) {
+    LaunchedEffect(Unit) { controller.connect() }
+    SyncCenterRoot(controller)
 }
 
 private enum class SyncView { MAIN, STORAGE }
@@ -114,17 +97,9 @@ private fun SyncCenterRoot(controller: SyncCenterController) {
     val context = LocalContext.current
     val toastHost = rememberToastHost()
     var view by remember { mutableStateOf(SyncView.MAIN) }
-    val syncRunning = state.state == "running" || state.state == "connecting"
 
-    BackHandler {
-        if (view == SyncView.STORAGE) {
-            view = SyncView.MAIN
-        } else {
-            context.startActivity(
-                Intent(context, PageHostActivity::class.java).putExtra(PageHostActivity.EXTRA_ROUTE, PageRoute.HOME.name),
-            )
-            (context as? Activity)?.finish()
-        }
+    BackHandler(enabled = view == SyncView.STORAGE) {
+        view = SyncView.MAIN
     }
 
     LaunchedEffect(notice) {
@@ -140,39 +115,19 @@ private fun SyncCenterRoot(controller: SyncCenterController) {
         controller.clearNotice()
     }
 
-    fun navigateTab(tab: NavTab) {
-        when (tab) {
-            NavTab.SYNC -> if (view == SyncView.STORAGE) view = SyncView.MAIN
-            NavTab.SETTINGS -> context.startActivity(
-                Intent(context, LoginActivity::class.java).putExtra(LoginActivity.EXTRA_FROM, LoginActivity.FROM_SETTINGS),
-            )
-            else -> {
-                val route = PageScaffold.routeOf(tab) ?: PageRoute.HOME
-                context.startActivity(
-                    Intent(context, PageHostActivity::class.java).putExtra(PageHostActivity.EXTRA_ROUTE, route.name),
-                )
-                (context as? Activity)?.finish()
-            }
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize().background(KeeperColors.Bg)) {
         when (view) {
             SyncView.MAIN -> SyncMainContent(
                 state = state,
                 storage = storage,
-                syncRunning = syncRunning,
                 controller = controller,
-                onNavigateTab = { tab -> navigateTab(tab) },
                 onOpenStorage = { view = SyncView.STORAGE },
             )
             SyncView.STORAGE -> StorageContent(
                 state = state,
                 storage = storage,
-                syncRunning = syncRunning,
                 controller = controller,
                 onBack = { view = SyncView.MAIN },
-                onNavigateTab = { tab -> navigateTab(tab) },
             )
         }
         KeeperToastHost(
@@ -188,9 +143,7 @@ private fun SyncCenterRoot(controller: SyncCenterController) {
 private fun SyncMainContent(
     state: SyncUiState,
     storage: StorageData,
-    syncRunning: Boolean,
     controller: SyncCenterController,
-    onNavigateTab: (NavTab) -> Unit,
     onOpenStorage: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -327,11 +280,6 @@ private fun SyncMainContent(
                 LastSyncCard(state = state)
                 Spacer(Modifier.height(KeeperSpace.S5))
             }
-            KeeperBottomNav(
-                selected = NavTab.SYNC,
-                syncRunning = syncRunning,
-                onSelect = onNavigateTab,
-            )
         }
 
         // ---------------------------------------------------------------- 弹层
@@ -997,10 +945,8 @@ private fun LastSyncCard(state: SyncUiState) {
 private fun StorageContent(
     state: SyncUiState,
     storage: StorageData,
-    syncRunning: Boolean,
     controller: SyncCenterController,
     onBack: () -> Unit,
-    onNavigateTab: (NavTab) -> Unit,
 ) {
     var keyword by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(StorageCategory.ALL) }
@@ -1240,13 +1186,6 @@ private fun StorageContent(
                     }
                 }
             }
-            KeeperBottomNav(
-                selected = NavTab.SYNC,
-                syncRunning = syncRunning,
-                onSelect = { tab ->
-                    if (tab == NavTab.SYNC) onBack() else onNavigateTab(tab)
-                },
-            )
         }
 
         val deleteSum = pendingDelete.sumOf { it.sizeBytes }

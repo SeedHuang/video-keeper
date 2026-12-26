@@ -70,7 +70,6 @@ import com.keeper.ui.components.rememberToastHost
 import com.keeper.ui.pages.album.AlbumViewModel
 import com.keeper.ui.pages.soundDetail.SoundDetailViewModel
 import com.keeper.ui.pages.videoDetail.VideoDetailViewModel
-import com.keeper.ui.sync.SyncCenterActivity
 import com.keeper.ui.theme.KeeperColors
 import com.keeper.ui.theme.KeeperIcons
 import com.keeper.ui.theme.KeeperShape
@@ -84,9 +83,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun closePage(context: android.content.Context) {
-    if (context is Activity) {
-        if (context.isTaskRoot) PageNav.open(context, PageRoute.HOME) else context.finish()
-    }
+    if (!PageNav.back()) PageNav.switchTab(context, NavTab.HOME)
 }
 
 @Composable
@@ -207,7 +204,7 @@ private fun VideoDetailScreen(graph: KeeperAppGraph, ipId: String) {
             onDismiss = { blocked = null },
             onConfirm = {
                 blocked = null
-                context.startActivity(Intent(context, SyncCenterActivity::class.java))
+                PageNav.switchTab(context, NavTab.SYNC)
             },
         )
         KeeperDialog(
@@ -629,7 +626,7 @@ private fun SoundDetailScreen(graph: KeeperAppGraph, ipId: String, audiobookHint
             onDismiss = { blocked = null },
             onConfirm = {
                 blocked = null
-                context.startActivity(Intent(context, SyncCenterActivity::class.java))
+                PageNav.switchTab(context, NavTab.SYNC)
             },
         )
     }
