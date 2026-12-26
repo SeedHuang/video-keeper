@@ -125,6 +125,23 @@ export function insertPendingFile(
          WHEN library_file.size_bytes <> excluded.size_bytes OR library_file.mtime <> excluded.mtime
          THEN 'pending' ELSE library_file.probe_state END,
        state      = CASE WHEN library_file.state = 'missing' THEN 'usable' ELSE library_file.state END,
+       hash = CASE
+         WHEN library_file.size_bytes <> excluded.size_bytes OR library_file.mtime <> excluded.mtime
+         THEN NULL ELSE library_file.hash END,
+       -- 重封装中（pending/packing）的文件被替换属于自身流程，保留原始 hash 与重封装状态供恢复收尾；
+       -- 其余状态视为用户换了文件，重封装判定与原始 hash 一起作废
+       origin_hash = CASE
+         WHEN (library_file.size_bytes <> excluded.size_bytes OR library_file.mtime <> excluded.mtime)
+           AND library_file.pack_state NOT IN ('pending', 'packing')
+         THEN NULL ELSE library_file.origin_hash END,
+       pack_state = CASE
+         WHEN (library_file.size_bytes <> excluded.size_bytes OR library_file.mtime <> excluded.mtime)
+           AND library_file.pack_state NOT IN ('pending', 'packing')
+         THEN 'none' ELSE library_file.pack_state END,
+       pack_error = CASE
+         WHEN (library_file.size_bytes <> excluded.size_bytes OR library_file.mtime <> excluded.mtime)
+           AND library_file.pack_state NOT IN ('pending', 'packing')
+         THEN NULL ELSE library_file.pack_error END,
        updated_at = CASE
          WHEN library_file.size_bytes <> excluded.size_bytes OR library_file.mtime <> excluded.mtime
          THEN excluded.updated_at ELSE library_file.updated_at END`,

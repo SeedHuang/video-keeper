@@ -11,6 +11,13 @@ export interface SubtitleJobDeps {
   libraryDb?: DatabaseSync
   /** 可注入假 fetch：单测不真出网 */
   fetch?: ProviderFetch
+  /** 离线模拟字幕源；缺省读环境变量 KEEPER_SUBTITLE_MOCK=1 */
+  mock?: boolean
+}
+
+/** 离线模拟模式开关：启动应用时带 `KEEPER_SUBTITLE_MOCK=1` 即生效 */
+export function isSubtitleMockEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.KEEPER_SUBTITLE_MOCK === '1'
 }
 
 interface JobRow {
@@ -57,11 +64,13 @@ export function subtitleJobRoutes(deps: SubtitleJobDeps = {}): Route[] {
         if (libraryDb === undefined) return { status: 503, body: SIDECAR_DOWN }
 
         const token = typeof body.token === 'string' ? body.token : ''
+        const mock = deps.mock ?? isSubtitleMockEnabled()
+        if (mock) ctx.logger.info('subtitle mock provider enabled', { ipIds: ipIds.length })
         const enqueued = enqueueSubtitleJobs(ipIds, {
           db: ctx.db,
           libraryDb,
           now: ctx.now,
-          providerConfigured: token !== '',
+          providerConfigured: token !== '' || mock,
         })
         if (enqueued.disabled === true) {
           // 空 token：一处不发，也不出 E_PROVIDER_AUTH（S-47）
@@ -69,17 +78,37 @@ export function subtitleJobRoutes(deps: SubtitleJobDeps = {}): Route[] {
         }
 
         const resourceRoot = typeof body.resourceRoot === 'string' && body.resourceRoot !== '' ? body.resourceRoot : null
-        if (enqueued.created === 0 || resourceRoot === null) {
-          return { status: 200, body: { created: enqueued.created, skipped: enqueued.skipped, items: enqueued.items } }
+        if (resourceRoot === null) {
+          const bodyOut: Record<string, unknown> = {
+            created: enqueued.created,
+            skipped: enqueued.skipped,
+            items: enqueued.items,
+          }
+          if (enqueued.created > 0) bodyOut.error = 'E_NO_RESOURCE'
+          return { status: 200, body: bodyOut }
         }
 
+        const provider = createSubtitleProvider({
+          token,
+          fetch: deps.fetch ?? nodeFetch,
+          logger: ctx.logger,
+          mock,
+        })
+        const quota = new Quota({
+          db: ctx.db,
+          now: ctx.now,
+          limitPerMin: provider.quota.limitPerMin,
+          windowMs: provider.quota.windowMs,
+          ...(mock ? { remainingKey: 'mock.quota.remaining', resetAtKey: 'mock.quota.resetAt' } : {}),
+        })
         const queue = new SubtitleQueue({
           db: ctx.db,
           libraryDb,
           resourceRoot,
-          provider: createSubtitleProvider({ token, fetch: deps.fetch ?? nodeFetch, logger: ctx.logger }),
-          quota: new Quota({ db: ctx.db, now: ctx.now }),
+          provider,
+          quota,
           now: ctx.now,
+          acceptCandidate: true,
         })
         const outcomes = await queue.drain()
         const paused = queue.isPaused()

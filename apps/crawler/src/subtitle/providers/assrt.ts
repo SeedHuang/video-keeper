@@ -57,13 +57,74 @@ function scalarOf(raw: Record<string, unknown>, ...keys: string[]): string | nul
   return null
 }
 
+const LANG_ALIAS: Record<string, string> = {
+  chi: 'zh',
+  zho: 'zh',
+  zh: 'zh',
+  chs: 'chs',
+  cht: 'cht',
+  eng: 'en',
+  en: 'en',
+  jpn: 'ja',
+  ja: 'ja',
+}
+
+/** 从字幕文件名识别语言：`.chs.ass` / `.zh.srt` / `.eng.srt` 等 */
+export function langOfName(name: string | null | undefined): string | null {
+  if (typeof name !== 'string' || name.trim() === '') return null
+  const n = name.toLowerCase()
+  if (/(?:^|[.\s_-])(chs|zh-cn|zh-hans|sc|chi|zho)(?:[.\s_-]|$)/.test(n)) return 'chs'
+  if (/(?:^|[.\s_-])(cht|zh-tw|zh-hant|tc)(?:[.\s_-]|$)/.test(n)) return 'cht'
+  if (/(?:^|[.\s_-])(zh)(?:[.\s_-]|$)/.test(n)) return 'zh'
+  if (/(?:^|[.\s_-])(eng|en)(?:[.\s_-]|$)/.test(n)) return 'en'
+  if (/(?:^|[.\s_-])(jpn|ja)(?:[.\s_-]|$)/.test(n)) return 'ja'
+  return null
+}
+
 function langOf(raw: Record<string, unknown>): string | null {
   const desc = typeof raw.langdesc === 'string' ? raw.langdesc : ''
   for (const [needle, lang] of LANG_BY_DESC) {
     if (desc.includes(needle)) return lang
   }
-  const lang = typeof raw.lang === 'string' ? raw.lang.trim().toLowerCase() : ''
-  return lang === '' ? null : lang
+  const direct = textOf(raw, 'lang', 'm_lang')
+  if (direct !== null) {
+    const key = direct.trim().toLowerCase()
+    return LANG_ALIAS[key] ?? key
+  }
+  return null
+}
+
+/** assrt 详情 `filelist` 里的单个字幕文件：`{ s, f, url }`，`url` 是可直接下载的地址 */
+function detailFiles(raw: Record<string, unknown>): { fileName: string | null; url: string }[] {
+  const list = raw.filelist
+  if (!Array.isArray(list)) return []
+  const out: { fileName: string | null; url: string }[] = []
+  for (const item of list) {
+    if (typeof item !== 'object' || item === null) continue
+    const entry = item as Record<string, unknown>
+    const url = typeof entry.url === 'string' ? entry.url.trim() : ''
+    if (!/^https?:\/\//i.test(url)) continue
+    const fileName = typeof entry.f === 'string' && entry.f.trim() !== '' ? entry.f.trim() : null
+    out.push({ fileName, url })
+  }
+  return out
+}
+
+/** 详情里挑一个文件：优先带中文字幕标记且扩展名可用的，其次首个可用文件 */
+function pickDetailFile(
+  entries: { fileName: string | null; url: string }[],
+  preferredLang: string | null,
+): { fileName: string | null; url: string } | null {
+  if (entries.length === 0) return null
+  const supported = entries.filter((entry) => entry.fileName === null || /\.(srt|ass|ssa|vtt)$/i.test(entry.fileName))
+  const pool = supported.length > 0 ? supported : entries
+  const order = ['chs', 'zh', 'cht', 'en', 'ja']
+  if (preferredLang !== null && !order.includes(preferredLang)) order.push(preferredLang)
+  for (const lang of order) {
+    const hit = pool.find((entry) => langOfName(entry.fileName) === lang)
+    if (hit !== undefined) return hit
+  }
+  return pool[0] ?? null
 }
 
 function asRows(sub: unknown): Record<string, unknown>[] {
@@ -113,10 +174,19 @@ export class AssrtProvider implements SubtitleProvider {
     const url = this.url('/v1/sub/detail', { id: providerSubId })
     const body = await this.getJson(url, 'detail')
     const raw = asRows(body.sub)[0]
-    if (raw === undefined) throw new ProviderError('no_match', `assrt 详情为空：${providerSubId}`)
-    const fileId = scalarOf(raw, 'fileid', 'file_id') ?? providerSubId
-    // 下载地址不带 token：token 只在真正发请求时由 `withToken` 补（S-44）
-    return { ...this.candidate(raw), downloadUrl: `${this.baseUrl}/v1/sub/download?fileid=${encodeURIComponent(fileId)}` }
+    if (raw === undefined) throw new ProviderError('bad_response', `assrt 详情为空：${providerSubId}`)
+    const base = this.candidate(raw)
+    const chosen = pickDetailFile(detailFiles(raw), base.lang)
+    const directUrl = textOf(raw, 'url', 'download_url')
+    const downloadUrl = chosen?.url ?? (/^https?:\/\//i.test(directUrl ?? '') ? directUrl : null)
+    if (downloadUrl === null) {
+      throw new ProviderError('bad_response', `assrt 详情缺少下载地址：${providerSubId}`)
+    }
+    const fileName = chosen?.fileName ?? null
+    // 以实际下载文件的文件名语言为准（例如详情里含 chs/cht/eng 多个候选）
+    const lang = (fileName === null ? null : langOfName(fileName)) ?? base.lang
+    // 详情 filelist 的 url 自带签名与 api=1，不再拼 /v1/sub/download?fileid=（旧接口对子号会 404）
+    return { ...base, lang, fileName: fileName ?? base.fileName, downloadUrl }
   }
 
   async download(downloadUrl: string): Promise<SubtitlePayload> {
@@ -146,17 +216,29 @@ export class AssrtProvider implements SubtitleProvider {
     let res: ProviderResponse
     try {
       res = await this.fetchImpl(url)
-    } catch {
+    } catch (err) {
+      this.logger?.warn('subtitle provider failed', {
+        provider: 'assrt',
+        op,
+        kind: 'network',
+        message: err instanceof Error ? err.message : String(err),
+      })
       throw new ProviderError('network', `assrt ${op} 网络错误`)
     }
     if (res.status === 401 || res.status === 403) {
+      this.logger?.warn('subtitle provider failed', { provider: 'assrt', op, kind: 'auth', status: res.status })
       throw new ProviderError('auth', `assrt ${op} 凭证无效（${res.status}）`, { status: res.status })
     }
-    if (res.status === 429) throw new ProviderError('quota', 'assrt 请求过于频繁', { status: 429 })
+    if (res.status === 429) {
+      this.logger?.warn('subtitle provider failed', { provider: 'assrt', op, kind: 'quota', status: 429 })
+      throw new ProviderError('quota', 'assrt 请求过于频繁', { status: 429 })
+    }
     if (res.status >= 500) {
+      this.logger?.warn('subtitle provider failed', { provider: 'assrt', op, kind: 'server', status: res.status })
       throw new ProviderError('server', `assrt ${op} 服务不可用（${res.status}）`, { status: res.status })
     }
     if (res.status !== 200) {
+      this.logger?.warn('subtitle provider failed', { provider: 'assrt', op, kind: 'bad_response', status: res.status })
       throw new ProviderError('bad_response', `assrt ${op} 返回 ${res.status}`, { status: res.status })
     }
     return res
@@ -169,6 +251,13 @@ export class AssrtProvider implements SubtitleProvider {
     try {
       body = JSON.parse(text)
     } catch {
+      this.logger?.warn('subtitle provider failed', {
+        provider: 'assrt',
+        op,
+        kind: 'bad_response',
+        message: '返回非 JSON',
+        preview: text.slice(0, 120),
+      })
       throw new ProviderError('bad_response', `assrt ${op} 返回非 JSON`)
     }
     if (typeof body !== 'object' || body === null) {
@@ -180,18 +269,34 @@ export class AssrtProvider implements SubtitleProvider {
       throw new ProviderError('quota', 'assrt 请求超出频率限制', { upstreamCode: '30900' })
     }
     if (status !== 0) {
+      this.logger?.warn('subtitle provider failed', {
+        provider: 'assrt',
+        op,
+        kind: 'bad_response',
+        upstreamCode: String(status),
+        message: typeof obj.errmsg === 'string' ? obj.errmsg : undefined,
+      })
       throw new ProviderError('bad_response', `assrt ${op} 返回错误码 ${status}`, { upstreamCode: String(status) })
     }
     return obj
   }
 
-  private candidate(raw: Record<string, unknown>): SubtitleCandidate {
+  private candidate(raw: Record<string, unknown>, op = 'candidate'): SubtitleCandidate {
     const id = scalarOf(raw, 'id', 'sub_id', 'provider_sub_id')
-    if (id === null) throw new ProviderError('bad_response', 'assrt 候选缺少 id')
+    if (id === null) {
+      this.logger?.warn('subtitle provider failed', {
+        provider: 'assrt',
+        op,
+        kind: 'bad_response',
+        message: 'assrt 候选缺少 id',
+        keys: Object.keys(raw).join(','),
+      })
+      throw new ProviderError('bad_response', 'assrt 候选缺少 id')
+    }
     return {
       providerSubId: id,
       title: textOf(raw, 'native_name', 'videoname', 'title') ?? '',
-      lang: langOf(raw),
+      lang: langOf(raw) ?? langOfName(textOf(raw, 'filename', 'video_name')),
       release: textOf(raw, 'videoname', 'release', 'release_name'),
       fileName: textOf(raw, 'filename', 'video_name', 'videoname'),
       hash: textOf(raw, 'hash', 'filehash', 'moviehash'),

@@ -12,15 +12,15 @@ const tables = (db: DatabaseSync): string[] =>
     (r) => r.name,
   )
 
-test('TC-DSV5-01 新库 user_version=5、schemaVersion=5、三张同步表与索引存在', () => {
+test('TC-DSV5-01 新库 user_version=6、schemaVersion=6、同步表与重封装列/索引存在', () => {
   const root = mkdtempSync(join(tmpdir(), 'keeper-v5-'))
   ensureDatabases(root)
   const db = new DatabaseSync(join(root, 'library.db'))
   try {
-    assert.equal(LIBRARY_CHAIN.target, 5)
-    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5)
+    assert.equal(LIBRARY_CHAIN.target, 6)
+    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 6)
     const meta = db.prepare("SELECT value FROM library_meta WHERE key = 'schemaVersion'").get() as { value: string }
-    assert.equal(meta.value, '5')
+    assert.equal(meta.value, '6')
     const names = tables(db)
     for (const t of ['library_deepseek_sync', 'library_sync_run', 'library_sync_item']) {
       assert.ok(names.includes(t), `缺表 ${t}`)
@@ -38,12 +38,18 @@ test('TC-DSV5-01 新库 user_version=5、schemaVersion=5、三张同步表与索
     for (const c of ['cancelled', 'ambiguous', 'skipped', 'error', 'started_at', 'finished_at']) {
       assert.ok(runCols.includes(c), `library_sync_run 缺列 ${c}`)
     }
+    const fileCols = (db.prepare('PRAGMA table_info(library_file)').all() as { name: string }[]).map((c) => c.name)
+    for (const c of ['origin_hash', 'pack_state', 'pack_error']) {
+      assert.ok(fileCols.includes(c), `library_file 缺列 ${c}`)
+    }
+    assert.ok(idx.includes('idx_lfile_pack'))
+    assert.ok(idx.includes('idx_lfile_origin_hash'))
   } finally {
     db.close()
   }
 })
 
-test('TC-DSV5-02 v4 旧库升级到 v5：旧行保留、新表补齐，可重复启动', () => {
+test('TC-DSV5-02 v4 旧库升级到当前版本：旧行保留、新表/新列补齐，可重复启动', () => {
   const root = mkdtempSync(join(tmpdir(), 'keeper-v5-up-'))
   const path = join(root, 'library.db')
   const old = new DatabaseSync(path)
@@ -58,8 +64,8 @@ test('TC-DSV5-02 v4 旧库升级到 v5：旧行保留、新表补齐，可重复
   ensureDatabases(root)
   const db = new DatabaseSync(path)
   try {
-    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5)
-    assert.equal((db.prepare("SELECT value FROM library_meta WHERE key = 'schemaVersion'").get() as { value: string }).value, '5')
+    assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 6)
+    assert.equal((db.prepare("SELECT value FROM library_meta WHERE key = 'schemaVersion'").get() as { value: string }).value, '6')
     const kept = db.prepare("SELECT title FROM library_ip WHERE id = 'ip_old'").get() as { title: string } | undefined
     assert.equal(kept?.title, '旧片')
     for (const t of ['library_deepseek_sync', 'library_sync_run', 'library_sync_item']) {

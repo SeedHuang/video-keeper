@@ -44,7 +44,19 @@ const DETAIL_BODY = JSON.stringify({
         langdesc: '简体',
         videoname: 'The.Wandering.Earth.2019.1080p.BluRay',
         hash: 'abc123',
-        fileid: 9001,
+        lang: 'chs',
+        filelist: [
+          {
+            s: '45KB',
+            f: 'The.Wandering.Earth.2019.1080p.BluRay.cht.ass',
+            url: 'http://file0.assrt.net/onthefly/101/-/2/x.cht.ass?api=1',
+          },
+          {
+            s: '45KB',
+            f: 'The.Wandering.Earth.2019.1080p.BluRay.chs.ass',
+            url: 'http://file0.assrt.net/onthefly/101/-/1/x.chs.ass?api=1',
+          },
+        ],
       },
     ],
   },
@@ -119,7 +131,9 @@ test('P5 TC-B3-04 assrt provider implements three methods, token only in request
   const fake = fakeFetch((url) => {
     if (url.includes('/sub/search')) return { body: SEARCH_BODY }
     if (url.includes('/sub/detail')) return { body: DETAIL_BODY }
-    if (url.includes('/sub/download')) return { bytes: new Uint8Array(Buffer.from(SRT, 'utf8')) }
+    if (url.includes('/sub/download') || url.includes('file0.assrt.net')) {
+      return { bytes: new Uint8Array(Buffer.from(SRT, 'utf8')) }
+    }
     return { status: 404, body: '' }
   })
   const provider = new AssrtProvider({ token: TOKEN, fetch: fake.fetchImpl })
@@ -133,7 +147,9 @@ test('P5 TC-B3-04 assrt provider implements three methods, token only in request
 
   const detail = await provider.detail(found[0].providerSubId)
   assert.equal(detail.providerSubId, '101')
-  assert.ok(detail.downloadUrl.includes('fileid=9001'), 'detail 给出下载地址')
+  assert.ok(detail.downloadUrl.includes('x.chs.ass'), 'detail 从 filelist 选简体文件并给出直链')
+  assert.equal(detail.lang, 'chs', '详情语言按选中文件名为准')
+  assert.equal(detail.fileName, 'The.Wandering.Earth.2019.1080p.BluRay.chs.ass')
 
   const payload = await provider.download(detail.downloadUrl)
   assert.equal(Buffer.from(payload.bytes).toString('utf8'), SRT, 'three methods implemented：download 可用')
@@ -143,7 +159,7 @@ test('P5 TC-B3-04 assrt provider implements three methods, token only in request
   assert.equal(searchUrl.searchParams.get('q'), assrtQueryText({ title: '流浪地球', year: 2019 }), 'search 入参含片名与年份')
   assert.ok(searchUrl.searchParams.get('q')?.includes('2019'))
   assert.equal(new URL(fake.calls[1]).searchParams.get('id'), '101', 'detail 入参是 provider 内部 id')
-  assert.ok(fake.calls[2].includes('fileid=9001'), 'download 入参是下载地址')
+  assert.ok(fake.calls[2].includes('x.chs.ass'), 'download 入参是详情给出的直链')
 
   for (const call of fake.calls) assert.ok(call.includes('token='), 'token only in request：请求里带 token')
   const persisted = JSON.stringify({ found, detail })

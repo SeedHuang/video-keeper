@@ -5,8 +5,9 @@ import { SearchCache, cachedSearch } from './cache.ts'
 import { classifyFailure, MAX_ATTEMPTS, retryDelayMs, type ClassifiedFailure } from './errors.ts'
 import { recordSubtitleMaterial } from './material.ts'
 import type { Quota } from './quota.ts'
-import { providerDetail, providerDownload, type SubtitleProvider } from './provider.ts'
+import { providerDetail, providerDownload, type SubtitleCandidate, type SubtitleProvider } from './provider.ts'
 import { judgeCandidate, type ScoreContext, type SubtitleVerdict } from './score.ts'
+import { buildSubtitleSearchTarget, searchQueriesOf } from './search.ts'
 import { normalizeLang, storeSubtitle, UNKNOWN_LANG } from './store.ts'
 
 interface JobRow {
@@ -19,13 +20,6 @@ interface JobRow {
   error: string | null
   created_at: number
   finished_at: number | null
-}
-
-interface IpRow {
-  id: string
-  kind: string
-  title: string
-  year: number | null
 }
 
 interface PrimaryRow {
@@ -50,6 +44,8 @@ export interface SubtitleQueueOptions {
   writeFile?: (path: string, bytes: Uint8Array) => void
   renameFile?: (from: string, to: string) => void
   sleep?: (ms: number) => Promise<void>
+  /** 用户手动触发下载：标题匹配（≥40 分）即取最高分候选直接下载绑定；自动流程仍走 60 分门槛 */
+  acceptCandidate?: boolean
 }
 
 export interface ProcessOutcome {
@@ -81,6 +77,7 @@ export class SubtitleQueue {
   private readonly newId: () => string
   private readonly writeFile: ((path: string, bytes: Uint8Array) => void) | undefined
   private readonly renameFile: ((from: string, to: string) => void) | undefined
+  private readonly acceptCandidate: boolean
   private readonly cache: SearchCache
   private provider: SubtitleProvider
   private readonly nextAttemptAt = new Map<string, number>()
@@ -97,6 +94,7 @@ export class SubtitleQueue {
     this.newId = options.newId ?? (() => randomUUID())
     this.writeFile = options.writeFile
     this.renameFile = options.renameFile
+    this.acceptCandidate = options.acceptCandidate === true
     this.cache = new SearchCache(options.db, options.now)
   }
 
@@ -231,10 +229,8 @@ export class SubtitleQueue {
   }
 
   private async execute(row: JobRow): Promise<ExecuteResult> {
-    const ip = this.libraryDb.prepare('SELECT id, kind, title, year FROM library_ip WHERE id = ?').get(row.ip_id) as
-      | IpRow
-      | undefined
-    if (ip === undefined) return { kind: 'no_match', reason: '目标已删除：找不到对应 IP' }
+    const target = buildSubtitleSearchTarget(this.libraryDb, row.ip_id)
+    if (target === null) return { kind: 'no_match', reason: '目标已删除：找不到对应 IP' }
 
     const primary = this.libraryDb
       .prepare(
@@ -243,15 +239,20 @@ export class SubtitleQueue {
       )
       .get(row.ip_id) as PrimaryRow | undefined
     const context: ScoreContext = {
-      title: ip.title,
-      year: ip.year,
+      title: target.primaryTitle,
+      altTitles: target.titles.filter((title) => title !== target.primaryTitle),
+      year: target.year,
       fileName: primary === undefined ? null : baseNameOf(primary.path),
       hash: primary?.hash ?? null,
+      season: target.season,
+      episode: target.episode,
     }
 
-    const candidates = await this.quota.run(() =>
-      cachedSearch(this.cache, this.provider, { title: ip.title, year: ip.year }),
-    )
+    let candidates: SubtitleCandidate[] = []
+    for (const query of searchQueriesOf(target)) {
+      candidates = await this.quota.run(() => cachedSearch(this.cache, this.provider, query))
+      if (candidates.length > 0) break
+    }
     if (candidates.length === 0) return { kind: 'no_match', reason: `没有搜到字幕：${row.query}` }
 
     const scored = candidates
@@ -261,7 +262,7 @@ export class SubtitleQueue {
     if (best.verdict === 'rejected') {
       return { kind: 'no_match', reason: `候选分数不足（最高 ${best.score} 分）` }
     }
-    if (best.verdict === 'candidate') {
+    if (best.verdict === 'candidate' && !this.acceptCandidate) {
       for (const item of scored.filter((entry) => entry.verdict === 'candidate')) {
         this.insertResult(row, item.candidate.providerSubId, item.candidate.lang, item.candidate.title, item.score, 'candidate', null, null)
       }
@@ -270,10 +271,13 @@ export class SubtitleQueue {
 
     const detail = await this.quota.run(() => providerDetail(this.provider, best.candidate.providerSubId))
     const payload = await this.quota.run(() => providerDownload(this.provider, detail.downloadUrl))
-    const picked = this.pickPayload(payload.bytes, context.fileName)
+    const sourceName = payload.fileName ?? detail.fileName
+    const picked = this.pickPayload(payload.bytes, context.fileName, sourceName)
     if (picked === null) return { kind: 'no_match', reason: '包内没有与视频同名的字幕' }
 
-    const lang = normalizeLang(best.candidate.lang ?? subtitleLangOf(picked.name ?? '') ?? UNKNOWN_LANG)
+    const lang = normalizeLang(
+      best.candidate.lang ?? detail.lang ?? subtitleLangOf(sourceName ?? picked.name ?? '') ?? UNKNOWN_LANG,
+    )
     const stored = storeSubtitle({
       resourceRoot: this.resourceRoot,
       ipId: row.ip_id,
@@ -309,6 +313,7 @@ export class SubtitleQueue {
   private pickPayload(
     bytes: Uint8Array,
     videoFileName: string | null | undefined,
+    sourceName?: string | null,
   ): { bytes: Uint8Array; ext: string; name: string | null } | null {
     if (bytes.byteLength >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
       let entries
@@ -321,7 +326,12 @@ export class SubtitleQueue {
       if (entry === null) return null
       return { bytes: entry.data, ext: extOf(entry.name), name: entry.name }
     }
-    return { bytes, ext: 'srt', name: null }
+    const ext = sourceName ? extOf(sourceName) : ''
+    return {
+      bytes,
+      ext: ext === '' ? 'srt' : ext,
+      name: sourceName ?? null,
+    }
   }
 
   private insertResult(

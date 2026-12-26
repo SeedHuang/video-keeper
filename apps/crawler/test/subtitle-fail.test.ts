@@ -114,9 +114,11 @@ test('P5 TC-B3-17 no auto retry on no_match, manual retry does it', async () => 
     assert.equal(/失败/.test(String(row.error)), false, 'no_match 只记原因，不写「失败」')
     assert.match(String(row.error), /没有搜到字幕/)
 
+    const firstRoundSearches = searches
+    assert.ok(firstRoundSearches >= 1, '首次执行会尝试检索')
     clock += 24 * 60 * 60 * 1000
     assert.equal(await queue.runOnce(), null, '24 小时后也不自动重试')
-    assert.equal(searches, 1, 'no auto retry on no_match')
+    assert.equal(searches, firstRoundSearches, 'no auto retry on no_match')
 
     const retried = queue.retry(jobId)
     assert.equal(retried.ok, true)
@@ -124,7 +126,7 @@ test('P5 TC-B3-17 no auto retry on no_match, manual retry does it', async () => 
     assert.equal(retried.attempts, 2, '手工 retry 才 attempts + 1')
 
     await queue.runOnce()
-    assert.equal(searches, 2, '手动 retry 才重新请求')
+    assert.ok(searches > firstRoundSearches, '手动 retry 才重新请求')
   } finally {
     await h.close()
   }

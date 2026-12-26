@@ -1754,6 +1754,15 @@ tbody tr.sel {
   gap: 10px;
 }
 
+.player-subs {
+  margin-top: 8px;
+}
+
+.player-subs .meta {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
 .player-body video {
   width: 100%;
   max-height: 68vh;

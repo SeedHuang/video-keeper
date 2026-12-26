@@ -407,6 +407,38 @@ describe('上传进度联动上传中心', () => {
     fireEvent.click(indicator)
     expect(screen.getByTestId('uploads.stub')).toBeInTheDocument()
   })
+
+  it('重封装阶段顶栏显示「重封装中」与实时进度', async () => {
+    vi.useFakeTimers()
+    const importTasks = vi.fn(async () => [
+      {
+        id: 't1',
+        phase: 'repackaging',
+        totalBytes: 1000,
+        copiedBytes: 1000,
+        files: [],
+        scanned: 1,
+        error: null,
+        repackPercent: 40,
+        repackDone: 0,
+        repackTotal: 1,
+        repackPath: 'media/video/E07.mp4',
+      },
+    ])
+    vi.stubGlobal('keeper', { file: { pickFolder: async () => null }, library: { importTasks } })
+    stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 0, fileCount: 0 })
+      return jsonResponse({ items: [], counts: {} })
+    })
+
+    renderAt('/library?view=byFile')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600)
+    })
+    expect(screen.getByTestId('library.imports-list')).toHaveTextContent('重封装中 1 个 · 40%')
+  })
 })
 
 describe('媒体播放', () => {
@@ -469,6 +501,136 @@ describe('媒体播放', () => {
     expect(audio.getAttribute('src')).toBe('/api/media/file?path=media%2Faudio%2Fb.mp3&token=t0ken')
     expect(screen.queryByTestId('library.player-video')).toBeNull()
   })
+
+  it('播放器加载并切换绑定字幕：srt 转 VTT 挂 track，可关闭/重新打开', async () => {
+    const createUrl = vi.fn(() => 'blob:subtitle-vtt')
+    const revokeUrl = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: revokeUrl }))
+    const srt = '1\n00:00:01,000 --> 00:00:03,000\n幻视任务\n'
+    const videoRow = {
+      id: 'f1',
+      path: 'media/video/ip1/e07.mp4',
+      name: 'e07.mp4',
+      kind: 'video',
+      ip_id: 'ip1',
+      size_bytes: 1,
+      state: 'usable',
+    }
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 1, fileCount: 1 })
+      if (url.includes('/api/library/files')) return jsonResponse({ items: [videoRow], total: 1, counts: { all: 1, video: 1 } })
+      if (url.includes('/api/library/ip/ip1')) {
+        return jsonResponse({
+          ip: { id: 'ip1', title: '幻视任务', kind: 'episode' },
+          materials: [
+            videoRow,
+            {
+              id: 'sub1',
+              path: 'media/subtitles/ip1/chs.srt',
+              kind: 'subtitle',
+              lang: 'chs',
+              size_bytes: 20,
+              state: 'usable',
+              ip_id: 'ip1',
+              role: 'subtitle',
+            },
+          ],
+        })
+      }
+      if (url.includes('/api/media/file') && url.includes('subtitles')) {
+        return {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () => new TextEncoder().encode(srt).buffer,
+        } as Response
+      }
+      return jsonResponse({ items: [] })
+    })
+    renderAt('/library?view=byFile')
+    await waitFor(() =>
+      expect(screen.getByTestId('library.table-library').querySelectorAll('tbody tr').length).toBe(1),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+
+    const track = await waitFor(() => {
+      const el = document.querySelector('video track') as HTMLTrackElement | null
+      expect(el).not.toBeNull()
+      return el as HTMLTrackElement
+    })
+    expect(track.getAttribute('label')).toBe('简体中文')
+    expect(track.getAttribute('srclang')).toBe('zh-CN')
+    expect(track.getAttribute('src')).toBe('blob:subtitle-vtt')
+    expect(createUrl).toHaveBeenCalledTimes(1)
+    expect(callsTo(fetchMock, '/api/media/file').some((call) => String(call[0]).includes('subtitles'))).toBe(true)
+
+    const trackBtn = await screen.findByRole('button', { name: '简体中文' })
+    expect(trackBtn).toHaveClass('on')
+    fireEvent.click(screen.getByRole('button', { name: '字幕：关' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '字幕：关' })).toHaveClass('on'))
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '简体中文' })).toHaveClass('on'))
+  }, 20000)
+
+  it('默认 DTS 音轨不支持时提示并切换到 AAC：视频仍播原文件，audio 轨挂 m4a 源，可切换音轨', async () => {
+    const videoRow = {
+      id: 'f1',
+      path: 'media/video/ip1/e29.mkv',
+      name: 'e29.mkv',
+      kind: 'video',
+      ip_id: 'ip1',
+      size_bytes: 1,
+      state: 'usable',
+    }
+    const prepareCalls: unknown[] = []
+    stubFetch((url, init) => {
+      if (url.includes('/api/config/resource-root')) return jsonResponse({ ok: true })
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 0, fileCount: 1 })
+      if (url.includes('/api/library/files')) return jsonResponse({ items: [videoRow], total: 1, counts: { all: 1, video: 1 } })
+      if (url.includes('/api/media/audio-tracks')) {
+        return jsonResponse({
+          mode: 'external',
+          defaultTrack: 3,
+          tracks: [
+            { index: 1, codec: 'dts', channels: 6, language: 'chi', default: true, supported: false },
+            { index: 2, codec: 'eac3', channels: 6, language: 'chi', default: false, supported: false },
+            { index: 3, codec: 'aac', channels: 6, language: 'chi', default: false, supported: true },
+            { index: 4, codec: 'aac', channels: 2, language: 'chi', default: false, supported: true },
+          ],
+        })
+      }
+      if (url.includes('/api/media/audio-track') && init?.method === 'POST') {
+        prepareCalls.push(JSON.parse(String(init.body ?? '{}')))
+        return jsonResponse({ state: 'ready', key: 'abcdefabcdefabcdefabcdef', url: '/api/media/audio-file?key=abcdefabcdefabcdefabcdef' })
+      }
+      if (url.includes('/api/library/ip/ip1')) return jsonResponse({ ip: { id: 'ip1' }, materials: [videoRow] })
+      return jsonResponse({ items: [] })
+    })
+    renderAt('/library?view=byFile')
+    await waitFor(() =>
+      expect(screen.getByTestId('library.table-library').querySelectorAll('tbody tr').length).toBe(1),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    const video = await screen.findByTestId('library.player-video')
+    expect(video.getAttribute('src')).toBe('/api/media/file?path=media%2Fvideo%2Fip1%2Fe29.mkv&token=t0ken')
+
+    const audio = await screen.findByTestId('library.player-audio-track')
+    await waitFor(() =>
+      expect(audio.getAttribute('src')).toBe('/api/media/audio-file?key=abcdefabcdefabcdefabcdef&token=t0ken'),
+    )
+    expect(prepareCalls[0]).toEqual({ path: 'media/video/ip1/e29.mkv', track: 3 })
+    const hint = await screen.findByTestId('library.player-audio-hint')
+    expect(hint.textContent).toContain('默认音轨 DTS 内置播放器不支持')
+    expect(hint.textContent).toContain('已切换到 AAC')
+
+    const trackButtons = document.querySelectorAll('[data-audio-track]')
+    expect(trackButtons.length).toBe(4)
+    fireEvent.click(screen.getByRole('button', { name: /#4 AAC 2\.0/ }))
+    await waitFor(() => expect(prepareCalls.length).toBe(2))
+    expect(prepareCalls[1]).toEqual({ path: 'media/video/ip1/e29.mkv', track: 4 })
+  }, 20000)
 })
 
 describe('删除确认流与 modal 键盘', () => {
@@ -775,6 +937,85 @@ describe('DeepSeek 同步入口与原著行', () => {
     const call = callsTo(fetchMock, '/api/library/deepseek-sync/start-selected')[0]
     expect(JSON.parse(String((call as [RequestInfo, RequestInit])[1]?.body))).toEqual({ ipIds: ['ip1', 'ip2'] })
     await waitFor(() => expect(screen.getByTestId('ip-sync.stub')).toBeInTheDocument())
+  })
+
+  it('每个 IP 行可单独下载字幕：POST subtitle-jobs { ipIds } 并提示已下载绑定', async () => {
+    const ips = [{ id: 'ip1', kind: 'movie', title: '九门', year: 2026, updated_at: 1 }]
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: false })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 1, fileCount: 1 })
+      if (url.includes('/api/library/ips')) return jsonResponse({ items: ips, total: 1, counts: { all: 1 } })
+      if (url.includes('/api/crawler/subtitle-jobs')) {
+        return jsonResponse({
+          created: 1,
+          skipped: 0,
+          items: [{ ipId: 'ip1', state: 'queued', jobId: 'j1' }],
+          outcomes: [{ jobId: 'j1', state: 'done', verdict: 'bound', score: 40 }],
+          paused: null,
+        })
+      }
+      return jsonResponse({ items: [], total: 0, counts: {} })
+    })
+    renderAt('/library')
+    const btn = await waitFor(() => {
+      const el = document.querySelector('[data-subtitle-ip="ip1"]') as HTMLElement | null
+      expect(el).not.toBeNull()
+      return el as HTMLElement
+    })
+    fireEvent.click(btn)
+    await waitFor(() => expect(callsTo(fetchMock, '/api/crawler/subtitle-jobs')).toHaveLength(1))
+    const call = callsTo(fetchMock, '/api/crawler/subtitle-jobs')[0]
+    expect(JSON.parse(String((call as [RequestInfo, RequestInit])[1]?.body))).toEqual({ ipIds: ['ip1'] })
+    expect(await screen.findByText('已下载并绑定 1 条字幕')).toBeInTheDocument()
+  })
+
+  it('勾选多个 IP 后可批量下载字幕：确认后 POST subtitle-jobs { ipIds }', async () => {
+    const ips = [
+      { id: 'ip1', kind: 'movie', title: '九门', year: 2026, updated_at: 1 },
+      { id: 'ip2', kind: 'movie', title: '神龙教', year: 2025, updated_at: 1 },
+    ]
+    const fetchMock = stubFetch((url) => {
+      if (url.includes('/api/config')) return jsonResponse({ resourceRoot: 'D:/media' })
+      if (url.includes('/api/settings/deepseek')) return jsonResponse({ configured: false })
+      if (url.includes('/api/library/summary')) return jsonResponse({ usedBytes: 1, reclaimableBytes: 0, ipCount: 2, fileCount: 2 })
+      if (url.includes('/api/library/ips')) return jsonResponse({ items: ips, total: 2, counts: { all: 2 } })
+      if (url.includes('/api/crawler/subtitle-jobs')) {
+        return jsonResponse({
+          created: 2,
+          skipped: 0,
+          items: [
+            { ipId: 'ip1', state: 'queued', jobId: 'j1' },
+            { ipId: 'ip2', state: 'queued', jobId: 'j2' },
+          ],
+          outcomes: [
+            { jobId: 'j1', state: 'done', verdict: 'bound', score: 40 },
+            { jobId: 'j2', state: 'done', verdict: 'bound', score: 40 },
+          ],
+          paused: null,
+        })
+      }
+      return jsonResponse({ items: [], total: 0, counts: {} })
+    })
+    renderAt('/library')
+    const table = await waitFor(() => {
+      const el = screen.getByTestId('library.table-library')
+      expect(el.querySelector('tbody input[type="checkbox"]')).not.toBeNull()
+      return el
+    })
+    const boxes = table.querySelectorAll('tbody input[type="checkbox"]')
+    fireEvent.click(boxes[0] as HTMLInputElement)
+    fireEvent.click(boxes[1] as HTMLInputElement)
+    await waitFor(() => expect(screen.getByTestId('library.selection-text')).toHaveTextContent('已选 2 项'))
+
+    fireEvent.click(screen.getByTestId('library.subtitle-selected'))
+    expect(await screen.findByText('下载字幕（批量）')).toBeInTheDocument()
+    expect(callsTo(fetchMock, '/api/crawler/subtitle-jobs')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: '开始下载' }))
+    await waitFor(() => expect(callsTo(fetchMock, '/api/crawler/subtitle-jobs')).toHaveLength(1))
+    const call = callsTo(fetchMock, '/api/crawler/subtitle-jobs')[0]
+    expect(JSON.parse(String((call as [RequestInfo, RequestInit])[1]?.body))).toEqual({ ipIds: ['ip1', 'ip2'] })
+    expect(await screen.findByText('已下载并绑定 2 条字幕')).toBeInTheDocument()
   })
 
   it('IP 抽屉：带原著渲染标题/作者，可打开所在目录，无原著显示暂无', async () => {

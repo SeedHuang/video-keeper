@@ -37,6 +37,8 @@ export interface SidecarOptions {
   dryRunTimeoutMs?: number
   /** browser 配方的渲染通道：不注入时按 `KEEPER_RENDER_ENDPOINT` / `KEEPER_RENDER_TOKEN` 打主进程渲染桥 */
   render?: RenderLike
+  /** 字幕离线模拟源；缺省读环境变量 KEEPER_SUBTITLE_MOCK=1 */
+  subtitleMock?: boolean
 }
 
 export interface Sidecar {
@@ -185,7 +187,7 @@ export async function createSidecar(opts: SidecarOptions): Promise<Sidecar> {
     validateRoute(engine),
     ...jobRoutes(engine),
     ...resultRoutes(),
-    ...subtitleJobRoutes({ libraryDb: opts.libraryDb }),
+    ...subtitleJobRoutes({ libraryDb: opts.libraryDb, fetch: opts.fetch, mock: opts.subtitleMock }),
     healthRoute(opts.version ?? SIDECAR_VERSION),
     shutdownRoute(() => void stop()),
   ]

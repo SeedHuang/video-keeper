@@ -47,6 +47,8 @@ export interface HarnessOptions {
   dryRunTimeoutMs?: number
   /** browser 配方走 fake 桥：注入后不真打渲染桥、不真起 Electron */
   render?: RenderLike
+  /** 字幕离线模拟源 */
+  subtitleMock?: boolean
 }
 
 /** fetch 规范禁止访问的端口：系统分配撞上时换一个 */
@@ -79,6 +81,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
       sleep: opts.sleep ?? (async () => {}),
       dryRunTimeoutMs: opts.dryRunTimeoutMs,
       render: opts.render,
+      subtitleMock: opts.subtitleMock,
     })
   let sidecar = await makeSidecar()
   for (let attempt = 0; attempt < 5 && BLOCKED_PORTS.has(sidecar.port); attempt += 1) {

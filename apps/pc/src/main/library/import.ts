@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import type { RepackageProgress } from '../media/repackage.ts'
 import { fileHash } from '../sync/hash.ts'
 import { bindAll } from './bind.ts'
 import { scanAll } from './scan.ts'
@@ -44,7 +45,7 @@ export interface ImportFileState {
   reason: string | null
 }
 
-export type ImportPhase = 'copying' | 'indexing' | 'probing' | 'done' | 'canceled' | 'failed'
+export type ImportPhase = 'copying' | 'indexing' | 'probing' | 'repackaging' | 'done' | 'canceled' | 'failed'
 
 export interface ImportTaskState {
   id: string
@@ -56,6 +57,16 @@ export interface ImportTaskState {
   error: string | null
   /** 探测阶段失败只记录在这里，不把整批导入标失败 */
   probeError: string | null
+  /** 重封装阶段失败只记录在这里，文件与索引保留，下次启动/下次批次继续 */
+  repackError: string | null
+  /** 重封装进度 0-100；未进入该阶段为 null */
+  repackPercent: number | null
+  /** 已重封装完成的文件数 */
+  repackDone: number
+  /** 本批待重封装文件数 */
+  repackTotal: number
+  /** 当前正在重封装的文件（相对资源根路径） */
+  repackPath: string | null
   startedAt: number
   finishedAt: number | null
 }
@@ -69,6 +80,8 @@ export interface ImportServiceOptions {
   deviceId?: string
   /** 导入完成后的探测；缺省不动（单测可控） */
   probe?: () => Promise<unknown>
+  /** 探测后的重封装阶段（无可播音轨的视频加 AAC 轨）；缺省不动（单测可控） */
+  repackage?: (onProgress?: (progress: RepackageProgress) => void) => Promise<unknown>
   /** 可注入：单测模拟慢复制 / 取消 */
   hashFile?: (absPath: string) => Promise<string>
   copyImpl?: (source: string, part: string, onChunk: (n: number) => void, isCanceled: () => boolean) => Promise<boolean>
@@ -149,6 +162,7 @@ export class ImportService {
   private readonly newId: () => string
   private readonly deviceId: string
   private readonly probe: (() => Promise<unknown>) | null
+  private readonly repackage: ((onProgress?: (progress: RepackageProgress) => void) => Promise<unknown>) | null
   private readonly hashFile: (absPath: string) => Promise<string>
   private readonly copy: NonNullable<ImportServiceOptions['copyImpl']>
   private readonly tasks: ImportTaskState[] = []
@@ -163,6 +177,7 @@ export class ImportService {
     this.newId = options.newId ?? (() => randomUUID())
     this.deviceId = options.deviceId ?? 'local-pc'
     this.probe = options.probe ?? null
+    this.repackage = options.repackage ?? null
     this.hashFile = options.hashFile ?? ((absPath) => fileHash(absPath))
     this.copy = options.copyImpl ?? copyFileStream
   }
@@ -208,6 +223,11 @@ export class ImportService {
       scanned: 0,
       error: null,
       probeError: null,
+      repackError: null,
+      repackPercent: null,
+      repackDone: 0,
+      repackTotal: 0,
+      repackPath: null,
       startedAt: this.now(),
       finishedAt: null,
     }
@@ -234,12 +254,13 @@ export class ImportService {
         task.error = 'E_NO_RESOURCE'
         return
       }
+      const sourceHashes = new Map<string, string>()
       for (const file of task.files) {
         if (this.canceled.has(task.id)) {
           file.status = 'canceled'
           continue
         }
-        await this.importOne(task, file, root)
+        await this.importOne(task, file, root, sourceHashes)
       }
 
       const copied = task.files.some((file) => file.status === 'done')
@@ -247,15 +268,13 @@ export class ImportService {
         task.phase = 'indexing'
         this.emit(task)
         task.scanned = scanAll(this.libraryDb, root).files
-        // 行是 scan 之后才有的：这里补 hash，供下次导入做内容去重
+        // 行是 scan 之后才有的：写回源文件 hash，供下次导入内容去重（重封装后其会转成 origin_hash）
         const setHash = this.libraryDb.prepare('UPDATE library_file SET hash = ? WHERE path = ?')
         for (const file of task.files) {
           if (file.status !== 'done' || file.relativePath === null) continue
-          try {
-            setHash.run(await this.hashFile(join(root, ...file.relativePath.split('/'))), file.relativePath)
-          } catch {
-            // hash 只做去重加速，失败不影响导入
-          }
+          const hash = sourceHashes.get(file.relativePath)
+          if (hash === undefined) continue
+          setHash.run(hash, file.relativePath)
         }
         bindAll(this.libraryDb, this.now())
         buildShards(this.libraryDb, root, { deviceId: this.deviceId, now: this.now() })
@@ -267,6 +286,35 @@ export class ImportService {
           } catch (err) {
             // 探测失败只记录，不改整批终态：文件与索引已经成功
             task.probeError = (err as Error).message
+          }
+        }
+        if (this.repackage !== null) {
+          task.phase = 'repackaging'
+          task.repackPercent = 0
+          task.repackDone = 0
+          task.repackTotal = 0
+          task.repackPath = null
+          this.emit(task)
+          try {
+            await this.repackage((progress) => {
+              const done = progress.percent >= 100 ? progress.index : progress.index - 1
+              if (
+                task.repackPercent === progress.overallPercent &&
+                task.repackDone === done &&
+                task.repackTotal === progress.total &&
+                task.repackPath === progress.path
+              ) {
+                return
+              }
+              task.repackPercent = progress.overallPercent
+              task.repackDone = done
+              task.repackTotal = progress.total
+              task.repackPath = progress.path
+              this.emit(task)
+            })
+          } catch (err) {
+            // 重封装失败只记录，不改整批终态：原片与索引保留，下次启动续跑
+            task.repackError = (err as Error).message
           }
         }
       }
@@ -288,7 +336,12 @@ export class ImportService {
     }
   }
 
-  private async importOne(task: ImportTaskState, file: ImportFileState, root: string): Promise<void> {
+  private async importOne(
+    task: ImportTaskState,
+    file: ImportFileState,
+    root: string,
+    sourceHashes: Map<string, string>,
+  ): Promise<void> {
     const dir = mediaDirFor(file.source)
     if (dir === null) {
       file.status = 'skipped'
@@ -315,25 +368,27 @@ export class ImportService {
     const targetName = uniqueName(destDir, file.name)
     const target = join(destDir, targetName)
 
-    // 内容去重：库内同 size 且 hash 相同的文件视为已存在（文件名无关）
-    const sameSize = this.libraryDb
-      .prepare('SELECT path, hash FROM library_file WHERE size_bytes = ? AND hash IS NOT NULL')
-      .all(file.bytes) as { path: string; hash: string }[]
-    if (sameSize.length > 0) {
-      try {
-        const sourceHash = await this.hashFile(file.source)
-        const duplicated = sameSize.some(
-          (row) => row.hash === sourceHash && existsSync(join(root, ...row.path.split('/'))),
-        )
-        if (duplicated) {
-          file.status = 'skipped'
-          file.reason = '库里已有相同文件'
-          file.copied = file.bytes
-          task.copiedBytes += file.bytes
-          return
-        }
-      } catch {
-        // 哈希失败就按普通导入继续，不阻断
+    // 源文件只算一次 hash：既用于内容去重，也写进库（重封装后转为 origin_hash，原片再次上传可识别）
+    let sourceHash: string | null = null
+    try {
+      sourceHash = await this.hashFile(file.source)
+    } catch {
+      // 哈希失败就按普通导入继续，不阻断
+      sourceHash = null
+    }
+
+    // 内容去重：库内当前文件 hash 或重封装前原始 hash 相同即视为已存在（文件名无关）
+    if (sourceHash !== null) {
+      const matches = this.libraryDb
+        .prepare('SELECT path FROM library_file WHERE hash = ? OR origin_hash = ?')
+        .all(sourceHash, sourceHash) as { path: string }[]
+      const duplicated = matches.some((row) => existsSync(join(root, ...row.path.split('/'))))
+      if (duplicated) {
+        file.status = 'skipped'
+        file.reason = '库里已有相同文件'
+        file.copied = file.bytes
+        task.copiedBytes += file.bytes
+        return
       }
     }
 
@@ -359,6 +414,7 @@ export class ImportService {
       renameSync(part, target)
       file.status = 'done'
       file.relativePath = `${dir}/${targetName}`
+      if (sourceHash !== null) sourceHashes.set(file.relativePath, sourceHash)
     } catch (err) {
       rmSync(part, { force: true })
       file.status = 'failed'

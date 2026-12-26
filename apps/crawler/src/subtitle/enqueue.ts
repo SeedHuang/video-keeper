@@ -1,12 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { buildSubtitleSearchTarget } from './search.ts'
 
 /** 「已有中文字幕」= zh / chs / cht（大小写不敏感，S-42） */
 export const CHINESE_SUBTITLE_LANGS = ['zh', 'chs', 'cht'] as const
 /** 抓取落盘目录：`media/subtitles/<ipId>/<lang>.<ext>`（S-50） */
 export const SUBTITLE_LANG_DIR = 'media/subtitles'
 
-export type EnqueueSkipReason = 'local_subtitle' | 'bound_subtitle' | 'embedded_track' | 'not_video' | 'ip_not_found'
+export type EnqueueSkipReason =
+  | 'local_subtitle'
+  | 'bound_subtitle'
+  | 'embedded_track'
+  | 'job_pending'
+  | 'not_video'
+  | 'ip_not_found'
 
 export interface EnqueueItem {
   ipId: string
@@ -168,13 +175,27 @@ export function enqueueSubtitleJobs(ipIds: string[], options: EnqueueOptions): E
       continue
     }
 
-    const query = ip.year === null ? ip.title : `${ip.title} ${ip.year}`
+    const target = buildSubtitleSearchTarget(options.libraryDb, ipId)
+    const query =
+      target?.label && target.label !== '' ? target.label : ip.year === null ? ip.title : `${ip.title} ${ip.year}`
     const hit = detectLocal(options.libraryDb, ipId)
     if (hit !== null) {
       const jobId = newId()
       insert.run(jobId, ipId, provider, query, 'skipped', hit.detail, now)
       result.skipped += 1
       result.items.push({ ipId, state: 'skipped', reason: hit.reason, jobId })
+      continue
+    }
+
+    // 已有排队/执行中的任务时不重复入队，避免连点重复消耗字幕源配额
+    const pending = options.db
+      .prepare(
+        "SELECT id FROM subtitle_job WHERE ip_id = ? AND state IN ('queued', 'running') ORDER BY created_at DESC LIMIT 1",
+      )
+      .get(ipId) as { id: string } | undefined
+    if (pending !== undefined) {
+      result.skipped += 1
+      result.items.push({ ipId, state: 'skipped', reason: 'job_pending', jobId: pending.id })
       continue
     }
 

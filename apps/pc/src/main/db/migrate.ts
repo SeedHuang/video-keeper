@@ -18,6 +18,13 @@ const OPTIONAL_COLUMNS: Record<string, { table: string; column: string; ddl: str
   'library.db': [
     { table: 'library_file', column: 'probe_error', ddl: 'ALTER TABLE library_file ADD COLUMN probe_error TEXT' },
     { table: 'library_file', column: 'lang', ddl: 'ALTER TABLE library_file ADD COLUMN lang TEXT' },
+    { table: 'library_file', column: 'origin_hash', ddl: 'ALTER TABLE library_file ADD COLUMN origin_hash TEXT' },
+    {
+      table: 'library_file',
+      column: 'pack_state',
+      ddl: "ALTER TABLE library_file ADD COLUMN pack_state TEXT NOT NULL DEFAULT 'none'",
+    },
+    { table: 'library_file', column: 'pack_error', ddl: 'ALTER TABLE library_file ADD COLUMN pack_error TEXT' },
   ],
 }
 

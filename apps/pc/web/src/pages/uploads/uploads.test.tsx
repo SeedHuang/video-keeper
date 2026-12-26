@@ -72,4 +72,41 @@ describe('上传中心', () => {
     await settle()
     expect(screen.getByTestId('uploads.empty')).toHaveTextContent('暂无上传任务')
   })
+
+  it('重封装中显示实时进度、当前文件与「当前重封装中」文案', async () => {
+    vi.useFakeTimers()
+    const importTasks = vi.fn(async () => [
+      {
+        id: 't3',
+        phase: 'repackaging',
+        totalBytes: 100,
+        copiedBytes: 100,
+        files: [
+          {
+            source: 'D:/a.mp4',
+            name: 'E07.mp4',
+            status: 'done',
+            bytes: 100,
+            copied: 100,
+            relativePath: 'media/video/E07.mp4',
+            reason: null,
+          },
+        ],
+        scanned: 1,
+        error: null,
+        repackPercent: 45,
+        repackDone: 0,
+        repackTotal: 1,
+        repackPath: 'media/video/E07.mp4',
+      },
+    ])
+    vi.stubGlobal('keeper', { file: { pickFolder: async () => null }, library: { importTasks } })
+    renderUploads()
+    await settle()
+
+    const list = screen.getByTestId('uploads.imports-list')
+    expect(list).toHaveTextContent('重封装中 · 45%')
+    expect(list).toHaveTextContent('（0/1 个） · E07.mp4')
+    expect(screen.getByText(/当前重封装中 1 个 · 45%/)).toBeInTheDocument()
+  })
 })

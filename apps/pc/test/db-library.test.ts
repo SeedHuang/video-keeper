@@ -128,7 +128,7 @@ test('TC-006 migration v4 adds columns and tables', () => {
   const root = mkdtempSync(join(tmpdir(), 'keeper-v4-'))
   ensureDatabases(root)
   const db = new DatabaseSync(join(root, 'library.db'))
-  assert.equal(version(db), 5, 'user_version = 5')
+  assert.equal(version(db), 6, 'user_version = 6')
   assert.deepEqual(
     colsOf(db, 'library_ip').sort(),
     ['content_type', 'id', 'kind', 'shard', 'title', 'updated_at', 'year'].concat([
@@ -141,7 +141,7 @@ test('TC-006 migration v4 adds columns and tables', () => {
     assert.ok(names.includes(t), `缺表 ${t}`)
   }
   const meta = db.prepare("SELECT value FROM library_meta WHERE key = 'schemaVersion'").get() as { value: string }
-  assert.equal(meta.value, '5', 'library_meta.schemaVersion 与 user_version 一致')
+  assert.equal(meta.value, '6', 'library_meta.schemaVersion 与 user_version 一致')
   db.close()
 })
 
@@ -150,7 +150,7 @@ test('TC-007 v3 -> v4 upgrade keeps rows', () => {
   makeV3Fixture(root).close()
   ensureDatabases(root)
   const db = new DatabaseSync(join(root, 'library.db'))
-  assert.equal(version(db), 5)
+  assert.equal(version(db), 6)
   const ids = (db.prepare('SELECT id FROM library_ip ORDER BY id').all() as { id: string }[]).map((r) => r.id)
   assert.deepEqual(ids, ['ip-old-1', 'ip-old-2'], 'no rows lost')
   assert.equal(
@@ -235,8 +235,8 @@ test('TC-010 idempotent open / backup keep 3 / version above target rejects', ()
   db1.close()
   ensureDatabases(root)
   const db2 = new DatabaseSync(join(root, 'library.db'))
-  assert.equal(v1, 5, 'idempotent open: 版本 = 5')
-  assert.equal(version(db2), 5, 'idempotent open: 再打开仍是 5')
+  assert.equal(v1, 6, 'idempotent open: 版本 = 6')
+  assert.equal(version(db2), 6, 'idempotent open: 再打开仍是 6')
   assert.equal(tables(db2).length, t1, 'idempotent open: 表数不变')
   db2.close()
 
@@ -251,7 +251,7 @@ test('TC-010 idempotent open / backup keep 3 / version above target rejects', ()
   // version above target rejects：含库路径与目标版本号
   const high = mkdtempSync(join(tmpdir(), 'keeper-v4-high-'))
   const seed = new DatabaseSync(join(high, 'library.db'))
-  seed.exec('PRAGMA user_version = 6')
+  seed.exec('PRAGMA user_version = 7')
   seed.close()
-  assert.throws(() => ensureDatabases(high), /library\.db.*6.*5|6.*5/, 'version above target rejects')
+  assert.throws(() => ensureDatabases(high), /library\.db.*7.*6|7.*6/, 'version above target rejects')
 })

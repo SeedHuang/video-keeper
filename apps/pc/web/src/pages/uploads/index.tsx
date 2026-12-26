@@ -81,7 +81,9 @@ export default function Uploads() {
           <div>
             <h1>上传中心</h1>
             <div className="meta">
-              {summary.activeCount > 0 ? `当前上传中 ${summary.activeCount} 个 · ${summary.percent}%` : '上传任务与进度'}
+              {summary.activeCount > 0
+                ? `${summary.onlyRepackaging ? '当前重封装中' : '当前上传中'} ${summary.activeCount} 个 · ${summary.percent}%`
+                : '上传任务与进度'}
             </div>
           </div>
           <div className="top-actions">

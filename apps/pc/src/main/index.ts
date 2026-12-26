@@ -17,8 +17,9 @@ import { createRootedBatchHandler, switchLibraryRoot } from './library/root-swit
 import { scanAll } from './library/scan.ts'
 import { buildShards } from './library/shards.ts'
 import { startWatcher, type Watcher } from './library/watch.ts'
-import { resolveFfprobe } from './media/ffprobe.ts'
+import { resolveFfmpeg, resolveFfprobe } from './media/ffprobe.ts'
 import { probePending } from './media/probe.ts'
+import { RepackageService, type RepackageProgressListener } from './media/repackage.ts'
 import { getOrigin } from './sync/meta.ts'
 import { pruneDeletions, recordDeletion, recordRejection } from './sync/service.ts'
 import { resolveDataRoot } from './db/paths.ts'
@@ -108,6 +109,29 @@ app.whenReady().then(async () => {
     const syncDb = new DatabaseSync(join(root, 'sync.db'))
     const config = createConfigService({ root, logger })
     const supervisor = new CrawlerSupervisor({ dataRoot: root, onLog: (line) => logger.info('crawler', { line }) })
+    const ffprobeBin = resolveFfprobe({ repoRoot: process.cwd() })
+    const repackageService = new RepackageService({
+      libraryDb,
+      ffmpegPath: resolveFfmpeg({ repoRoot: process.cwd() }),
+      logger,
+    })
+    // 探测 → 重封装（仅无可播放音轨的视频）→ 重探新文件：启动、切根、导入共用同一串行队列
+    let probeRepackChain: Promise<void> = Promise.resolve()
+    const probeAndRepackage = (mediaRoot: string, onProgress?: RepackageProgressListener): Promise<void> => {
+      const next = probeRepackChain.then(async () => {
+        await probePending(libraryDb as DatabaseSync, { root: mediaRoot, bin: ffprobeBin, logger })
+        const result = await repackageService.runPending(mediaRoot, onProgress)
+        if (result.probeNeeded) {
+          await probePending(libraryDb as DatabaseSync, { root: mediaRoot, bin: ffprobeBin, logger })
+        }
+        if (result.renamed > 0) {
+          bindAll(libraryDb as DatabaseSync, Date.now())
+          buildShards(libraryDb as DatabaseSync, mediaRoot, { deviceId: 'local-pc', now: Date.now() })
+        }
+      })
+      probeRepackChain = next.catch(() => undefined)
+      return next
+    }
     // 导入服务先建：路由要暴露 /api/library/imports 供页面轮询进度
     const importService = new ImportService({
       libraryDb,
@@ -122,9 +146,10 @@ app.whenReady().then(async () => {
       probe: () =>
         probePending(libraryDb as DatabaseSync, {
           root: config.getResourceRoot(),
-          bin: resolveFfprobe({ repoRoot: process.cwd() }),
+          bin: ffprobeBin,
           logger,
         }),
+      repackage: (onProgress) => probeAndRepackage(config.getResourceRoot(), onProgress),
     })
     await startServer({
       port: 7311,
@@ -208,14 +233,16 @@ app.whenReady().then(async () => {
       })
     })
 
-    // 启动即对账一次：扫描 → 绑定 → 分片 → 异步探测
+    // 启动即对账一次：扫描 → 绑定 → 分片 → 异步探测/重封装
     try {
       const mediaRoot = config.getResourceRoot()
+      // 先恢复上次中途退出的重封装状态（packing → pending），再扫描，避免替换后的文件被误判为外部改动
+      repackageService.recoverInterrupted()
       scanAll(libraryDb, mediaRoot, { logger })
       bindAll(libraryDb, Date.now())
       buildShards(libraryDb, mediaRoot, { deviceId: 'local-pc', now: Date.now() })
       watcher = startWatcher(mediaRoot, { logger, onBatch: runBatch })
-      void probePending(libraryDb, { root: mediaRoot, bin: resolveFfprobe({ repoRoot: process.cwd() }), logger })
+      void probeAndRepackage(mediaRoot).catch((err) => logger.warn('探测/重封装失败', { err: String(err) }))
 
       // 每小时对账；标缺失即写删除事件，供手机进待确认
       const reconcileTick = () => {
@@ -255,11 +282,7 @@ app.whenReady().then(async () => {
               now: Date.now(),
             }),
           probePending: (root) => {
-            void probePending(libraryDb as DatabaseSync, {
-              root,
-              bin: resolveFfprobe({ repoRoot: process.cwd() }),
-              logger,
-            })
+            void probeAndRepackage(root).catch((err) => logger.warn('探测/重封装失败', { err: String(err) }))
           },
           startWatcher: (root) => {
             watcher = startWatcher(root, { logger, onBatch: runBatch })

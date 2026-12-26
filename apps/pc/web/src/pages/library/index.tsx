@@ -19,6 +19,14 @@ import {
 } from 'antd'
 import type { InputRef, TableColumnsType } from 'antd'
 import { api, BASE, getToken } from '@/services/api'
+import {
+  decodeSubtitleBytes,
+  subtitleExtOf,
+  subtitleLabel,
+  subtitleLangOf,
+  subtitleSrcLang,
+  toVtt,
+} from './subtitle'
 import { usePolling } from '@/hooks/usePolling'
 import type { KeeperImportTask } from '@/types/keeper'
 import { ACTIVE_PHASES, sameImportTasks, summarizeImportProgress } from '@/pages/uploads/import-center'
@@ -69,6 +77,7 @@ interface CreditRow {
 
 interface IpDetail {
   ip?: {
+    id?: string
     poster?: string | null
     title?: string
     overview?: string | null
@@ -85,6 +94,59 @@ interface IpDetail {
 
 interface PersonDetail {
   works?: Row[]
+}
+
+interface SubtitleEnqueueResp {
+  disabled?: boolean
+  reason?: string
+  created?: number
+  skipped?: number
+  items?: { ipId?: string; state?: string; reason?: string | null }[]
+  outcomes?: { jobId?: string; state?: string; verdict?: string; score?: number; reason?: string }[]
+  paused?: string | null
+  error?: string
+  message?: string
+}
+
+/** 把字幕下载接口结果翻成用户能看懂的一句话 */
+function summarizeSubtitleResponse(body: SubtitleEnqueueResp): { bound: number; text: string } {
+  if (body.disabled === true) {
+    return { bound: 0, text: '尚未配置字幕 token：请到「设置」→「抓取与字幕」填写 assrt token 后重试。' }
+  }
+  if (body.error === 'E_NO_RESOURCE') {
+    return { bound: 0, text: '尚未选择资源目录：请先在概览页选择资源目录后再下载字幕。' }
+  }
+  if (body.error === 'E_PROVIDER_AUTH' || (typeof body.paused === 'string' && body.paused !== '')) {
+    return {
+      bound: 0,
+      text: `字幕源鉴权失败或配额受限：${body.paused ?? body.message ?? '请检查 assrt token 后重试'}`,
+    }
+  }
+  const outcomes = Array.isArray(body.outcomes) ? body.outcomes : []
+  const items = Array.isArray(body.items) ? body.items : []
+  const bound = outcomes.filter((item) => item.verdict === 'bound').length
+  const noMatch = outcomes.filter((item) => item.verdict === 'rejected' || item.state === 'no_match')
+  const failed = outcomes.filter((item) => item.state === 'failed')
+  const retrying = outcomes.filter((item) => item.state === 'queued').length
+  const pending = items.filter((item) => item.state === 'skipped' && item.reason === 'job_pending').length
+  const hasSubtitle = items.filter(
+    (item) => item.state === 'skipped' && (item.reason === 'bound_subtitle' || item.reason === 'local_subtitle'),
+  ).length
+  const embedded = items.filter((item) => item.state === 'skipped' && item.reason === 'embedded_track').length
+  const notVideo = items.filter((item) => item.state === 'rejected' && item.reason === 'not_video').length
+  const missing = items.filter((item) => item.state === 'rejected' && item.reason !== 'not_video').length
+  const parts: string[] = []
+  if (bound > 0) parts.push(`已下载并绑定 ${bound} 条字幕`)
+  if (pending > 0) parts.push(`${pending} 个已在下载队列中`)
+  if (hasSubtitle > 0) parts.push(`${hasSubtitle} 个已有字幕，无需重复下载`)
+  if (embedded > 0) parts.push(`${embedded} 个视频内嵌字幕，无需下载`)
+  if (notVideo > 0) parts.push(`跳过 ${notVideo} 个（非视频作品）`)
+  if (missing > 0) parts.push(`跳过 ${missing} 个（作品已不存在）`)
+  if (noMatch.length > 0) parts.push(`未匹配 ${noMatch.length} 个：${asString(noMatch[0]?.reason)}`)
+  if (failed.length > 0) parts.push(`失败 ${failed.length} 个：${asString(failed[0]?.reason)}`)
+  if (retrying > 0) parts.push(`等待重试 ${retrying} 个`)
+  if (parts.length === 0) return { bound, text: '没有产生字幕下载结果，请稍后重试。' }
+  return { bound, text: parts.join('；') }
 }
 
 interface NoticeState {
@@ -207,11 +269,82 @@ interface PlayingMedia {
   path: string
   title: string
   kind: PlayKind
+  ipId: string
+}
+
+interface PlayerSubtitleTrack {
+  path: string
+  label: string
+  srcLang: string
+  url: string
+}
+
+interface AudioTrackVM {
+  index: number
+  codec: string
+  channels: number | null
+  language: string | null
+  default: boolean
+  supported: boolean
+}
+
+interface AudioTracksResp {
+  mode?: 'direct' | 'external'
+  defaultTrack?: number | null
+  tracks?: AudioTrackVM[]
+}
+
+interface AudioPrepResp {
+  state?: 'preparing' | 'ready' | 'failed'
+  key?: string
+  url?: string
+  progress?: number
+  error?: string
+}
+
+const AUDIO_LANG_LABEL: Record<string, string> = {
+  chi: '中文',
+  zho: '中文',
+  zh: '中文',
+  eng: '英语',
+  en: '英语',
+  jpn: '日语',
+  ja: '日语',
+}
+
+function audioTrackLabel(track: AudioTrackVM, order: number): string {
+  const channel =
+    track.channels === 6 ? '5.1' : track.channels === 2 ? '2.0' : track.channels !== null ? `${track.channels}声道` : ''
+  const lang = AUDIO_LANG_LABEL[(track.language ?? '').toLowerCase()] ?? track.language ?? ''
+  return [`#${order + 1}`, track.codec.toUpperCase(), channel, lang, track.default ? '默认' : '']
+    .filter((part) => part !== '')
+    .join(' ')
+}
+
+function preparedMediaUrl(path: string): string {
+  const token = getToken() ?? ''
+  const separator = path.includes('?') ? '&' : '?'
+  return `${BASE}${path}${separator}token=${encodeURIComponent(token)}`
 }
 
 function PlayModal({ media, onClose }: { media: PlayingMedia; onClose: () => void }) {
   const [error, setError] = useState('')
+  const [audioMode, setAudioMode] = useState<'direct' | 'external'>('direct')
+  const [audioTracks, setAudioTracks] = useState<AudioTrackVM[]>([])
+  const [activeAudioIndex, setActiveAudioIndex] = useState<number | null>(null)
+  const [audioSrc, setAudioSrc] = useState('')
+  const [audioHint, setAudioHint] = useState('')
+  const [audioLoadText, setAudioLoadText] = useState('')
+  const [tracks, setTracks] = useState<PlayerSubtitleTrack[]>([])
+  const [activeSub, setActiveSub] = useState(-1)
+  const [subLoading, setSubLoading] = useState(false)
+  const [subHint, setSubHint] = useState('')
   const mediaRef = useRef<HTMLMediaElement | null>(null)
+  const trackAudioRef = useRef<HTMLAudioElement | null>(null)
+  const audioSeqRef = useRef(0)
+  const audioTimerRef = useRef<number | undefined>(undefined)
+  /** 首次准备音轨时先暂停画面，等音轨就绪后一起自动播放，避免无声播出一大段 */
+  const audioWaitingRef = useRef(false)
 
   useEffect(
     () => () => {
@@ -221,9 +354,294 @@ function PlayModal({ media, onClose }: { media: PlayingMedia; onClose: () => voi
         el.removeAttribute('src')
         el.load()
       }
+      const audio = trackAudioRef.current
+      if (audio !== null) {
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+      }
     },
     [],
   )
+
+  /** 准备（AAC 直接提取、DTS/AC3/EAC3 转 AAC）选中的内置音轨，完成后换上新的 audio 源 */
+  const prepareAudioTrack = useCallback(
+    (track: AudioTrackVM) => {
+      const seq = audioSeqRef.current + 1
+      audioSeqRef.current = seq
+      if (audioTimerRef.current !== undefined) {
+        window.clearTimeout(audioTimerRef.current)
+        audioTimerRef.current = undefined
+      }
+      setActiveAudioIndex(track.index)
+      setAudioLoadText(`正在准备 ${track.codec.toUpperCase()} 音轨…`)
+      const apply = (body: AudioPrepResp) => {
+        if (seq !== audioSeqRef.current) return
+        if (body.state === 'preparing') {
+          const pct = typeof body.progress === 'number' && body.progress > 0 ? ` ${Math.round(body.progress)}%` : ''
+          setAudioLoadText(`正在准备 ${track.codec.toUpperCase()} 音轨…${pct}`)
+          audioTimerRef.current = window.setTimeout(() => void poll(), 600)
+          return
+        }
+        if (body.state === 'ready' && typeof body.url === 'string' && body.url !== '') {
+          setAudioLoadText('')
+          setAudioSrc(preparedMediaUrl(body.url))
+          return
+        }
+        if (body.state === 'failed') {
+          setAudioLoadText('')
+          audioWaitingRef.current = false
+          setError(`音轨准备失败：${body.error ?? '未知原因'}；可尝试切换其他音轨。`)
+          return
+        }
+        setAudioLoadText('')
+      }
+      const poll = async () => {
+        try {
+          const res = await api(
+            `/api/media/audio-track?path=${encodeURIComponent(media.path)}&track=${encodeURIComponent(String(track.index))}`,
+          )
+          if (!res.ok) {
+            setAudioLoadText('')
+            return
+          }
+          apply((await res.json().catch(() => ({}))) as AudioPrepResp)
+        } catch {
+          setAudioLoadText('')
+        }
+      }
+      void (async () => {
+        try {
+          const res = await api('/api/media/audio-track', {
+            method: 'POST',
+            body: JSON.stringify({ path: media.path, track: track.index }),
+          })
+          if (!res.ok) {
+            if (seq === audioSeqRef.current) setAudioLoadText('')
+            return
+          }
+          apply((await res.json().catch(() => ({}))) as AudioPrepResp)
+        } catch {
+          if (seq === audioSeqRef.current) setAudioLoadText('')
+        }
+      })()
+    },
+    [media.path],
+  )
+
+  // 读取视频内置音轨：默认音轨 Chromium 不支持（DTS/EAC3/AC3）时切到可解码音轨并提示用户可切换
+  useEffect(() => {
+    if (media.kind !== 'video') return
+    setAudioMode('direct')
+    setAudioTracks([])
+    setActiveAudioIndex(null)
+    setAudioSrc('')
+    setAudioHint('')
+    setAudioLoadText('')
+    audioWaitingRef.current = false
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await api(`/api/media/audio-tracks?path=${encodeURIComponent(media.path)}`)
+        if (!res.ok) return
+        const body = (await res.json().catch(() => ({}))) as AudioTracksResp
+        if (cancelled) return
+        const list = Array.isArray(body.tracks) ? body.tracks : []
+        if (body.mode !== 'external' || list.length === 0) return
+        const first = list[0]
+        const fallback = list.find((track) => track.index === body.defaultTrack) ?? list.find((track) => track.supported) ?? first
+        if (fallback === undefined) return
+        setAudioMode('external')
+        setAudioTracks(list)
+        audioWaitingRef.current = true
+        if (mediaRef.current !== null && !mediaRef.current.paused) mediaRef.current.pause()
+        if (first !== undefined && !first.supported) {
+          if (fallback.supported && list.some((track) => track.supported)) {
+            setAudioHint(
+              `默认音轨 ${first.codec.toUpperCase()} 内置播放器不支持，已切换到 ${fallback.codec.toUpperCase()} 音轨，可在下方切换`,
+            )
+          } else {
+            setAudioHint(`当前音轨 ${first.codec.toUpperCase()} 内置播放器不支持，已自动转为 AAC 播放`)
+          }
+        }
+        prepareAudioTrack(fallback)
+      } catch {
+        // 读取音轨失败时保持原样直接播放
+      }
+    })()
+    return () => {
+      cancelled = true
+      audioSeqRef.current += 1
+      if (audioTimerRef.current !== undefined) {
+        window.clearTimeout(audioTimerRef.current)
+        audioTimerRef.current = undefined
+      }
+    }
+  }, [media.kind, media.path, prepareAudioTrack])
+
+  // 外部音轨与画面保持同步：播放/暂停/拖动/倍速/音量/静音都镜像到 audio 元素
+  const syncTrackAudio = useCallback(() => {
+    const video = mediaRef.current
+    const audio = trackAudioRef.current
+    if (video === null || audio === null) return
+    if (Number.isFinite(video.currentTime) && Math.abs(audio.currentTime - video.currentTime) > 0.05) {
+      try {
+        audio.currentTime = video.currentTime
+      } catch {
+        // 音频元数据未就绪时忽略，loadedmetadata 后会再同步
+      }
+    }
+    audio.playbackRate = video.playbackRate || 1
+    audio.volume = video.volume
+    audio.muted = video.muted
+    if (!video.paused && !video.ended) void audio.play().catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    if (audioMode !== 'external' || audioSrc === '') return
+    const timer = window.setInterval(() => {
+      const video = mediaRef.current
+      const audio = trackAudioRef.current
+      if (video === null || audio === null || video.paused || video.ended || audio.readyState < 2) return
+      const drift = audio.currentTime - video.currentTime
+      if (Math.abs(drift) > 0.25) {
+        try {
+          audio.currentTime = video.currentTime
+        } catch {
+          // ignore
+        }
+      }
+      if (audio.paused) void audio.play().catch(() => {})
+    }, 500)
+    return () => window.clearInterval(timer)
+  }, [audioMode, audioSrc])
+
+  const onVideoPlay = () => {
+    const video = mediaRef.current
+    if (audioMode === 'external' && audioSrc === '' && audioWaitingRef.current && video !== null) {
+      // 音轨还在准备：先暂停画面，等音轨就绪后再一起自动播放
+      video.pause()
+      return
+    }
+    syncTrackAudio()
+  }
+  const onVideoPause = () => trackAudioRef.current?.pause()
+  const onTrackAudioReady = () => {
+    syncTrackAudio()
+    const video = mediaRef.current
+    if (audioWaitingRef.current) {
+      audioWaitingRef.current = false
+      if (video !== null && video.paused) void video.play().catch(() => {})
+    }
+  }
+  const onVideoSeeked = () => syncTrackAudio()
+  const onVideoRateChange = () => {
+    const video = mediaRef.current
+    const audio = trackAudioRef.current
+    if (video !== null && audio !== null) audio.playbackRate = video.playbackRate || 1
+  }
+  const onVideoVolumeChange = () => {
+    const video = mediaRef.current
+    const audio = trackAudioRef.current
+    if (video !== null && audio !== null) {
+      audio.volume = video.volume
+      audio.muted = video.muted
+    }
+  }
+  const onVideoEnded = () => trackAudioRef.current?.pause()
+
+  // 加载该 IP 绑定的字幕：srt/ass/ssa 在渲染端转成 WebVTT 后挂到 <track>
+  useEffect(() => {
+    if (media.kind !== 'video') return
+    const ipId = media.ipId.trim()
+    if (ipId === '') {
+      setSubHint('未关联作品，无法加载字幕')
+      return
+    }
+    let cancelled = false
+    const urls: string[] = []
+    setSubLoading(true)
+    setSubHint('')
+    void (async () => {
+      try {
+        const detailRes = await api(`/api/library/ip/${encodeURIComponent(ipId)}`)
+        if (!detailRes.ok) {
+          if (!cancelled) setSubHint('字幕加载失败')
+          return
+        }
+        const detail = (await detailRes.json().catch(() => ({}))) as IpDetail
+        const materials = Array.isArray(detail.materials) ? detail.materials : []
+        const subtitles = materials.filter(
+          (material) => asString(material.kind) === 'subtitle' && subtitleExtOf(asString(material.path)) !== '',
+        )
+        if (subtitles.length === 0) {
+          if (!cancelled) setSubHint('未找到字幕，可先在资源页点「下载字幕」')
+          return
+        }
+        if (typeof URL.createObjectURL !== 'function') {
+          if (!cancelled) {
+            setTracks([])
+            setSubHint('当前环境不支持字幕轨显示')
+          }
+          return
+        }
+        const loaded: { path: string; lang: string; url: string }[] = []
+        for (const material of subtitles) {
+          const path = asString(material.path)
+          const res = await api(`/api/media/file?path=${encodeURIComponent(path)}`)
+          if (!res.ok) continue
+          const bytes = await res.arrayBuffer()
+          const vtt = toVtt(path, decodeSubtitleBytes(bytes))
+          const url = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt;charset=utf-8' }))
+          urls.push(url)
+          loaded.push({ path, lang: subtitleLangOf(material.lang, path), url })
+        }
+        if (cancelled) return
+        const counts = new Map<string, number>()
+        for (const item of loaded) counts.set(item.lang, (counts.get(item.lang) ?? 0) + 1)
+        const next = loaded.map((item) => ({
+          path: item.path,
+          label:
+            (counts.get(item.lang) ?? 0) > 1
+              ? `${subtitleLabel(item.lang)} · ${baseName(item.path)}`
+              : subtitleLabel(item.lang),
+          srcLang: subtitleSrcLang(item.lang),
+          url: item.url,
+        }))
+        setTracks(next)
+        setActiveSub(next.length > 0 ? 0 : -1)
+        if (next.length === 0) setSubHint('字幕文件无法读取')
+      } catch {
+        if (!cancelled) setSubHint('字幕加载失败')
+      } finally {
+        if (!cancelled) setSubLoading(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+      for (const url of urls) URL.revokeObjectURL(url)
+    }
+  }, [media.kind, media.ipId, media.path])
+
+  // 切换字幕轨道：Chromium 下直接改 textTracks.mode 才会立即生效
+  useEffect(() => {
+    if (media.kind !== 'video') return
+    const el = mediaRef.current
+    if (el === null || !el.textTracks) return
+    const apply = () => {
+      for (let i = 0; i < el.textTracks.length; i += 1) {
+        const track = el.textTracks[i]
+        if (track !== undefined) track.mode = i === activeSub ? 'showing' : 'disabled'
+      }
+    }
+    apply()
+    el.addEventListener('loadedmetadata', apply)
+    const timer = window.setTimeout(apply, 150)
+    return () => {
+      el.removeEventListener('loadedmetadata', apply)
+      window.clearTimeout(timer)
+    }
+  }, [media.kind, tracks, activeSub])
 
   const onError = () => setError('当前格式无法在应用内播放，请尝试用系统播放器打开。')
 
@@ -253,7 +671,25 @@ function PlayModal({ media, onClose }: { media: PlayingMedia; onClose: () => voi
             autoPlay
             playsInline
             onError={onError}
-          />
+            onPlay={onVideoPlay}
+            onPause={onVideoPause}
+            onSeeking={onVideoSeeked}
+            onSeeked={onVideoSeeked}
+            onRateChange={onVideoRateChange}
+            onVolumeChange={onVideoVolumeChange}
+            onEnded={onVideoEnded}
+          >
+            {tracks.map((track, index) => (
+              <track
+                key={track.path}
+                kind="subtitles"
+                src={track.url}
+                srcLang={track.srcLang}
+                label={track.label}
+                default={index === activeSub}
+              />
+            ))}
+          </video>
         ) : (
           <audio
             data-testid="library.player-audio"
@@ -266,6 +702,80 @@ function PlayModal({ media, onClose }: { media: PlayingMedia; onClose: () => voi
             onError={onError}
           />
         )}
+        {media.kind === 'video' && audioMode === 'external' ? (
+          <audio
+            data-testid="library.player-audio-track"
+            hidden
+            ref={(el) => {
+              trackAudioRef.current = el
+            }}
+            src={audioSrc === '' ? undefined : audioSrc}
+            preload="auto"
+            onLoadedMetadata={onTrackAudioReady}
+            onError={() => {
+              audioWaitingRef.current = false
+              setError('音轨播放失败，可尝试切换其他音轨。')
+            }}
+          />
+        ) : null}
+        {audioMode === 'external' && audioHint !== '' ? (
+          <p className="meta" data-testid="library.player-audio-hint">
+            {audioHint}
+          </p>
+        ) : null}
+        {audioLoadText !== '' ? (
+          <p className="meta" data-testid="library.player-audio-loading">
+            {audioLoadText}
+          </p>
+        ) : null}
+        {media.kind === 'video' && audioMode === 'external' && audioTracks.length > 0 ? (
+          <div className="player-subs" data-testid="library.player-audios">
+            <div className="chips">
+              {audioTracks.map((track, order) => (
+                <button
+                  key={track.index}
+                  type="button"
+                  className={`chip ${activeAudioIndex === track.index ? 'on' : ''}`}
+                  data-audio-track={track.index}
+                  onClick={() => prepareAudioTrack(track)}
+                >
+                  {audioTrackLabel(track, order)}
+                  {track.supported ? '' : '（不支持）'}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {media.kind === 'video' ? (
+          <div className="player-subs" data-testid="library.player-subtitles">
+            <div className="chips">
+              {tracks.length > 0 ? (
+                <button
+                  type="button"
+                  className={`chip ${activeSub < 0 ? 'on' : ''}`}
+                  data-subtitle-off
+                  onClick={() => setActiveSub(-1)}
+                >
+                  字幕：关
+                </button>
+              ) : null}
+              {tracks.map((track, index) => (
+                <button
+                  key={track.path}
+                  type="button"
+                  className={`chip ${activeSub === index ? 'on' : ''}`}
+                  data-subtitle-track={index}
+                  onClick={() => setActiveSub(index)}
+                >
+                  {track.label}
+                </button>
+              ))}
+              {tracks.length === 0 ? (
+                <span className="meta">{subLoading ? '字幕加载中…' : subHint !== '' ? subHint : '无可用字幕'}</span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         <p className="meta">{media.path}</p>
       </div>
     </Modal>
@@ -418,6 +928,7 @@ export default function Library() {
   const [rebuilding, setRebuilding] = useState(false)
   const [deepseekConfigured, setDeepseekConfigured] = useState(false)
   const [syncBusy, setSyncBusy] = useState<'incremental' | 'full' | 'resync' | null>(null)
+  const [subtitleBusy, setSubtitleBusy] = useState<{ ids: string[]; source: 'row' | 'batch' } | null>(null)
   const [importTasks, setImportTasks] = useState<KeeperImportTask[]>([])
   const [modal, setModal] = useState<ModalState | null>(null)
 
@@ -434,11 +945,16 @@ export default function Library() {
   const [personError, setPersonError] = useState('')
   const [playing, setPlaying] = useState<PlayingMedia | null>(null)
 
-  const startPlay = useCallback((row: Row) => {
+  const startPlay = useCallback((row: Row, fallbackIpId = '') => {
     const kind = filePlayKind(row)
     const filePath = asString(row.path)
     if (kind === null || filePath === '') return
-    setPlaying({ path: filePath, title: fileTitle(row), kind })
+    setPlaying({
+      path: filePath,
+      title: fileTitle(row),
+      kind,
+      ipId: asString(row.ip_id) !== '' ? asString(row.ip_id) : fallbackIpId,
+    })
   }, [])
 
   const showToast = useCallback(
@@ -1323,6 +1839,50 @@ export default function Library() {
     }
   }
 
+  async function handleDownloadSubtitles(ipIds: string[], title: string, source: 'row' | 'batch') {
+    if (subtitleBusy !== null) return
+    const ids = [...new Set(ipIds.map((id) => id.trim()).filter((id) => id !== ''))]
+    if (ids.length === 0) {
+      await alertDialog('无法下载字幕', '请先勾选要下载字幕的 IP。')
+      return
+    }
+    if (source === 'batch') {
+      const ok = await confirmDialog({
+        title,
+        message: `将为选中的 ${ids.length} 个 IP 搜索并下载中文字幕，可能写入资源目录并消耗字幕源配额。确认继续？`,
+        okText: '开始下载',
+      })
+      if (!ok) return
+    }
+    setSubtitleBusy({ ids, source })
+    try {
+      const res = await api('/api/crawler/subtitle-jobs', {
+        method: 'POST',
+        body: JSON.stringify({ ipIds: ids }),
+      })
+      const body = (await res.json().catch(() => ({}))) as SubtitleEnqueueResp
+      if (!res.ok) {
+        const msg =
+          body.error === 'E_SIDECAR_DOWN'
+            ? '抓取服务未启动，请稍后重试或重启应用。'
+            : (body.message ?? '字幕下载请求失败，请稍后重试。')
+        await alertDialog('字幕下载失败', msg)
+        return
+      }
+      const summary = summarizeSubtitleResponse(body)
+      if (summary.bound > 0) {
+        showToast(summary.text)
+        void load()
+      } else {
+        await alertDialog('字幕下载结果', summary.text)
+      }
+    } catch {
+      await alertDialog('字幕下载失败', '字幕下载请求没有成功，请稍后重试。')
+    } finally {
+      setSubtitleBusy(null)
+    }
+  }
+
   async function handleDrawerRemove() {
     if (drawerMode !== 'file' || drawerFile === null) return
     const target = asString(drawerFile.path)
@@ -1487,6 +2047,16 @@ export default function Library() {
                   >
                     重新同步
                   </Button>
+                  <Button
+                    size="small"
+                    autoInsertSpace={false}
+                    data-subtitle-ip={ipId}
+                    disabled={subtitleBusy !== null || ipId === ''}
+                    title="搜索并下载该 IP 的中文字幕"
+                    onClick={() => void handleDownloadSubtitles([ipId], `为「${title}」下载字幕`, 'row')}
+                  >
+                    {subtitleBusy?.source === 'row' && subtitleBusy.ids.includes(ipId) ? '下载中…' : '下载字幕'}
+                  </Button>
                 </div>
               )
             },
@@ -1612,7 +2182,7 @@ export default function Library() {
             >
               <span className="upload-indicator-text" data-testid="library.imports-list">
                 {importSummary.activeCount > 0
-                  ? `上传中 ${importSummary.activeCount} 个 · ${importSummary.percent}%`
+                  ? `${importSummary.onlyRepackaging ? '重封装中' : '上传中'} ${importSummary.activeCount} 个 · ${importSummary.percent}%`
                   : importTasks.length > 0
                     ? `上传中心 · ${importTasks.length} 条记录`
                     : '上传中心'}
@@ -1832,6 +2402,18 @@ export default function Library() {
                 {syncBusy === 'resync' ? '同步中…' : '重新同步选中'}
               </Button>
             ) : null}
+            {view === 'byIp' ? (
+              <Button
+                size="small"
+                autoInsertSpace={false}
+                data-testid="library.subtitle-selected"
+                disabled={subtitleBusy !== null || selectedIpIds.length === 0}
+                title="为选中的 IP 搜索并下载中文字幕"
+                onClick={() => void handleDownloadSubtitles(selectedIpIds, '下载字幕（批量）', 'batch')}
+              >
+                {subtitleBusy?.source === 'batch' ? '下载中…' : '下载字幕选中'}
+              </Button>
+            ) : null}
             <Button
               size="small"
               autoInsertSpace={false}
@@ -1995,7 +2577,9 @@ export default function Library() {
                             size="small"
                             autoInsertSpace={false}
                             data-play-material={asString(material.path)}
-                            onClick={() => startPlay(material)}
+                            onClick={() =>
+                              startPlay(material, asString(ipInfo?.id ?? drawerIp?.id))
+                            }
                           >
                             播放
                           </Button>
@@ -2060,7 +2644,7 @@ export default function Library() {
                     size="small"
                     autoInsertSpace={false}
                     data-testid="library.drawer-play"
-                    onClick={() => startPlay(drawerFile)}
+                    onClick={() => startPlay(drawerFile, asString(drawerIp?.id))}
                   >
                     播放
                   </Button>

@@ -16,6 +16,13 @@ export interface KeeperImportTask {
   files: KeeperImportFile[]
   scanned: number
   error: string | null
+  probeError?: string | null
+  repackError?: string | null
+  /** 重封装进度 0-100；未进入该阶段为 null */
+  repackPercent?: number | null
+  repackDone?: number
+  repackTotal?: number
+  repackPath?: string | null
 }
 
 export interface KeeperBridge {

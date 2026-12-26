@@ -72,7 +72,15 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     getRootSwitchError: deps.getRootSwitchError,
   })
   registerSettings(app, { db: deps.db, clock, deepseek, tmdb })
-  registerMedia(app, { db: deps.db, clock, config })
+  registerMedia(app, {
+    db: deps.db,
+    libraryDb,
+    clock,
+    config,
+    audioCacheDir: join(deps.root, 'cache', 'audio-tracks'),
+    ffmpegPath: deps.deepseekSync ? null : resolveFfmpeg({ repoRoot: deps.repoRoot }),
+    logger: deps.logger,
+  })
   const coversDir = join(deps.root, 'cache', 'covers')
   const covers = new CoverService({
     db: libraryDb,

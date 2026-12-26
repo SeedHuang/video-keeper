@@ -161,8 +161,19 @@ CREATE INDEX IF NOT EXISTS idx_lsync_item_run ON library_sync_item(run_id, statu
 UPDATE library_meta SET value = '5' WHERE key = 'schemaVersion';
 `
 
+/** v6：入库音频治理（重封装状态 + 原始视频 hash，用于重复上传去重） */
+const SCHEMA_LIBRARY_V6 = `
+ALTER TABLE library_file ADD COLUMN origin_hash TEXT;
+ALTER TABLE library_file ADD COLUMN pack_state TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE library_file ADD COLUMN pack_error TEXT;
+CREATE INDEX IF NOT EXISTS idx_lfile_pack ON library_file(kind, pack_state);
+CREATE INDEX IF NOT EXISTS idx_lfile_origin_hash ON library_file(origin_hash);
+
+UPDATE library_meta SET value = '6' WHERE key = 'schemaVersion';
+`
+
 export const LIBRARY_CHAIN: MigrationChain = {
-  target: 5,
+  target: 6,
   steps: {
     1: SCHEMA_LIBRARY_V1,
     2: `
@@ -172,5 +183,6 @@ ALTER TABLE library_file ADD COLUMN lang TEXT;
     3: SCHEMA_LIBRARY_V3,
     4: SCHEMA_LIBRARY_V4,
     5: SCHEMA_LIBRARY_V5,
+    6: SCHEMA_LIBRARY_V6,
   },
 }
