@@ -123,7 +123,20 @@ enum class PendingKind { PC_DELETED, UPLOAD_REJECTED }
 
 enum class PendingChoice { DELETE_COPY, KEEP_COPY, SEND_BACK, REUPLOAD, KEEP_NO_UPLOAD }
 
-data class PendingItem(val path: String, val kind: PendingKind)
+data class PendingItem(
+    val path: String,
+    val kind: PendingKind,
+    val sizeBytes: Long = 0,
+    val eventAt: Long = 0,
+)
+
+/** 非同步列表条目：路径、大小、删除时间、来源（phone / pc） */
+data class ExcludedItem(
+    val path: String,
+    val sizeBytes: Long,
+    val deletedAt: Long,
+    val source: String,
+)
 
 data class PendingResolution(
     val deleteLocalFile: Boolean = false,

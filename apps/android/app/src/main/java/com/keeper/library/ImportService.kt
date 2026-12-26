@@ -45,7 +45,12 @@ class ImportService(
 ) {
     private val dao get() = db.importDao()
 
-    suspend fun importFragment(type: FragmentType, version: String, json: String): ImportResult {
+    suspend fun importFragment(
+        type: FragmentType,
+        version: String,
+        json: String,
+        schemaOverride: String? = null,
+    ): ImportResult {
         val root = try {
             JSONObject(json)
         } catch (e: JSONException) {
@@ -53,7 +58,8 @@ class ImportService(
         }
 
         // 版本校验在事务外：未知 / 缺失 / null 一律拒绝，不写半库（TC-044 / Q-9）
-        val schemaRaw = if (root.has("schemaVersion") && !root.isNull("schemaVersion")) root.opt("schemaVersion") else null
+        // PC 真分片把 schemaVersion 放在 meta.json，由同步器通过 schemaOverride 传入；单测仍要求分片自带。
+        val schemaRaw = if (root.has("schemaVersion") && !root.isNull("schemaVersion")) root.opt("schemaVersion") else schemaOverride
         if (schemaRaw !is String || schemaRaw != SUPPORTED_SCHEMA_VERSION) {
             return ImportResult.Rejected(
                 "分片格式版本不受支持：schemaVersion=${schemaRaw?.toString() ?: "缺失"}，需升级 App",
@@ -86,7 +92,11 @@ class ImportService(
                 val nodes = parsed.map { it.entity }
                 val edges = buildEdges(root.optJSONArray("ip_edge") ?: root.optJSONArray("edges"))
                 val castPairs = buildCastPairs(root.optJSONArray("cast_pair"))
-                val materials = buildMaterials(materialsRaw as? JSONArray)
+                val materials = buildMaterials(
+                    merged = materialsRaw as? JSONArray,
+                    pcMaterials = root.optJSONArray("material"),
+                    pcBindings = root.optJSONArray("material_binding"),
+                )
 
                 if (nodes.isNotEmpty()) {
                     dao.insertNodes(nodes)
@@ -184,11 +194,57 @@ class ImportService(
         }
     }
 
-    private fun buildMaterials(array: JSONArray?): List<Pair<MaterialEntity, MaterialBindingEntity>> {
-        if (array == null) return emptyList()
-        return (0 until array.length()).map { index ->
-            val material = array.getJSONObject(index)
+    private fun buildMaterials(
+        merged: JSONArray?,
+        pcMaterials: JSONArray?,
+        pcBindings: JSONArray?,
+    ): List<Pair<MaterialEntity, MaterialBindingEntity>> {
+        if (merged != null) {
+            return (0 until merged.length()).map { index ->
+                val material = merged.getJSONObject(index)
+                val id = material.getString("id")
+                val path = material.getRequiredString("path")
+                val entity = MaterialEntity(
+                    id = id,
+                    kind = material.getString("kind"),
+                    format = material.optString("format", ""),
+                    name = material.optString("name", path.substringAfterLast('/')),
+                    path = path,
+                    sizeBytes = material.optLong("size_bytes", 0L),
+                    durationMs = if (material.has("duration_ms") && !material.isNull("duration_ms")) material.getLong("duration_ms") else null,
+                    hash = material.optString("hash", ""),
+                    lang = material.optStringOrNull("lang"),
+                    isDirector = material.optInt("is_director", 0),
+                    syncState = material.optString("sync_state", "pending"),
+                    createdAt = material.optLong("created_at", 0L),
+                    updatedAt = material.optLong("updated_at", 0L),
+                )
+                val binding = MaterialBindingEntity(
+                    materialId = id,
+                    ipId = material.getRequiredString("ip_id"),
+                    role = material.optString("role", "primary"),
+                    ord = material.optInt("ord", 0),
+                )
+                entity to binding
+            }
+        }
+        // PC 真分片（schemaVersion=2）：material 与 material_binding 分开两张数组
+        if (pcMaterials == null) return emptyList()
+        val bindings = mutableMapOf<String, Triple<String, String, Int>>()
+        if (pcBindings != null) {
+            for (index in 0 until pcBindings.length()) {
+                val row = pcBindings.getJSONObject(index)
+                val materialId = row.optString("material_id", "")
+                val ipId = row.optString("ip_id", "")
+                if (materialId.isNotEmpty() && ipId.isNotEmpty()) {
+                    bindings[materialId] = Triple(ipId, row.optString("role", "primary"), row.optInt("ord", 0))
+                }
+            }
+        }
+        return (0 until pcMaterials.length()).mapNotNull { index ->
+            val material = pcMaterials.getJSONObject(index)
             val id = material.getString("id")
+            val bindingInfo = bindings[id] ?: return@mapNotNull null
             val path = material.getRequiredString("path")
             val entity = MaterialEntity(
                 id = id,
@@ -207,9 +263,9 @@ class ImportService(
             )
             val binding = MaterialBindingEntity(
                 materialId = id,
-                ipId = material.getRequiredString("ip_id"),
-                role = material.optString("role", "primary"),
-                ord = material.optInt("ord", 0),
+                ipId = bindingInfo.first,
+                role = bindingInfo.second,
+                ord = bindingInfo.third,
             )
             entity to binding
         }

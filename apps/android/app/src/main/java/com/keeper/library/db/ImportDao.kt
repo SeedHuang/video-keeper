@@ -23,6 +23,9 @@ interface ImportDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMaterials(rows: List<MaterialEntity>)
 
+    @Query("UPDATE material SET sync_state = :state, updated_at = :now WHERE path = :path")
+    suspend fun setMaterialSyncStateByPath(path: String, state: String, now: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBindings(rows: List<MaterialBindingEntity>)
 

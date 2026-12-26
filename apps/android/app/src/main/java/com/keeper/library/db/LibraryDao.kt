@@ -270,6 +270,23 @@ interface LibraryDao {
             "OR (:scopeClass = 'sound' AND n.content_type IN ('music','audiobook')))"
     }
 
+    /** 存储管理文件列表：只列已同步（synced）物料，按占用大小降序，同大小按名称升序 */
+    @Query(
+        """
+        SELECT m.id AS id, m.name AS name, m.kind AS kind, m.format AS format,
+               m.size_bytes AS sizeBytes, m.duration_ms AS durationMs, m.path AS path,
+               m.lang AS lang, m.created_at AS createdAt, b.ip_id AS ipId, b.role AS role,
+               n.zh_name AS ipTitle, n.kind AS ipKind, n.content_type AS contentType,
+               n.foreign_name AS foreignName
+        FROM material_binding b
+        JOIN material m ON m.id = b.material_id
+        JOIN ip_node n ON n.id = b.ip_id
+        WHERE m.sync_state = 'synced'
+        ORDER BY m.size_bytes DESC, m.name ASC
+        """,
+    )
+    suspend fun storageFiles(): List<StorageFileRow>
+
     @Query("SELECT value FROM library_meta WHERE key = :key")
     suspend fun getMeta(key: String): String?
 

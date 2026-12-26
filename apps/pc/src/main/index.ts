@@ -154,6 +154,7 @@ app.whenReady().then(async () => {
     await startServer({
       port: 7311,
       retries: 3,
+      host: '0.0.0.0',
       logger,
       register: (appInstance) =>
         registerRoutes(appInstance, {

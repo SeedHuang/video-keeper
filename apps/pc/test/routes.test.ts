@@ -99,6 +99,129 @@ test('TC-B3-06 扫码授权后 PC 轮询拿到会话', async () => {
   }
 })
 
+test('TC-P2-GRANT 扫码换许可 → 许可 + 账号密码完成首次登录，许可一次性', async () => {
+  const { root, db } = setup()
+  const s = await startTestServer({ root, db })
+  const base = `http://127.0.0.1:${s.port}`
+  try {
+    const qr = (await (await fetch(`${base}/api/pairing/qr`, { method: 'POST' })).json()) as {
+      grantId: string
+      checkCode: string
+    }
+    const grantRes = await fetch(`${base}/api/auth/grant`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ grantId: qr.grantId, checkCode: qr.checkCode, deviceId: 'phone-a' }),
+    })
+    assert.equal(grantRes.status, 200)
+    const g = (await grantRes.json()) as { grant: string; expiresAt: number }
+    assert.equal(typeof g.grant, 'string')
+    assert.ok(g.expiresAt > Date.now())
+    assert.ok(g.expiresAt - Date.now() <= 15 * 60_000)
+
+    // 同一二维码再次换许可 → E_GRANT_USED
+    const again = await fetch(`${base}/api/auth/grant`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ grantId: qr.grantId, checkCode: qr.checkCode, deviceId: 'phone-a' }),
+    })
+    assert.equal(again.status, 401)
+    assert.deepEqual(await again.json(), { error: 'E_GRANT_USED' })
+
+    // 错密码不消耗许可
+    const wrong = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'bad-pass', grant: g.grant, deviceId: 'phone-a' }),
+    })
+    assert.equal(wrong.status, 401)
+    assert.deepEqual(await wrong.json(), { error: 'E_BAD_CREDENTIAL' })
+
+    const ok = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Passw0rd!', grant: g.grant, deviceId: 'phone-a' }),
+    })
+    assert.equal(ok.status, 200)
+    const session = (await ok.json()) as { token?: string; expiresAt?: number }
+    assert.equal(typeof session.token, 'string')
+
+    // 许可再次使用 → E_GRANT_USED
+    const reused = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Passw0rd!', grant: g.grant, deviceId: 'phone-a' }),
+    })
+    assert.equal(reused.status, 401)
+    assert.deepEqual(await reused.json(), { error: 'E_GRANT_USED' })
+  } finally {
+    await s.close()
+    db.close()
+  }
+})
+
+test('TC-P2-GRANT 许可错误面：错核对码/过期/绑错设备/锁定', async () => {
+  const { root, db } = setup()
+  const s = await startTestServer({ root, db })
+  const base = `http://127.0.0.1:${s.port}`
+  const post = (path: string, body: unknown) =>
+    fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  try {
+    const qr = (await (await post('/api/pairing/qr', {})).json()) as { grantId: string; checkCode: string }
+    const badCode = await post('/api/auth/grant', {
+      grantId: qr.grantId,
+      checkCode: '00',
+      deviceId: 'phone-a',
+    })
+    assert.equal(badCode.status, 401)
+    assert.deepEqual(await badCode.json(), { error: 'E_GRANT_EXPIRED' })
+
+    const g = (await (
+      await post('/api/auth/grant', { grantId: qr.grantId, checkCode: qr.checkCode, deviceId: 'phone-a' })
+    ).json()) as { grant: string; expiresAt: number }
+
+    const wrongDevice = await post('/api/auth/login', {
+      username: 'admin',
+      password: 'Passw0rd!',
+      grant: g.grant,
+      deviceId: 'phone-b',
+    })
+    assert.equal(wrongDevice.status, 401)
+    assert.deepEqual(await wrongDevice.json(), { error: 'E_GRANT_EXPIRED' })
+
+    // 过期许可
+    db.prepare("UPDATE grants SET expires_at = 1 WHERE grant_id = ?").run(g.grant)
+    const expired = await post('/api/auth/login', {
+      username: 'admin',
+      password: 'Passw0rd!',
+      grant: g.grant,
+      deviceId: 'phone-a',
+    })
+    assert.equal(expired.status, 401)
+    assert.deepEqual(await expired.json(), { error: 'E_GRANT_EXPIRED' })
+
+    // 连续错 5 次锁定后，换许可也返回 E_LOCKED
+    for (let i = 0; i < 5; i += 1) await post('/api/auth/login', { username: 'admin', password: 'bad' })
+    const qr2 = (await (await post('/api/pairing/qr', {})).json()) as { grantId: string; checkCode: string }
+    const locked = await post('/api/auth/grant', {
+      grantId: qr2.grantId,
+      checkCode: qr2.checkCode,
+      deviceId: 'phone-a',
+    })
+    assert.equal(locked.status, 423)
+    const lockedBody = (await locked.json()) as { error: string; remainSeconds: number }
+    assert.equal(lockedBody.error, 'E_LOCKED')
+    assert.ok(lockedBody.remainSeconds > 0)
+  } finally {
+    await s.close()
+    db.close()
+  }
+})
+
 test('TC-SET-13 未登录 DELETE /api/crawler/subtitle-token 回 401', async () => {
   const ctx = await setupSecrets()
   try {

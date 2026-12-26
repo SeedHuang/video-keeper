@@ -14,11 +14,13 @@ class SoundDetailViewModel(
     private val library: LibraryService,
     private val player: PlayerController,
     private val ipId: String,
-    private val filePath: String,
+    private val filePath: String? = null,
     val audiobook: Boolean = false,
+    private val uriForPath: (String) -> String = { it },
 ) {
     val store = PageStore<DetailPageData>()
     val state: PageState<DetailPageData> get() = store.state
+    private var mediaPath: String? = null
 
     /** 倍速档位：有声书五档（无 0.5×），音乐六档 */
     val screen: PlayerScreenState = PlayerScreenState(audiobook = audiobook)
@@ -27,7 +29,13 @@ class SoundDetailViewModel(
         store.loading()
         try {
             val detail = library.getDetail(ipId)
-            if (detail == null) store.empty(PageTexts.RECORDS_EMPTY) else store.success(detail)
+            if (detail == null) {
+                store.empty(PageTexts.RECORDS_EMPTY)
+            } else {
+                mediaPath = detail.materials.firstOrNull { it.kind == "audio" || it.kind == "track" }?.path
+                    ?: detail.materials.firstOrNull()?.path
+                store.success(detail)
+            }
         } catch (_: Exception) {
             store.failure()
         }
@@ -35,7 +43,11 @@ class SoundDetailViewModel(
 
     suspend fun play(): OpenResult? {
         val detail = store.lastData ?: return null
-        return player.open(ipId, filePath, detail.hero.title)
+        val uri = filePath ?: run {
+            val path = mediaPath ?: library.getMaterials(ipId).firstOrNull()?.path ?: return null
+            uriForPath(path)
+        }
+        return player.open(ipId, uri, detail.hero.title)
     }
 
     fun selectSpeed(value: Float): Float = player.setSpeed(screen.speed.select(value))

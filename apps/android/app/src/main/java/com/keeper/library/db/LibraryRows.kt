@@ -59,3 +59,22 @@ data class CastRow(
     val role: String?,
     val ord: Int?,
 )
+
+/** 存储管理：已同步物料 × 绑定 IP（按大小降序由服务层排序）；只列 synced 物料 */
+data class StorageFileRow(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val format: String,
+    val sizeBytes: Long,
+    val durationMs: Long?,
+    val path: String,
+    val lang: String?,
+    val createdAt: Long,
+    val ipId: String,
+    val ipTitle: String,
+    val ipKind: String,
+    val contentType: String?,
+    val foreignName: String?,
+    val role: String,
+)

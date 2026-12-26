@@ -1,4 +1,4 @@
-import { createReadStream, mkdirSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import type { DatabaseSync } from 'node:sqlite'
@@ -82,6 +82,45 @@ export function registerSync(app: FastifyInstance, deps: SyncDeps) {
       const r = await hashCached(deps.syncDb, rel, abs, now)
       return r.hash
     })
+  })
+
+  app.get('/sync/library/meta', async (req, reply) => {
+    if (!auth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const root = rootOr(reply)
+    if (!root) return { error: 'E_NO_RESOURCE' }
+    const metaPath = join(root, 'ipinfo', 'data', 'meta.json')
+    if (!existsSync(metaPath)) {
+      return { schemaVersion: '2', dataVersion: 0, shards: {} }
+    }
+    try {
+      return reply.type('application/json').send(readFileSync(metaPath, 'utf8'))
+    } catch {
+      reply.code(404)
+      return { error: 'E_PATH_NOT_FOUND' }
+    }
+  })
+
+  app.get('/sync/library/shard', async (req, reply) => {
+    if (!auth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const root = rootOr(reply)
+    if (!root) return { error: 'E_NO_RESOURCE' }
+    const { name } = (req.query ?? {}) as { name?: string }
+    if (!name || !/^[a-zA-Z0-9_/-]+\.json$/.test(name) || name.includes('..')) {
+      reply.code(400)
+      return { error: 'E_PATH_NOT_ALLOWED', message: '分片名不合法' }
+    }
+    const abs = join(root, 'ipinfo', 'data', ...name.split('/'))
+    if (!existsSync(abs)) {
+      reply.code(404)
+      return { error: 'E_PATH_NOT_FOUND' }
+    }
+    return reply.type('application/json').send(readFileSync(abs, 'utf8'))
   })
 
   app.get('/sync/file', async (req, reply) => {

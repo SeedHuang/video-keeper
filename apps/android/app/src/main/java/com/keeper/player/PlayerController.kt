@@ -52,6 +52,7 @@ interface PlayerEngine {
     fun selectAudioTrack(trackId: String)
     fun release()
     fun addListener(listener: Listener)
+    fun isPlaying(): Boolean = false
 }
 
 /**
@@ -81,6 +82,24 @@ class PlayerController(
 
     /** 构造过几个播放器实例：视频与音频共用时永远是 1（TC-B3-01 的判据） */
     val engineCreations: Int get() = createdCount
+
+    val positionMs: Long get() = engine?.currentPositionMs ?: 0L
+    val durationMs: Long get() = engine?.durationMs ?: 0L
+    val isPlaying: Boolean get() = engine?.isPlaying() ?: false
+
+    private var videoSurface: android.view.SurfaceView? = null
+
+    /** 视频页把 SurfaceView 交给唯一控制器；音频页传 null 清空画面输出 */
+    fun attachVideoSurface(view: android.view.SurfaceView?) {
+        if (videoSurface === view) return
+        videoSurface = view
+        (engine as? Media3Engine)?.attachSurface(view)
+    }
+
+    fun seekTo(positionMs: Long) {
+        val target = clampPosition(positionMs, durationMs)
+        engine?.seekTo(target)
+    }
 
     private val listener = object : PlayerEngine.Listener {
         override fun onReady() {
@@ -120,6 +139,7 @@ class PlayerController(
             createdCount++
             it.addListener(listener)
             engine = it
+            (it as? Media3Engine)?.attachSurface(videoSurface)
         }
         currentIpId = ipId
         currentMediaUri = uri
@@ -200,6 +220,14 @@ class PlayerController(
 internal class Media3Engine(context: Context) : PlayerEngine {
     private val player: ExoPlayer = ExoPlayer.Builder(context).build()
     private var listener: PlayerEngine.Listener? = null
+    private var surface: android.view.SurfaceView? = null
+
+    fun attachSurface(view: android.view.SurfaceView?) {
+        if (surface === view) return
+        surface?.let { player.clearVideoSurfaceView(it) }
+        surface = view
+        view?.let { player.setVideoSurfaceView(it) }
+    }
 
     init {
         PlaybackSessions.attach(player)
@@ -219,6 +247,7 @@ internal class Media3Engine(context: Context) : PlayerEngine {
 
     override val currentPositionMs: Long get() = player.currentPosition
     override val durationMs: Long get() = player.duration.coerceAtLeast(0L)
+    override fun isPlaying(): Boolean = player.isPlaying
 
     override fun setMedia(uri: String, title: String?) {
         val item = MediaItem.Builder()
@@ -251,6 +280,8 @@ internal class Media3Engine(context: Context) : PlayerEngine {
     }
 
     override fun release() {
+        surface?.let { player.clearVideoSurfaceView(it) }
+        surface = null
         PlaybackSessions.detach(player)
         player.release()
     }

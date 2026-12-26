@@ -6,6 +6,8 @@ import { registerHealth } from './health.ts'
 export interface StartOpts {
   port: number
   retries: number
+  /** 监听地址；单测默认回环，桌面端传 `0.0.0.0` 供同一 Wi-Fi 的手机访问受限接口 */
+  host?: string
   logger?: Pick<Logger, 'info' | 'error'>
   register?: (app: FastifyInstance) => void
 }
@@ -22,7 +24,7 @@ export async function startServer(opts: StartOpts): Promise<RunningServer> {
     registerHealth(app)
     opts.register?.(app)
     try {
-      await app.listen({ host: '127.0.0.1', port: opts.port })
+      await app.listen({ host: opts.host ?? '127.0.0.1', port: opts.port })
       const addr = app.server.address()
       const port = typeof addr === 'object' && addr !== null ? addr.port : opts.port
       return { port, close: () => app.close() }

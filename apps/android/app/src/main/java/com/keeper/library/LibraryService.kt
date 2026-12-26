@@ -52,7 +52,8 @@ class LibraryService(
     }
 
     suspend fun browse(scope: String?, tab: String?, sort: String, page: PageQuery): PageResult<CardVM> {
-        val filter = scopeFilter(scope)
+        // 有合法 tab 时按 tab 收窄范围（视频首页 电影/剧集/短视频、音频首页 音乐/专辑/有声书）
+        val filter = if (tab != null && normalizeScope(tab) != "all") scopeFilter(tab) else scopeFilter(scope)
         val limit = if (page.limit <= 0) PageQuery.DEFAULT_PAGE_LIMIT else page.limit
         val offset = if (page.offset < 0) 0 else page.offset
         // 无季剧集的虚拟第 1 季已由 PC 落为真实 season 节点（Q-2），查询层不再合成
@@ -171,6 +172,11 @@ class LibraryService(
     private fun seenKey(scope: String): String = "tabSeenAt:$scope"
 
     suspend fun getMaterials(ipId: String): List<MaterialVM> = playableMaterials(ipId)
+
+    /** 播放记录页 / 首页卡片补标题：只回表一个节点 */
+    suspend fun ipCard(ipId: String): CardVM? = dao.getIp(ipId)?.let {
+        CardVM(id = it.id, title = episodeDisplayTitle(it), poster = it.poster, kind = it.kind)
+    }
 
     /** 首页播放记录：每组最多 `perGroup` 张（默认 2） */
     suspend fun getHomePlayback(perGroup: Int = 2): List<PlaybackGroupVM> {

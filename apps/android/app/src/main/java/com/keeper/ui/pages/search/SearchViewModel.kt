@@ -54,6 +54,24 @@ class SearchViewModel(
         history = search.getHistory(scope)
     }
 
+    suspend fun removeHistory(word: String) {
+        search.removeHistory(word, scope)
+        history = search.getHistory(scope)
+        if (store.state is PageState.Content) {
+            val data = (store.state as PageState.Content<SearchData>).data
+            store.success(data.copy(history = history))
+        }
+    }
+
+    suspend fun clearHistory() {
+        search.clearHistory(scope)
+        history = emptyList()
+        if (store.state is PageState.Content) {
+            val data = (store.state as PageState.Content<SearchData>).data
+            store.success(data.copy(history = history))
+        }
+    }
+
     companion object {
         const val DEBOUNCE_MS = 300L
     }

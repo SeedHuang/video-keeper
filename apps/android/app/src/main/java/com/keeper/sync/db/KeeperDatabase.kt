@@ -3,6 +3,7 @@ package com.keeper.sync.db
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.migration.Migration
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
@@ -46,6 +47,9 @@ data class SyncExcludeEntity(
     val excluded: Boolean,
     val updatedAt: Long,
     val scope: String,
+    val sizeBytes: Long = 0,
+    val deletedAt: Long = 0,
+    val source: String = "phone",
 )
 
 @Entity(tableName = "sync_pending")
@@ -98,6 +102,9 @@ interface SyncDao {
     @Upsert
     suspend fun upsertExclude(row: SyncExcludeEntity)
 
+    @Query("DELETE FROM sync_exclude WHERE path = :path")
+    suspend fun deleteExclude(path: String)
+
     @Query("SELECT * FROM sync_pending ORDER BY detectedAt DESC")
     suspend fun allPending(): List<SyncPendingEntity>
 
@@ -126,9 +133,20 @@ interface SyncDao {
         SyncPendingEntity::class,
         SyncMetaEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class KeeperDatabase : RoomDatabase() {
     abstract fun syncDao(): SyncDao
+
+    companion object {
+        /** 版本 2：排除记录补大小 / 删除时间 / 来源，供非同步列表展示 */
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sync_exclude ADD COLUMN sizeBytes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE sync_exclude ADD COLUMN deletedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE sync_exclude ADD COLUMN source TEXT NOT NULL DEFAULT 'phone'")
+            }
+        }
+    }
 }

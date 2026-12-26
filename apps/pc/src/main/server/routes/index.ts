@@ -53,7 +53,28 @@ export interface RouteDeps {
   deepseekSync?: DeepSeekSyncService
 }
 
+/** 允许局域网内手机访问的接口前缀；其余接口只给本机 PC 端（回环）使用 */
+const LAN_ALLOWED_PATHS = [
+  /^\/api\/health$/,
+  /^\/api\/auth\//,
+  /^\/api\/pairing\//,
+  /^\/api\/pc-login\//,
+  /^\/api\/devices\//,
+  /^\/sync\//,
+]
+
+function isLoopbackIp(ip: string): boolean {
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1'
+}
+
 export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
+  app.addHook('onRequest', async (req, reply) => {
+    if (isLoopbackIp(req.ip)) return
+    const pathname = req.url.split('?')[0] ?? ''
+    if (LAN_ALLOWED_PATHS.some((pattern) => pattern.test(pathname))) return
+    reply.code(403)
+    return reply.send({ error: 'E_PATH_NOT_ALLOWED', message: '仅本机可访问该接口' })
+  })
   const clock = deps.clock ?? systemClock
   const config = deps.config ?? createConfigService({ root: deps.root, logger: deps.logger })
   const deepseek = deps.deepseek ?? new DeepSeekConfig()

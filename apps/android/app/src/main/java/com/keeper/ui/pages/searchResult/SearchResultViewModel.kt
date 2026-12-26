@@ -60,6 +60,11 @@ class SearchResultViewModel(
         }
     }
 
+    /** 结果页内再次搜索时写入历史（与搜索页同口径） */
+    suspend fun remember(word: String) {
+        search.addHistory(word, scope)
+    }
+
     /** 重试：沿用同一个关键词与 scope */
     suspend fun retry(page: PageQuery = PageQuery()) = search(keyword, page)
 }
