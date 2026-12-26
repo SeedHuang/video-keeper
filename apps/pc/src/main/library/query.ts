@@ -126,6 +126,7 @@ export interface LibraryIpRow {
   kind: string
   title: string
   year: number | null
+  poster: string | null
   material_count: number
   size_bytes: number
   duration_seconds: number
@@ -176,6 +177,21 @@ export function formatIpTitle(row: {
   return `${base} · ${episodeTitle}`
 }
 
+/** 库里某个 IP 的最终展示名：单集拼父剧名+季集+单集标题，其余直接用自身标题 */
+export function resolveIpDisplayTitle(db: DatabaseSync, ipId: string): string | null {
+  const row = db.prepare('SELECT id, kind, title, season, episode FROM library_ip WHERE id = ?').get(ipId) as
+    | { id: string; kind: string; title: string; season: number | null; episode: number | null }
+    | undefined
+  if (!row) return null
+  return formatIpTitle({
+    kind: row.kind,
+    title: row.title,
+    season: row.season,
+    episode: row.episode,
+    seriesTitle: row.kind === 'episode' ? resolveSeriesTitle(db, ipId) : null,
+  })
+}
+
 /** 资源页「按作品」：按可播放 IP 叶子节点为主体，物料数与占用由绑定与文件算出，0 物料的孤立叶子也要列出来 */
 export function listIps(db: DatabaseSync, q: IpQueryInput = {}): ListBlock<LibraryIpRow> {
   const page = Math.max(1, q.page ?? 1)
@@ -213,7 +229,7 @@ export function listIps(db: DatabaseSync, q: IpQueryInput = {}): ListBlock<Libra
 
   const rows = db
     .prepare(
-      `SELECT i.id, i.kind, i.title, i.year, i.updated_at, i.season, i.episode,
+      `SELECT i.id, i.kind, i.title, i.year, i.poster, i.updated_at, i.season, i.episode,
               COUNT(b.material_id) AS material_count,
               COALESCE(SUM(f.size_bytes), 0) AS size_bytes,
               COALESCE(SUM(CASE WHEN f.probe_json IS NOT NULL AND json_valid(f.probe_json)
@@ -234,6 +250,13 @@ export function listIps(db: DatabaseSync, q: IpQueryInput = {}): ListBlock<Libra
 
   const items: LibraryIpRow[] = rows.map(({ season, episode, ...row }) => ({
     ...row,
+    poster:
+      row.poster ??
+      (row.kind === 'episode'
+        ? ((fallbackChain(db, row.id, row.kind).find(
+            (r) => typeof r.poster === 'string' && r.poster !== '',
+          )?.poster as string | undefined) ?? null)
+        : null),
     title: formatIpTitle({
       kind: row.kind,
       title: row.title,
@@ -250,6 +273,7 @@ export interface IpOriginDetail {
   id: string
   title: string
   year: number | null
+  overview: string | null
   authors: string[]
 }
 
@@ -263,6 +287,7 @@ export interface IpDetail {
     overview: string | null
     poster: string | null
     airDate: string | null
+    tags: string[]
   } | null
   origin: IpOriginDetail | null
   materials: LibraryFileRow[]
@@ -271,10 +296,10 @@ export interface IpDetail {
 function readOrigin(db: DatabaseSync, ipId: string): IpOriginDetail | null {
   const row = db
     .prepare(
-      `SELECT o.id, o.title, o.year FROM library_edge e JOIN library_ip o ON o.id = e.child_id
+      `SELECT o.id, o.title, o.year, o.overview FROM library_edge e JOIN library_ip o ON o.id = e.child_id
        WHERE e.parent_id = ? AND e.relation = 'ip_origin' AND o.kind = 'origin' LIMIT 1`,
     )
-    .get(ipId) as { id: string; title: string; year: number | null } | undefined
+    .get(ipId) as { id: string; title: string; year: number | null; overview: string | null } | undefined
   if (!row) return null
   const authors = (
     db
@@ -284,7 +309,19 @@ function readOrigin(db: DatabaseSync, ipId: string): IpOriginDetail | null {
       )
       .all(row.id) as { name: string }[]
   ).map((r) => r.name)
-  return { id: row.id, title: row.title, year: row.year, authors }
+  return { id: row.id, title: row.title, year: row.year, overview: row.overview, authors }
+}
+
+/** 读取 IP 自身的标签；没有时由调用方沿回退链找父级 */
+function readTags(db: DatabaseSync, ipId: string): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT t.zh_name AS name FROM library_ip_tag it JOIN library_tag t ON t.id = it.tag_id
+         WHERE it.ip_id = ? ORDER BY it.ord, t.zh_name`,
+      )
+      .all(ipId) as { name: string }[]
+  ).map((r) => r.name)
 }
 
 export function getIpDetail(db: DatabaseSync, ipId: string): IpDetail {
@@ -315,6 +352,11 @@ export function getIpDetail(db: DatabaseSync, ipId: string): IpDetail {
   if (!origin && (kind === 'episode' || kind === 'season') && parents.seriesId) origin = readOrigin(db, parents.seriesId)
   // 音乐 / 有声书叶子自身无原著时沿专辑回退
   if (!origin && (kind === 'music' || kind === 'audiobook') && parents.albumId) origin = readOrigin(db, parents.albumId)
+  let tags: string[] = []
+  for (const row of chain) {
+    tags = readTags(db, String(row.id))
+    if (tags.length > 0) break
+  }
   return {
     ip: {
       id: String(base.id),
@@ -330,7 +372,8 @@ export function getIpDetail(db: DatabaseSync, ipId: string): IpDetail {
       foreignName: (effective('foreign_name') as string | null) ?? null,
       overview: (effective('overview') as string | null) ?? null,
       poster: (effective('poster') as string | null) ?? null,
-      airDate: (base.air_date as string | null) ?? null,
+      airDate: (effective('air_date') as string | null) ?? null,
+      tags,
     },
     origin,
     materials,

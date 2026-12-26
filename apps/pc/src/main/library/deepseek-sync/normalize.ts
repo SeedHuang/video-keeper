@@ -1,4 +1,4 @@
-import { parseMediaName } from '../identity.ts'
+import { analyzeMediaPath } from '../naming/index.ts'
 
 /** 查询标题规范化：NFKC、trim、空白折叠、小写，`%`/`|` 转义避免键分隔冲突 */
 export function normalizeQueryTitle(raw: string): string {
@@ -67,7 +67,33 @@ export function parseSyncKey(key: string): {
   return { target: 'root', title, year, season: null, episode: null }
 }
 
-/** 从文件名线索解析查询对象；季号缺失的集号按虚拟第 1 季，与 bind.ts 一致 */
+export interface PathClue {
+  /** 归一化查询标题（用于同步键） */
+  title: string
+  /** 清洗后的展示标题（保留原始大小写，用于名称列/候选展示） */
+  displayTitle: string
+  year: number | null
+  season: number | null
+  episode: number | null
+  isEpisode: boolean
+}
+
+/** 从文件名/父目录线索解析查询对象；季号缺失的集号按虚拟第 1 季，与 bind.ts 一致 */
+export function clueFromPathDetailed(relPath: string): PathClue {
+  const parsed = analyzeMediaPath(relPath)
+  const rawTitle = parsed.title !== '' ? parsed.title : parsed.baseName
+  const title = normalizeQueryTitle(rawTitle)
+  const isEpisode = parsed.episode !== null
+  return {
+    title,
+    displayTitle: rawTitle.trim(),
+    year: parsed.year,
+    season: isEpisode ? parsed.season ?? 1 : null,
+    episode: parsed.episode,
+    isEpisode,
+  }
+}
+
 export function clueFromPath(relPath: string): {
   title: string
   year: number | null
@@ -75,16 +101,13 @@ export function clueFromPath(relPath: string): {
   episode: number | null
   isEpisode: boolean
 } {
-  const base = relPath.slice(relPath.lastIndexOf('/') + 1)
-  const parsed = parseMediaName(base)
-  const title = normalizeQueryTitle(parsed.title)
-  const isEpisode = parsed.episode !== null
+  const detailed = clueFromPathDetailed(relPath)
   return {
-    title,
-    year: parsed.year,
-    season: isEpisode ? parsed.season ?? 1 : null,
-    episode: parsed.episode,
-    isEpisode,
+    title: detailed.title,
+    year: detailed.year,
+    season: detailed.season,
+    episode: detailed.episode,
+    isEpisode: detailed.isEpisode,
   }
 }
 

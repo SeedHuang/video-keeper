@@ -33,6 +33,10 @@ const DS_ON = {
 interface StubOptions {
   order?: string[]
   config?: () => Response | Promise<Response>
+  configPut?: (body: Json) => Response | Promise<Response>
+  tmdb?: () => Response | Promise<Response>
+  tmdbPut?: (body: Json) => Response | Promise<Response>
+  tmdbDelete?: () => Response | Promise<Response>
   resourceRoot?: (body: Json) => Response | Promise<Response>
   pauseAll?: () => Response | Promise<Response>
   secretsStatus?: () => Response | Promise<Response>
@@ -63,10 +67,14 @@ function stubApi(options: StubOptions = {}) {
         ? options.config()
         : jsonResponse({
             resourceRoot: DEFAULT_ROOT,
-            settings: { resourcePath: DEFAULT_ROOT },
+            settings: { resourcePath: DEFAULT_ROOT, kugouCoverFallback: false },
             configVersion: 1,
             updatedAt: 0,
           })
+    }
+    if (path === '/api/config' && method === 'PUT') {
+      if (options.configPut) return options.configPut(parsed)
+      return jsonResponse({ settings: { resourcePath: DEFAULT_ROOT, ...parsed }, configVersion: 2 })
     }
     if (path === '/api/crawler/jobs/pause-all') {
       return options.pauseAll ? options.pauseAll() : jsonResponse({ ok: true, paused: 0 })
@@ -96,6 +104,16 @@ function stubApi(options: StubOptions = {}) {
     }
     if (path === '/api/settings/deepseek/test' && method === 'POST') {
       return options.deepseekTest ? options.deepseekTest() : jsonResponse({ ok: true, latencyMs: 88 })
+    }
+    if (path === '/api/settings/tmdb' && method === 'GET') {
+      return options.tmdb ? options.tmdb() : jsonResponse({ configured: false, persisted: false })
+    }
+    if (path === '/api/settings/tmdb' && method === 'PUT') {
+      if (options.tmdbPut) return options.tmdbPut(parsed)
+      return jsonResponse({ configured: true, persisted: true })
+    }
+    if (path === '/api/settings/tmdb/key' && method === 'DELETE') {
+      return options.tmdbDelete ? options.tmdbDelete() : jsonResponse({ configured: false, persisted: false })
     }
     return jsonResponse({})
   })
@@ -762,5 +780,44 @@ describe('TC-SET-06 DeepSeek 测试连通结果展示', () => {
     await user.click(screen.getByTestId('settings.deepseek.test'))
     await waitFor(() => expect(screen.getByTestId('settings.deepseek.test-result')).toHaveTextContent('not_configured'))
     expect(screen.getByTestId('settings.deepseek.test-result')).toHaveTextContent('尚未配置 DeepSeek API Key')
+  })
+})
+
+describe('TC-COVER-UI 封面设置', () => {
+  it('TC-COVER-UI 酷狗封面兜底默认关闭；打开后 PUT /api/config 保存并生效', async () => {
+    const apiStub = stubApi({
+      configPut: (body) =>
+        jsonResponse({
+          settings: { resourcePath: DEFAULT_ROOT, kugouCoverFallback: body.kugouCoverFallback === true },
+          configVersion: 2,
+        }),
+    })
+    renderPageOnly()
+    await settle()
+    expect(screen.getByTestId('settings.group-cover')).toBeInTheDocument()
+    const sw = screen.getByTestId('settings.cover.kugou')
+    expect(sw).toHaveAttribute('aria-checked', 'false')
+    const user = userEvent.setup()
+    await user.click(sw)
+    await waitFor(() =>
+      expect(apiStub.callsTo('PUT', '/api/config').some((c) => c.body.kugouCoverFallback === true)).toBe(true),
+    )
+    await waitFor(() => expect(screen.getByTestId('settings.cover.kugou')).toHaveAttribute('aria-checked', 'true'))
+  })
+
+  it('TC-COVER-UI TMDB 读访问令牌：保存走 PUT，不回显明文，状态切为已配置', async () => {
+    const apiStub = stubApi()
+    renderPageOnly()
+    await settle()
+    expect(screen.getByTestId('settings.tmdb.status')).toHaveTextContent('未配置')
+    const user = userEvent.setup()
+    await user.type(screen.getByTestId('settings.tmdb.input'), 'tmdb-read-token-abc')
+    await user.click(screen.getByTestId('settings.tmdb.save'))
+    await waitFor(() =>
+      expect(apiStub.callsTo('PUT', '/api/settings/tmdb').some((c) => c.body.token === 'tmdb-read-token-abc')).toBe(true),
+    )
+    await waitFor(() => expect(screen.getByTestId('settings.tmdb.status')).toHaveTextContent('已配置'))
+    expect(screen.getByTestId('settings.tmdb.input')).toHaveValue('')
+    expect(document.body.textContent).not.toContain('tmdb-read-token-abc')
   })
 })

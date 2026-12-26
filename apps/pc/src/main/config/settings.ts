@@ -12,6 +12,8 @@ export interface PCSettings {
   lockoutMinutes: number
   notifySync: boolean
   notifyCrawl: boolean
+  /** 音乐/有声书封面：iTunes/MusicBrainz 无结果时是否用酷狗兜底（默认关闭） */
+  kugouCoverFallback: boolean
 }
 
 export const DEFAULT_SETTINGS: PCSettings = {
@@ -21,6 +23,7 @@ export const DEFAULT_SETTINGS: PCSettings = {
   lockoutMinutes: 5,
   notifySync: true,
   notifyCrawl: true,
+  kugouCoverFallback: false,
 }
 
 const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof PCSettings)[]

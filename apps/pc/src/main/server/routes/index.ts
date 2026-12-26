@@ -3,10 +3,14 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { systemClock, type Clock } from '../../clock.ts'
 import { DeepSeekConfig } from '../../config/deepseek.ts'
+import { TmdbConfig } from '../../config/tmdb.ts'
 import { createConfigService, type ConfigService } from '../../config/settings.ts'
 import type { Logger } from '../../logging/logger.ts'
 import type { ImportService } from '../../library/import.ts'
+import { CoverService } from '../../library/covers/service.ts'
+import { createWebLookup } from '../../library/deepseek-sync/web-lookup.ts'
 import { DeepSeekSyncService } from '../../library/deepseek-sync/service.ts'
+import { resolveFfmpeg } from '../../media/ffprobe.ts'
 import { registerAccount } from './account.ts'
 import { registerAuth } from './auth.ts'
 import { registerConfigRoutes } from './config.ts'
@@ -41,6 +45,8 @@ export interface RouteDeps {
   importService?: ImportService
   /** DeepSeek 配置：缺省按 `~/.Keeper/deepseek.json` 新建，测试注入临时目录与假 cipher */
   deepseek?: DeepSeekConfig
+  /** TMDB 配置：缺省按 `~/.Keeper/tmdb.json` 新建，测试注入临时目录与假 cipher */
+  tmdb?: TmdbConfig
   /** 最近一次 root 切换失败原因：经 `GET /api/config` 可选回传 */
   getRootSwitchError?: () => string | null
   /** DeepSeek 同步服务：缺省按 libraryDb + deepseek 新建（构造时会做崩溃恢复） */
@@ -51,6 +57,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   const clock = deps.clock ?? systemClock
   const config = deps.config ?? createConfigService({ root: deps.root, logger: deps.logger })
   const deepseek = deps.deepseek ?? new DeepSeekConfig()
+  const tmdb = deps.tmdb ?? new TmdbConfig()
   const libraryDb = deps.libraryDb ?? deps.db
   registerAuth(app, { db: deps.db, clock })
   registerAccount(app, { db: deps.db, clock })
@@ -64,8 +71,9 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     service: config,
     getRootSwitchError: deps.getRootSwitchError,
   })
-  registerSettings(app, { db: deps.db, clock, deepseek })
+  registerSettings(app, { db: deps.db, clock, deepseek, tmdb })
   registerMedia(app, { db: deps.db, clock, config })
+  const coversDir = join(deps.root, 'cache', 'covers')
   registerLibrary(app, {
     db: deps.db,
     libraryDb,
@@ -73,6 +81,7 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     config,
     deviceId: deps.deviceId ?? 'local-pc',
     cacheDir: join(deps.root, 'cache', 'thumbs'),
+    coversDir,
     repoRoot: deps.repoRoot,
   })
   registerSync(app, {
@@ -84,6 +93,22 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     dataRoot: deps.root,
     deviceId: deps.deviceId ?? 'local-pc',
   })
+  const covers = new CoverService({
+    db: libraryDb,
+    coversDir,
+    getResourceRoot: () => {
+      try {
+        return config.getResourceRoot()
+      } catch {
+        return null
+      }
+    },
+    isKugouEnabled: () => config.getSettings().kugouCoverFallback,
+    getTmdbToken: () => tmdb.getToken(),
+    // 仅在默认 DeepSeek 同步服务启用时尝试内嵌封面提取，避免测试注入服务也触发外部进程查找
+    ffmpegPath: deps.deepseekSync ? null : resolveFfmpeg({ repoRoot: deps.repoRoot }),
+    logger: deps.logger,
+  })
   const deepseekSync =
     deps.deepseekSync ??
     new DeepSeekSyncService({
@@ -92,6 +117,19 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
       getResourceRoot: () => config.getResourceRoot(),
       deviceId: deps.deviceId ?? 'local-pc',
       now: () => clock.now(),
+      covers,
+      webLookup: createWebLookup({ getTmdbToken: () => tmdb.getToken() }),
+      webSearch: async ({ query, count, signal }) => {
+        const out = await deepseek.searchWeb({ query, count, signal })
+        if (!out.ok) return []
+        return out.results.map((r) => ({
+          title: r.title,
+          url: r.url,
+          snippet: r.snippet,
+          summary: r.summary,
+          date: r.date,
+        }))
+      },
     })
   registerDeepSeekSync(app, { db: deps.db, clock, service: deepseekSync })
   if (deps.importService) {

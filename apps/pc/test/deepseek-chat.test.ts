@@ -123,3 +123,48 @@ test('TC-DS-CJ3 无 Key 不请求；外部取消 cancelled；超时 timeout；�
   assert.equal(c3.ok, false)
   if (!c3.ok) assert.equal(c3.kind, 'network')
 })
+
+test('TC-DS-CJ7 官方网页搜索接口：/v1/tools/search 请求与结果解析', async () => {
+  const calls: Array<{ url: string; body: Record<string, unknown>; auth: string | undefined }> = []
+  const config = makeConfig((url, init) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>
+    calls.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown>, auth: headers.Authorization })
+    return new Response(
+      JSON.stringify({
+        results: [
+          {
+            title: '《九门》第一集演员表',
+            url: 'https://example.com/jiumen-ep1',
+            snippet: '陈伟霆、应昊茗、刘畅主演',
+            summary: '《九门》第一集主要演员包括陈伟霆、应昊茗、刘畅、王祖一。',
+            content: '',
+            date: '2026-07-31T00:00:00+00:00',
+            site_name: '示例站',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  })
+  const out = await config.searchWeb({ query: '九门 2026 第1集 演员 剧情', count: 3 })
+  assert.equal(out.ok, true)
+  if (out.ok) {
+    assert.equal(out.results.length, 1)
+    assert.equal(out.results[0].title, '《九门》第一集演员表')
+    assert.equal(out.results[0].summary.includes('陈伟霆'), true)
+    assert.equal(out.results[0].siteName, '示例站')
+    assert.equal(JSON.stringify(out).includes(KEY), false, 'Key 不进结果')
+  }
+  assert.equal(calls[0].url, 'https://api.deepseek.com/v1/tools/search')
+  assert.equal(calls[0].auth, `Bearer ${KEY}`)
+  assert.deepEqual(calls[0].body, { query: '九门 2026 第1集 演员 剧情', count: 3, need_content: false })
+
+  const unauthorized = makeConfig(() => new Response('', { status: 401 }))
+  const r401 = await unauthorized.searchWeb({ query: 'x' })
+  assert.equal(r401.ok, false)
+  if (!r401.ok) assert.equal(r401.kind, 'unauthorized')
+  const limited = makeConfig(() => new Response('', { status: 429 }))
+  const r429 = await limited.searchWeb({ query: 'x' })
+  assert.equal(r429.ok, false)
+  if (!r429.ok) assert.equal(r429.kind, 'rate_limited')
+})

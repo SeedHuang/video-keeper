@@ -63,12 +63,24 @@ interface CreditRow {
   person_id?: string
   name?: string
   role?: string
+  character_name?: string | null
+  cast_role?: string | null
 }
 
 interface IpDetail {
+  ip?: {
+    poster?: string | null
+    title?: string
+    overview?: string | null
+    kind?: string
+    year?: number | null
+    foreignName?: string | null
+    airDate?: string | null
+    tags?: string[]
+  } | null
   credits?: CreditRow[]
   materials?: Row[]
-  origin?: { title?: string; year?: number | null; authors?: string[] } | null
+  origin?: { title?: string; year?: number | null; overview?: string | null; authors?: string[] } | null
 }
 
 interface PersonDetail {
@@ -277,9 +289,62 @@ function resolveAbs(root: string, target: string): string {
   return root !== '' ? `${root}\\${target.replace(/\//g, '\\')}` : target
 }
 
-function NameCell({ title, year = null, meta = '' }: { title: string; year?: unknown; meta?: string }) {
-  const yearText = year === null || year === undefined || year === '' ? '' : String(year)
+function CoverImage({ poster, alt, size }: { poster: unknown; alt: string; size: 'thumb' | 'drawer' }) {
+  const posterText = asString(poster)
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    let cancelled = false
+    let objectUrl = ''
+    setSrc('')
+    if (posterText === '') return
+    if (posterText.startsWith('/api/library/cover/')) {
+      void api(posterText)
+        .then(async (res) => {
+          if (!res.ok || cancelled) return
+          const blob = await res.blob().catch(() => null)
+          if (!blob || cancelled) return
+          if (typeof URL.createObjectURL !== 'function') return
+          objectUrl = URL.createObjectURL(blob)
+          setSrc(objectUrl)
+        })
+        .catch(() => {})
+    } else if (/^(https?:)?\/\//.test(posterText) || posterText.startsWith('data:')) {
+      setSrc(posterText)
+    }
+    return () => {
+      cancelled = true
+      if (objectUrl !== '' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(objectUrl)
+    }
+  }, [posterText])
+  if (src === '') return null
   return (
+    <img
+      className={`cover-${size}`}
+      src={src}
+      alt={alt === '' ? '封面' : alt}
+      data-testid={`cover.${size}`}
+      style={
+        size === 'thumb'
+          ? { width: 36, height: 48, objectFit: 'cover', borderRadius: 4, marginRight: 10, flexShrink: 0 }
+          : { width: 120, height: 160, objectFit: 'cover', borderRadius: 6, marginBottom: 10 }
+      }
+    />
+  )
+}
+
+function NameCell({
+  title,
+  year = null,
+  meta = '',
+  poster = null,
+}: {
+  title: string
+  year?: unknown
+  meta?: string
+  poster?: unknown
+}) {
+  const yearText = year === null || year === undefined || year === '' ? '' : String(year)
+  const text = (
     <>
       <div className="name">
         {title}
@@ -287,6 +352,13 @@ function NameCell({ title, year = null, meta = '' }: { title: string; year?: unk
       </div>
       {meta !== '' ? <div className="meta">{meta}</div> : null}
     </>
+  )
+  if (asString(poster) === '') return text
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+      <CoverImage poster={poster} alt={title} size="thumb" />
+      <div style={{ minWidth: 0 }}>{text}</div>
+    </div>
   )
 }
 
@@ -805,7 +877,7 @@ export default function Library() {
   const showMaterials = drawerMode === 'ip'
   const showWorks = drawerMode === 'person'
   const showActions = drawerMode === 'file' || drawerMode === 'ip'
-  const showOrigin = drawerMode === 'ip' && ipDetail?.origin != null
+  const showOrigin = drawerMode === 'ip'
 
   function changeView(next: View) {
     if (next === view) return
@@ -1276,6 +1348,8 @@ export default function Library() {
 
   const ipCredits = ipDetail?.credits ?? []
   const ipMaterials = ipDetail?.materials ?? []
+  const ipInfo = drawerMode === 'ip' ? (ipDetail?.ip ?? null) : null
+  const ipTags = Array.isArray(ipInfo?.tags) ? ipInfo.tags : []
   const personWorks = personDetail?.works ?? []
 
   const columns: TableColumnsType<Row> =
@@ -1284,7 +1358,9 @@ export default function Library() {
           {
             title: '作品名',
             key: 'title',
-            render: (_: unknown, row: Row) => <NameCell title={asString(row.title)} year={row.year} meta={asString(row.id)} />,
+            render: (_: unknown, row: Row) => (
+              <NameCell title={asString(row.title)} year={row.year} meta={asString(row.id)} poster={row.poster} />
+            ),
           },
           {
             title: '类型',
@@ -1716,9 +1792,33 @@ export default function Library() {
             </div>
             <div className="dsec">
               <h4>信息</h4>
+              {drawerMode === 'ip' && asString(ipDetail?.ip?.poster) !== '' ? (
+                <CoverImage poster={ipDetail?.ip?.poster} alt={drawerTitle} size="drawer" />
+              ) : null}
               <p className="meta" data-testid="library.drawer-meta">
                 {drawerMeta}
               </p>
+              {ipInfo !== null ? (
+                <div data-testid="library.drawer-ip-info" style={{ marginTop: 8 }}>
+                  {ipInfo.year ? <p className="meta">年份：{ipInfo.year}</p> : null}
+                  {asString(ipInfo.foreignName) !== '' ? (
+                    <p className="meta">外文名：{asString(ipInfo.foreignName)}</p>
+                  ) : null}
+                  {asString(ipInfo.airDate) !== '' ? <p className="meta">首播：{asString(ipInfo.airDate)}</p> : null}
+                  {ipTags.length > 0 ? (
+                    <div className="chips" data-testid="library.drawer-tags" style={{ margin: '6px 0' }}>
+                      {ipTags.map((tag) => (
+                        <Tag key={tag}>{tag}</Tag>
+                      ))}
+                    </div>
+                  ) : null}
+                  {asString(ipInfo.overview) !== '' ? (
+                    <p data-testid="library.drawer-overview" style={{ whiteSpace: 'pre-wrap' }}>
+                      {asString(ipInfo.overview)}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
             <div className="dsec" data-testid="library.sec-credits" hidden={!showCredits}>
               <h4>人物</h4>
@@ -1738,6 +1838,9 @@ export default function Library() {
                       >
                         <Tag>{ROLE_LABEL[asString(credit.role)] ?? asString(credit.role)}</Tag>
                         <span>{asString(credit.name)}</span>
+                        {asString(credit.character_name) !== '' ? (
+                          <span className="meta">饰 {asString(credit.character_name)}</span>
+                        ) : null}
                         <Button
                           type="link"
                           danger
@@ -1808,7 +1911,10 @@ export default function Library() {
                       {asString(ipDetail.origin.title)}
                       {ipDetail.origin.year ? ` (${ipDetail.origin.year})` : ''}
                     </div>
-                    <div className="meta">{(ipDetail.origin.authors ?? []).join(' / ')}</div>
+                    <div className="meta">作者：{(ipDetail.origin.authors ?? []).join(' / ') || '未知'}</div>
+                    {asString(ipDetail.origin.overview) !== '' ? (
+                      <p className="meta">{asString(ipDetail.origin.overview)}</p>
+                    ) : null}
                   </>
                 ) : (
                   <p className="meta">暂无原著信息</p>

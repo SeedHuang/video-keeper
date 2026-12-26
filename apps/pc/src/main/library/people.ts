@@ -29,6 +29,10 @@ export interface PersonCredit {
   name: string
   role: CreditRole
   is_character: number
+  /** 出演角色名（role='actor' 时来自 library_credit.character_name） */
+  character_name?: string | null
+  /** 出演定位：lead / supporting / guest / cameo / self / narrator */
+  cast_role?: string | null
 }
 
 export interface PersonWork {
@@ -143,7 +147,7 @@ export function rebuildCastPairs(db: DatabaseSync): void {
 export function getIpCredits(db: DatabaseSync, ipId: string): PersonCredit[] {
   return db
     .prepare(
-      `SELECT p.id AS person_id, p.name, c.role, p.is_character
+      `SELECT p.id AS person_id, p.name, c.role, p.is_character, c.character_name, c.cast_role
        FROM library_credit c JOIN library_person p ON p.id = c.person_id
        WHERE c.ip_id = ?
        ORDER BY c.ord, p.name`,
@@ -284,7 +288,7 @@ export function getEffectiveCredits(db: DatabaseSync, ipId: string): PersonCredi
     if (inherited.length > 0) out.push(...inherited)
   }
   for (const role of ['director', 'actor'] as const) {
-    const hasOwn = own.some((c) => (role === 'actor' ? c.role === 'actor' : c.role === role))
+    const hasOwn = own.some((c) => (role === 'actor' ? c.role === 'actor' || c.role === 'character' : c.role === role))
     if (hasOwn) continue
     const parentIds = isAlbumLeaf ? [...chain, parents.albumId as string] : chain
     for (const parentId of parentIds) {

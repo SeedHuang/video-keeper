@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveIpParents } from '../hierarchy.ts'
-import { PLAYABLE_IP_KINDS } from '../query.ts'
+import { formatIpTitle, PLAYABLE_IP_KINDS } from '../query.ts'
 import {
-  clueFromPath,
+  clueFromPathDetailed,
   isGarbageTitle,
   syncEpisodeKey,
   syncRootKey,
@@ -152,7 +152,13 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
     const epSync = mappedEp ?? byKey.get(epKey) ?? null
     ensure({
       key: epKey,
-      label: row.title,
+      label: formatIpTitle({
+        kind: 'episode',
+        title: row.title,
+        season: row.season ?? 1,
+        episode: row.episode ?? 1,
+        seriesTitle,
+      }),
       title: seriesTitle,
       year: seriesYear,
       season: row.season ?? 1,
@@ -177,7 +183,7 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
     [...items.values()].some((i) => isEpisodeKey(i.key) && i.key.startsWith(`episode|${item.key}|`))
 
   for (const file of unbound) {
-    const clue = clueFromPath(file.path)
+    const clue = clueFromPathDetailed(file.path)
     const base = file.path.slice(file.path.lastIndexOf('/') + 1)
     if (isGarbageTitle(clue.title)) {
       ensure({
@@ -191,9 +197,18 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
       continue
     }
     const title = unescapeQueryTitle(clue.title)
+    const displayTitle = clue.displayTitle !== '' ? clue.displayTitle : title
+    const episodeLabel = (season: number | null, episode: number | null): string =>
+      formatIpTitle({
+        kind: 'episode',
+        title: displayTitle,
+        season: season ?? 1,
+        episode: episode ?? 1,
+        seriesTitle: displayTitle,
+      })
     const rootKey = syncRootKey(clue.title, clue.year)
     if (clue.isEpisode) {
-      ensure({ key: rootKey, label: title, title, year: clue.year })
+      ensure({ key: rootKey, label: displayTitle, title, year: clue.year })
       const epKey = syncEpisodeKey(rootKey, clue.season, clue.episode)
       const existingEp = items.get(epKey)
       if (existingEp) {
@@ -203,7 +218,7 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
       } else {
         ensure({
           key: epKey,
-          label: base,
+          label: episodeLabel(clue.season, clue.episode),
           title,
           year: clue.year,
           season: clue.season,
@@ -226,7 +241,7 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
       const epKey = syncEpisodeKey(rootKey, 1, 1)
       const ep = ensure({
         key: epKey,
-        label: base,
+        label: episodeLabel(1, 1),
         title,
         year: clue.year,
         season: 1,
@@ -238,7 +253,7 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
       if (ep.ipId !== null) ep.action = 'rebind'
       continue
     }
-    const item = ensure({ key: rootKey, label: base, title, year: clue.year })
+    const item = ensure({ key: rootKey, label: displayTitle, title, year: clue.year })
     item.sourcePaths.push(file.path)
     item.materialIds.push(file.id)
   }
@@ -270,7 +285,13 @@ export function buildPlan(db: DatabaseSync, mode: SyncMode): PlanSummary {
       }
       continue
     }
-    if (sync.kind === 'unknown' || sync.status === 'skipped') items.delete(item.key)
+    // 全量：上次判为 unknown 的对象重新进入分类（可用于恢复误判）；其余 skipped 仍跳过
+    if (sync.kind === 'unknown') {
+      item.kind = null
+      if (!isEpisodeKey(item.key)) item.detailKind = null
+      continue
+    }
+    if (sync.status === 'skipped') items.delete(item.key)
   }
 
   const all = [...items.values()]

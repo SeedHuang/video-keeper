@@ -16,10 +16,146 @@ import {
   type DetailKind,
   type DetailRequestItem,
   type ParsedDetail,
+  type WebCandidate,
+  type WebSearchResult,
 } from './prompts.ts'
+import type { WebLookup } from './web-lookup.ts'
 import { buildShards } from '../shards.ts'
+import { COVER_KINDS } from '../covers/service.ts'
+import { resolveIpParents } from '../hierarchy.ts'
+import { computeGroupId, normalizeTitle } from '../identity.ts'
+import { resolveIpDisplayTitle } from '../query.ts'
 
 export const SYNC_SCHEMA_VERSION = 1
+
+/** 支持联网预查候选的作品根类型（豆瓣/TMDB 以影视为主） */
+const WEB_LOOKUP_KINDS = new Set<DetailKind>(['movie', 'tvseries', 'shortVideo'])
+
+const webToCandidate = (web: WebCandidate): Candidate => ({
+  title: web.title,
+  foreignName: web.foreignName,
+  year: web.year,
+  type: web.type,
+  overview: web.overview,
+})
+
+/** 按对象类型生成网页搜索请求词 */
+function buildWebSearchQuery(base: DetailRequestItem, kind: DetailKind): string {
+  const name = base.name.trim()
+  const year = base.year !== null && base.year !== undefined ? ` ${base.year}` : ''
+  switch (kind) {
+    case 'episode': {
+      const season = (base.season ?? 1) > 1 ? `第${base.season}季 ` : ''
+      return `${name}${year} ${season}第${base.episode ?? 1}集 演员 角色 剧情`
+    }
+    case 'tvseries':
+      return `${name}${year} 电视剧 演员表 角色 导演 原著 作者 简介`
+    case 'movie':
+      return `${name}${year} 电影 演员表 角色 导演 原著 作者 简介`
+    case 'shortVideo':
+      return `${name}${year} 短片 演员表 角色 导演 原著 作者 简介`
+    case 'music':
+      return `${name}${year} 歌曲 歌手 专辑 作词 作曲`
+    case 'audiobook':
+      return `${name}${year} 有声书 原著 作者 演播`
+    default:
+      return `${name}${year}`.trim()
+  }
+}
+
+/** 剧集根的网页资料兜底成单集可落库的数据：单集专属资料缺失时至少保留剧集的导演/演员/标签 */
+function episodeFallbackData(web: WebCandidate): DetailData {
+  const data: DetailData = {}
+  if (web.directors && web.directors.length > 0) data.directors = web.directors
+  if (web.cast && web.cast.length > 0) {
+    data.cast = web.cast.map((actor) => ({ actor, character: null, role: 'supporting' }))
+  }
+  if (web.tags && web.tags.length > 0) data.tags = web.tags
+  return data
+}
+
+/** 从联网候选里挑与当前结果最匹配的一条（先同年份，再同标题，否则用第一条） */
+function pickWebFacts(web: WebCandidate[], data: DetailData | null, kind: DetailKind): WebCandidate | undefined {
+  if (web.length === 0) return undefined
+  if (kind !== 'episode' && data?.year !== undefined) {
+    const sameYear = web.find((c) => c.year === data.year)
+    if (sameYear !== undefined) return sameYear
+  }
+  if (data?.zhName) {
+    const norm = normalizeTitle(data.zhName)
+    const sameTitle = web.find((c) => normalizeTitle(c.title) === norm)
+    if (sameTitle !== undefined) return sameTitle
+  }
+  return web[0]
+}
+
+/** 模型返回 ok 但漏了演员/导演/标签等字段时，用联网查到的真实资料补齐（不覆盖模型已给出的值） */
+function fillFromWeb(data: DetailData, web: WebCandidate, kind: DetailKind): DetailData {
+  const next: DetailData = { ...data }
+  if ((!next.directors || next.directors.length === 0) && web.directors && web.directors.length > 0) {
+    next.directors = [...web.directors]
+  }
+  if ((!next.cast || next.cast.length === 0) && web.cast && web.cast.length > 0) {
+    next.cast = web.cast.map((actor) => ({ actor, character: null, role: 'supporting' }))
+  }
+  if ((!next.tags || next.tags.length === 0) && web.tags && web.tags.length > 0) {
+    next.tags = [...web.tags]
+  }
+  if (kind !== 'episode') {
+    if (!next.overview && web.overview) next.overview = web.overview
+    if (!next.foreignName && web.foreignName) next.foreignName = web.foreignName
+    if (next.year === undefined && web.year !== null) next.year = web.year ?? undefined
+    if (!next.poster && web.poster) next.poster = web.poster
+  }
+  return next
+}
+
+/** 模型仍判 ambiguous / not_found 时，用联网查到的真实候选/网页搜索摘要兜底 */
+function mergeWebCandidates(
+  parsed: ParsedDetail,
+  web: WebCandidate[] | undefined,
+  kind: DetailKind,
+  webResults?: WebSearchResult[],
+): ParsedDetail {
+  if (parsed.status === 'ok') {
+    if (!web || web.length === 0) return parsed
+    const facts = pickWebFacts(web, parsed.data, kind)
+    if (facts === undefined) return parsed
+    return { ...parsed, data: fillFromWeb(parsed.data ?? {}, facts, kind) }
+  }
+  if (parsed.status === 'not_found') {
+    if (kind === 'episode') {
+      if (web && web.length > 0) {
+        const top = web.find((c) => c.directors?.length || c.cast?.length || c.tags?.length) ?? web[0]
+        return { key: parsed.key, status: 'ok', data: episodeFallbackData(top), candidates: [], error: null }
+      }
+      const firstText = webResults?.find((r) => r.summary !== '' || r.snippet !== '')
+      if (firstText) {
+        return {
+          key: parsed.key,
+          status: 'ok',
+          data: { overview: (firstText.summary || firstText.snippet).slice(0, 500) },
+          candidates: [],
+          error: null,
+        }
+      }
+      return parsed
+    }
+    if (!web || web.length === 0) return parsed
+    return { key: parsed.key, status: 'ambiguous', data: null, candidates: web.map(webToCandidate).slice(0, 8), error: null }
+  }
+  if (!web || web.length === 0) return parsed
+  if (parsed.status !== 'ambiguous') return parsed
+  const seen = new Set<string>()
+  const merged: Candidate[] = []
+  for (const candidate of [...web.map(webToCandidate), ...parsed.candidates]) {
+    const key = `${normalizeTitle(candidate.title)}|${candidate.year ?? ''}|${candidate.type}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push(candidate)
+  }
+  return { ...parsed, candidates: merged.slice(0, 10) }
+}
 
 export interface SyncRunVM {
   id: string
@@ -104,6 +240,12 @@ export interface DeepSeekSyncDeps {
   now?: () => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
   shardWrite?: (path: string, value: unknown) => void
+  /** 封面解析：音乐/有声书详情写入成功后调用（可失败，不影响同步结果） */
+  covers?: { resolveForIp: (ipId: string) => Promise<unknown> }
+  /** 查详情前先联网找候选（豆瓣/TMDB）；未注入或查不到时回退模型自身知识 */
+  webLookup?: WebLookup
+  /** DeepSeek 官方网页搜索接口；结果作为 webResults 交给模型提取事实 */
+  webSearch?: (input: { query: string; count?: number; signal?: AbortSignal }) => Promise<WebSearchResult[]>
 }
 
 interface RunRow {
@@ -208,6 +350,7 @@ const sameCandidate = (a: Candidate, b: Candidate): boolean =>
   (a.overview ?? null) === (b.overview ?? null)
 
 interface ItemPatch {
+  label?: string
   kind?: string | null
   stage?: string
   status?: string
@@ -224,6 +367,9 @@ export class DeepSeekSyncService {
   private running: string | null = null
   private runTask: Promise<void> | null = null
   private lastWrote = false
+  private coverTargets: Map<string, string> | null = null
+  /** 本轮已成功的根对象有效标题/年份：供后续同作品单集查询复用 */
+  private readonly rootResolved = new Map<string, { title: string; year: number | null }>()
   /** 服务级唯一客户端：run 与 choose 共享，保证任意相邻请求由同一 client 落实最小间隔 */
   private readonly client: DeepSeekClient
   /** 服务级串行队列：任意时刻最多 1 个在途请求 */
@@ -431,6 +577,8 @@ export class DeepSeekSyncService {
     let wrote = false
     let stop: 'none' | 'cancelled' | 'unauthorized' | 'limit' = 'none'
     this.lastWrote = false
+    this.coverTargets = new Map()
+    this.rootResolved.clear()
     try {
       const now = this.now()
       for (const item of planItems) {
@@ -457,11 +605,23 @@ export class DeepSeekSyncService {
       // 阶段一：分类未缓存 kind 的根对象
       const rootKind = new Map<string, ClassifyType>()
       for (const item of planItems) if (item.kind) rootKind.set(item.key, item.kind)
+      // 同名分集线索：告诉分类模型该根对象存在哪些集，避免剧集根仅因缺年份被误判 unknown
+      const episodeHints = new Map<string, string[]>()
+      for (const it of planItems) {
+        if (!it.key.startsWith('episode|')) continue
+        const rootKey = resolveEpisodeRootKey(it.key)
+        if (!rootKey) continue
+        const code = `S${String(it.season ?? 1).padStart(2, '0')}E${String(it.episode ?? 1).padStart(2, '0')}`
+        const codes = episodeHints.get(rootKey) ?? []
+        if (!codes.includes(code)) codes.push(code)
+        episodeHints.set(rootKey, codes)
+      }
+      for (const codes of episodeHints.values()) codes.sort()
       const toClassify = planItems.filter((it) => it.action === 'sync' && !it.key.startsWith('episode|') && it.kind === null)
       for (const batch of chunk([...toClassify].sort(byKey), 20)) {
         if (stop !== 'none') break
         for (const it of batch) this.updateItem(runId, it.key, { status: 'classifying', stage: 'classify' })
-        const res = await this.classifyWithSplit(runId, batch, signal)
+        const res = await this.classifyWithSplit(runId, batch, signal, episodeHints)
         if ('stop' in res) {
           stop = res.stop
           break
@@ -518,11 +678,29 @@ export class DeepSeekSyncService {
           list.push(it)
           groups.set(groupKey, list)
         }
-        const ordered = [...groups.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+        // 先作品根、再单集：根详情成功后，单集复用根的有效标题/年份与确定的季集坐标
+        const ordered = [...groups.entries()].sort((a, b) => {
+          const aEpisode = a[0].startsWith('episode|') ? 1 : 0
+          const bEpisode = b[0].startsWith('episode|') ? 1 : 0
+          if (aEpisode !== bEpisode) return aEpisode - bEpisode
+          return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0
+        })
         outer: for (const [, group] of ordered) {
           const kind: DetailKind = group[0].key.startsWith('episode|') ? 'episode' : (group[0].detailKind as DetailKind)
           for (const batch of chunk([...group].sort(byKey), 5)) {
             if (stop !== 'none') break outer
+            if (kind === 'episode') {
+              const rootKey = resolveEpisodeRootKey(batch[0].key) ?? batch[0].key
+              const rootSync = db.prepare('SELECT status FROM library_deepseek_sync WHERE key = ?').get(rootKey) as
+                | { status: string }
+                | undefined
+              // 作品根未确定（候选未选/失败）：单集不再各自提问或制造重复候选
+              if (rootSync && (rootSync.status === 'ambiguous' || rootSync.status === 'failed')) {
+                this.failBatch(runId, batch, 'E_ROOT_UNRESOLVED')
+                this.refreshCounts(runId)
+                continue
+              }
+            }
             for (const it of batch) this.updateItem(runId, it.key, { status: 'querying', stage: 'detail' })
             const r = await this.detailWithSplit(runId, kind, batch, signal)
             if (r !== 'ok') {
@@ -549,6 +727,16 @@ export class DeepSeekSyncService {
         error = 'E_REQUEST_LIMIT'
       }
       if (this.lastWrote || wrote) {
+        // 先补封面再重建分片；封面失败不影响同步结果
+        if (this.deps.covers && this.coverTargets && this.coverTargets.size > 0) {
+          for (const ipId of this.coverTargets.keys()) {
+            try {
+              await this.deps.covers.resolveForIp(ipId)
+            } catch {
+              // 封面源异常忽略
+            }
+          }
+        }
         try {
           this.rebuildShards()
         } catch {
@@ -567,6 +755,7 @@ export class DeepSeekSyncService {
       )
       this.client.setMaxRequests(null)
       this.lastWrote = false
+      this.coverTargets = null
     }
   }
 
@@ -574,10 +763,23 @@ export class DeepSeekSyncService {
     runId: string,
     batch: PlanItem[],
     signal: AbortSignal,
+    episodeHints: Map<string, string[]>,
   ): Promise<{ kinds: Record<string, ClassifyType> } | { stop: 'cancelled' | 'unauthorized' | 'limit' }> {
     const keys = batch.map((i) => i.key)
     const req = buildClassifyRequest(
-      batch.map((it) => ({ key: it.key, name: it.label, year: it.year, hint: it.year === null ? 'file' : 'video' })),
+      batch.map((it) => {
+        const path = it.sourcePaths[0]
+        const file = path ? path.slice(path.lastIndexOf('/') + 1) : undefined
+        const episodes = episodeHints.get(it.key)
+        return {
+          key: it.key,
+          name: it.label,
+          year: it.year,
+          hint: episodes && episodes.length > 0 ? 'series' : it.year === null ? 'file' : 'video',
+          ...(file ? { file } : {}),
+          ...(episodes && episodes.length > 0 ? { episodes } : {}),
+        }
+      }),
     )
     const out = await this.enqueueRequest(signal, () =>
       this.client.requestParsed<Record<string, ClassifyType>>(
@@ -604,9 +806,9 @@ export class DeepSeekSyncService {
     }
     if (out.kind === 'split' && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2)
-      const left = await this.classifyWithSplit(runId, batch.slice(0, mid), signal)
+      const left = await this.classifyWithSplit(runId, batch.slice(0, mid), signal, episodeHints)
       if ('stop' in left) return left
-      const right = await this.classifyWithSplit(runId, batch.slice(mid), signal)
+      const right = await this.classifyWithSplit(runId, batch.slice(mid), signal, episodeHints)
       if ('stop' in right) return right
       return { kinds: { ...left.kinds, ...right.kinds } }
     }
@@ -621,21 +823,79 @@ export class DeepSeekSyncService {
     signal: AbortSignal,
   ): Promise<'ok' | 'cancelled' | 'unauthorized' | 'limit'> {
     const keys = batch.map((i) => i.key)
-    const req = buildDetailRequest(kind, batch.map((it) => this.toDetailRequestItem(it)))
-    const out = await this.enqueueRequest(signal, () =>
-      this.client.requestParsed<ParsedDetail[]>(
-        req,
-        (content) => {
-          const p = parseDetailResponse(content, keys, () => kind)
-          return p.ok ? { ok: true, value: p.items } : { ok: false }
-        },
-        signal,
-      ),
+    const requestItems: DetailRequestItem[] = []
+    const webByKey = new Map<string, WebCandidate[]>()
+    const webResultsByKey = new Map<string, WebSearchResult[]>()
+    for (const it of batch) {
+      const base = this.toDetailRequestItem(it)
+      const lookupEnabled = WEB_LOOKUP_KINDS.has(kind) || kind === 'episode'
+      const lookupPromise =
+        this.deps.webLookup && lookupEnabled
+          ? this.deps.webLookup({
+              name: base.name,
+              year: base.year,
+              kind,
+              season: base.season ?? null,
+              episode: base.episode ?? null,
+              signal,
+            }).catch(() => [])
+          : Promise.resolve([])
+      const query = buildWebSearchQuery(base, kind)
+      const searchPromise = this.deps.webSearch
+        ? this.deps.webSearch({ query, count: 3, signal })
+            .then((results) =>
+              results.slice(0, 3).map((r) => ({
+                title: r.title,
+                url: r.url,
+                snippet: r.snippet.slice(0, 200),
+                summary: r.summary.slice(0, 600),
+                date: r.date ?? null,
+              })),
+            )
+            .catch(() => [])
+        : Promise.resolve([])
+      const [found, searched] = await Promise.all([lookupPromise, searchPromise])
+      if (found.length > 0) {
+        base.webCandidates = found
+        webByKey.set(it.key, found)
+      }
+      const usefulResults = searched.filter((r) => r.summary !== '' || r.snippet !== '' || r.title !== '')
+      if (usefulResults.length > 0) {
+        base.webResults = usefulResults
+        webResultsByKey.set(it.key, usefulResults)
+      }
+      requestItems.push(base)
+    }
+    const req = buildDetailRequest(kind, requestItems)
+    const parseContent = (content: string) => {
+      const p = parseDetailResponse(content, keys, () => kind)
+      return p.ok ? { ok: true as const, value: p.items } : { ok: false as const }
+    }
+    let out = await this.enqueueRequest(signal, () =>
+      this.client.requestParsed<ParsedDetail[]>(req, parseContent, signal),
     )
+    if (!out.ok && out.kind === 'split' && batch.length === 1 && req.maxTokens < 8192) {
+      // 单条批次无法再拆：放大 token 预算重试一次，处理输出被截断或首次 JSON 不合法
+      const retryReq = {
+        ...req,
+        maxTokens: Math.min(8192, Math.max(req.maxTokens * 2, 3200)),
+        system: `${req.system} 输出必须是一个严格合法的 JSON 对象，字段精简，不得输出 Markdown 或解释文字。`,
+      }
+      out = await this.enqueueRequest(signal, () =>
+        this.client.requestParsed<ParsedDetail[]>(retryReq, parseContent, signal),
+      )
+    }
     if (out.ok) {
       for (const parsed of out.value) {
         const item = batch.find((b) => b.key === parsed.key)
-        if (item) this.applyParsed(runId, item, kind, parsed)
+        if (item) {
+          this.applyParsed(
+            runId,
+            item,
+            kind,
+            mergeWebCandidates(parsed, webByKey.get(item.key), kind, webResultsByKey.get(item.key)),
+          )
+        }
       }
       return 'ok'
     }
@@ -662,12 +922,45 @@ export class DeepSeekSyncService {
   }
 
   private toDetailRequestItem(it: PlanItem): DetailRequestItem {
-    const base: DetailRequestItem = { key: it.key, name: it.title || it.label, year: it.year }
     if (it.key.startsWith('episode|')) {
-      base.season = it.season ?? 1
-      base.episode = it.episode ?? 1
+      const root = this.rootInfoForEpisode(it)
+      return {
+        key: it.key,
+        name: root.title,
+        year: root.year,
+        season: it.season ?? 1,
+        episode: it.episode ?? 1,
+      }
     }
-    return base
+    return { key: it.key, name: it.title || it.label, year: it.year }
+  }
+
+  /** 单集查询/落库复用所属作品根的有效标题与年份：本轮根结果 → 库中父剧行 → 键解析回退 */
+  private rootInfoForEpisode(it: PlanItem): { title: string; year: number | null; rootKey: string } {
+    const rootKey = resolveEpisodeRootKey(it.key) ?? it.key
+    const resolved = this.rootResolved.get(rootKey)
+    if (resolved) return { title: resolved.title, year: resolved.year, rootKey }
+    const parsed = parseSyncKey(rootKey)
+    const db = this.deps.db
+    try {
+      let seriesId: string | null = null
+      if (it.ipId) {
+        const parents = resolveIpParents(db, it.ipId)
+        seriesId = parents.seriesId ?? parents.seasonId ?? null
+      }
+      if (seriesId === null) {
+        seriesId = computeGroupId('tvseries', '', normalizeTitle(parsed.title))
+      }
+      const row = db.prepare('SELECT title, year FROM library_ip WHERE id = ?').get(seriesId) as
+        | { title: string; year: number | null }
+        | undefined
+      if (row && row.title.trim() !== '') {
+        return { title: row.title, year: row.year ?? parsed.year, rootKey }
+      }
+    } catch {
+      // 查询失败时回退键解析
+    }
+    return { title: parsed.title, year: parsed.year, rootKey }
   }
 
   private applyParsed(
@@ -702,12 +995,26 @@ export class DeepSeekSyncService {
 
   private commitSuccess(runId: string, item: PlanItem, kind: DetailKind, data: DetailData): void {
     try {
-      this.writeSuccess(item, kind, data)
+      const ipId = this.writeSuccess(item, kind, data)
+      if (COVER_KINDS.has(kind) && this.coverTargets) {
+        this.coverTargets.set(ipId, kind)
+      }
+      if (!item.key.startsWith('episode|')) {
+        const row = this.deps.db.prepare('SELECT title, year FROM library_ip WHERE id = ?').get(ipId) as
+          | { title: string; year: number | null }
+          | undefined
+        this.rootResolved.set(item.key, {
+          title: (row?.title ?? '').trim() !== '' ? row!.title : data.zhName?.trim() || item.title,
+          year: row?.year ?? data.year ?? item.year,
+        })
+      }
+      const label = resolveIpDisplayTitle(this.deps.db, ipId)
       this.updateItem(runId, item.key, {
         status: 'success',
         stage: 'done',
         kind: kind === 'episode' ? 'episode' : kind,
         error: null,
+        ...(label !== null ? { label } : {}),
       })
     } catch {
       this.failItem(runId, item, kind, 'E_WRITE_FAILED')
@@ -715,15 +1022,17 @@ export class DeepSeekSyncService {
   }
 
   /** 在调用方事务外完成：写 IP/绑定/同步记录（BEGIN…COMMIT 内部自包） */
-  private writeSuccess(item: PlanItem, kind: DetailKind, data: DetailData): void {
+  private writeSuccess(item: PlanItem, kind: DetailKind, data: DetailData): string {
     const db = this.deps.db
     const now = this.now()
+    let ipId: string
     db.exec('BEGIN')
     try {
-      const ipId = this.resolveTargetIpId(item, kind, now)
+      ipId = this.resolveTargetIpId(item, kind, now)
       applyDetailResult(db, { ipId, kind, data, now })
       if (kind === 'tvseries' && item.materialIds.length > 0) {
         const parsed = parseSyncKey(item.key)
+        // 层级 ID 始终用键里的稳定作品名作锚点；模型改写后的标题只更新展示字段，避免另建同名新剧根
         const epId = ensureEpisodeIp(db, { seriesTitle: parsed.title, seriesYear: parsed.year, season: 1, episode: 1, now })
         for (const materialId of item.materialIds) bindMaterial(db, materialId, epId, now)
       } else {
@@ -736,6 +1045,7 @@ export class DeepSeekSyncService {
     }
     this.lastWrote = true
     this.writeSyncRow({ key: item.key, ipId: item.ipId, kind: kind === 'episode' ? 'tvseries' : kind, status: 'success', now })
+    return ipId
   }
 
   private resolveTargetIpId(item: PlanItem, kind: DetailKind, now: number): string {
@@ -743,11 +1053,12 @@ export class DeepSeekSyncService {
     const parsed = parseSyncKey(item.key)
     let id: string
     if (kind === 'episode') {
+      // ID 锚点用键解析出的作品名/年份；查询请求里才使用根解析后的有效标题/年份
       id = ensureEpisodeIp(this.deps.db, {
         seriesTitle: parsed.title,
         seriesYear: parsed.year,
-        season: parsed.season ?? 1,
-        episode: parsed.episode ?? 1,
+        season: item.season ?? parsed.season ?? 1,
+        episode: item.episode ?? parsed.episode ?? 1,
         now,
       })
     } else if (kind === 'tvseries') {
@@ -815,8 +1126,11 @@ export class DeepSeekSyncService {
         sourcePaths,
       }
       const signal = new AbortController().signal
+      const rootInfo = kind === 'episode' ? this.rootInfoForEpisode(item) : null
+      const requestName = rootInfo?.title ?? parsed.title
+      const requestYear = rootInfo !== null ? rootInfo.year : parsed.year
       const req = buildDetailRequest(kind, [
-        { key, name: parsed.title, year: parsed.year, season: parsed.season, episode: parsed.episode, candidate },
+        { key, name: requestName, year: requestYear, season: parsed.season, episode: parsed.episode, candidate },
       ])
       const out = await this.enqueueRequest(signal, () =>
         this.client.requestParsed<ParsedDetail>(
@@ -830,8 +1144,16 @@ export class DeepSeekSyncService {
       )
       if (out.ok && out.value.status === 'ok' && out.value.data) {
         try {
-          this.writeSuccess(item, kind, out.value.data)
-          this.markLatestItemDone(key, 'success')
+          const ipId = this.writeSuccess(item, kind, out.value.data)
+          const label = resolveIpDisplayTitle(db, ipId)
+          this.markLatestItemDone(key, 'success', label ?? undefined)
+          if (COVER_KINDS.has(kind) && this.deps.covers) {
+            try {
+              await this.deps.covers.resolveForIp(ipId)
+            } catch {
+              // 封面源异常忽略
+            }
+          }
         } catch {
           this.failSyncRowOnly(key, kind, 'E_WRITE_FAILED')
           this.markLatestItemDone(key, 'failed')
@@ -887,9 +1209,15 @@ export class DeepSeekSyncService {
       .get(key) as unknown as ItemRow | undefined
   }
 
-  private markLatestItemDone(key: string, status: string): void {
+  private markLatestItemDone(key: string, status: string, label?: string): void {
     const row = this.latestItemRow(key)
-    if (row) this.updateItem(row.run_id, key, { status, stage: 'done' })
+    if (row) {
+      this.updateItem(row.run_id, key, {
+        status,
+        stage: 'done',
+        ...(label !== undefined && label !== '' ? { label } : {}),
+      })
+    }
   }
 
   private materialIdsByPaths(paths: string[]): string[] {
@@ -956,13 +1284,18 @@ export class DeepSeekSyncService {
       else if (item.action === 'skip_garbage') status = 'skipped'
       else if (item.action === 'reuse_ambiguous') status = 'ambiguous'
       const candidates = item.action === 'reuse_ambiguous' ? item.candidatesJson : null
-      insert.run(runId, item.key, item.label, JSON.stringify(item.sourcePaths), item.kind, stage, status, candidates, now)
+      const itemKind = isEp ? 'episode' : item.kind
+      insert.run(runId, item.key, item.label, JSON.stringify(item.sourcePaths), itemKind, stage, status, candidates, now)
     }
   }
 
   private updateItem(runId: string, key: string, patch: ItemPatch): void {
     const sets: string[] = ['updated_at = ?']
     const params: Array<string | number | null> = [this.now()]
+    if (patch.label !== undefined) {
+      sets.push('label = ?')
+      params.push(patch.label)
+    }
     if (patch.kind !== undefined) {
       sets.push('kind = ?')
       params.push(patch.kind)

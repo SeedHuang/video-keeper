@@ -122,7 +122,7 @@ IP 同步中心页（轮询 state / items）
 
 - `library_deepseek_sync.kind` 独立保存分类结果；`status` 保存详情/结果状态（`success / ambiguous / failed / skipped`），两者不互相覆盖。
 - 分类成功但详情失败：保留 `kind`，写 `status='failed'`；增量同步因 `kind` 已有值，只重查详情不重分类。
-- 分类 `unknown`：`kind='unknown'`、`status='skipped'`；增量与全量都跳过、不重复分类；本期 `retry` 集合不含 `skipped`，只有未来显式提供「重新识别」操作才再分类。
+- 分类 `unknown`：`kind='unknown'`、`status='skipped'`；增量跳过、不重复分类；全量同步会将其重新分类一次（用于恢复模型误判），本期 `retry` 集合不含 `skipped`。
 - 增量过滤：
   - 跳过 `status IN ('success','skipped')`；
   - `status='ambiguous'` 不重新请求 DeepSeek，直接复用已存 `candidates_json` 放回待选择列表；
@@ -134,13 +134,14 @@ IP 同步中心页（轮询 state / items）
 
 ### 5.1 阶段一：轻量分类
 
-输入：每批最多 20 个对象，只带 `key`、原始名称、必要线索（年份、文件名形态）。剧集单集不单独分类，随所属 `TVSeries` 根分类；根分类为 `tvseries` 后，其下集对象直接使用单集字段 schema。
+输入：每批最多 20 个对象，带 `key`、原始名称、年份、文件名（有来源文件时）与同名分集集号列表（存在 `episode|...` 对象时）。剧集单集不单独分类，随所属 `TVSeries` 根分类；根分类为 `tvseries` 后，其下集对象直接使用单集字段 schema。
 
 提示词约束：
 
 - 只回答严格 JSON，字段仅 `key` 与 `type`；
 - `type ∈ { movie, tvseries, shortVideo, music, audiobook, unknown }`；这是作品形态枚举：`tvseries` 代表剧集分组根（内容类型差值为 `episode`，叶子写 `content_type='episode'`），`movie/shortVideo/music/audiobook` 对应 Begin 叶子内容类型；分类不返回 `episode`，单集随剧集根归类；
-- 无法判断时返回 `unknown`，严禁猜测；
+- 判定规则：`episodes` 非空或文件名含 `E01 / S01E01 / 第N集` 等集号 → `tvseries`；能对应常见影视剧、网络剧、动漫等作品的中文名，即使缺年份也优先判 `tvseries`（可结合集数/文件/年份线索）；
+- 只有确实无法归入任何类别时才返回 `unknown`，不要仅因缺年份或名称较短就判 `unknown`；不得编造作品信息；
 - 不输出任何解释文字。
 
 分类请求 `max_tokens` 按批大小设置。校验失败处理：
@@ -467,7 +468,7 @@ interface SyncPreviewVM {
   - `status='failed'` 且 `fail_count < 3` 重试；`fail_count >= 3` 跳过直到手动 retry 或全量同步；
   - 无记录、上次取消/中断/未完成对象进入同步；
   - 成功时 `fail_count=0`；失败时 `fail_count = fail_count + 1`。
-- **全量同步**：复用已缓存分类结果（`kind` 非空不重新分类，`unknown` 继续跳过不请求）；仅无分类缓存的对象发分类请求；对所有非 unknown 查询对象重新查详情并覆盖。DeepSeek 配置不可用时拒绝启动。
+- **全量同步**：复用已缓存分类结果（`kind` 非空且非 `unknown` 不重新分类）；`unknown` 清空缓存分类后重新分类（用于恢复误判）；仅无分类缓存的对象发分类请求；对所有非 unknown 查询对象重新查详情并覆盖。DeepSeek 配置不可用时拒绝启动。
 - **重试**：`retry` 创建新 run，仅包含指定旧 run 中可重试项（failed / cancelled / ambiguous / 未完成 pending）；不修改旧 run 计数；旧 run 中已 success 的不重查。
 - 单对象写库使用事务；写库失败该对象标记 failed、`fail_count+1`，不影响其他对象。
 - 收尾 `buildShards` 失败：DB 写入保留、旧分片保留，run.status=`failed`、error=`E_SHARD_BUILD_FAILED`，可通过 retry 重试。
@@ -497,7 +498,7 @@ interface SyncPreviewVM {
 其余必须断言：
 
 - `syncKeyOf` 表驱动：年份缺失 `0000`、季集补零、`|` 转义、全半角/空格/大小写折叠、`E01` 与 `S01E01` 归一结果；同一输入始终同 key。
-- 分类缓存：分类成功/详情失败写 `kind` + `status='failed'`；重跑只请求详情不请求分类；unknown 在增量和全量都不再分类。
+- 分类缓存：分类成功/详情失败写 `kind` + `status='failed'`；重跑只请求详情不请求分类；unknown 增量不再分类，全量会重新分类一次以恢复误判。
 - 增量：跳过 success/skipped；ambiguous 复用 candidates 不发请求；failed `fail_count<3` 重试、达 3 跳过；新增集只查新增集 key；全量复用分类缓存。
 - 批次算法：1/4/5/6/7/20/21 个对象与跨剧集输入按 key 升序切片为每批 5（余数入末批）；截断直接 5→3+2，不原批重试；每子批独立 3 次尝试。
 - 限频：并发恒 1；请求间隔 ≥1.2s；每批最多 3 次尝试、退避 2s→5s；429 `Retry-After` 优先且封顶 30s；请求体含 `max_tokens`。

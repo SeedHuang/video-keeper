@@ -1,6 +1,6 @@
 // src/pages/settings/index.tsx
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, App as AntdApp, Button, Input, Modal } from 'antd'
+import { Alert, App as AntdApp, Button, Input, Modal, Switch } from 'antd'
 import { api } from '@/services/api'
 
 type Row = Record<string, unknown>
@@ -97,6 +97,15 @@ export default function Settings() {
   const [rootSwitchError, setRootSwitchError] = useState('')
   const [rootBusy, setRootBusy] = useState(false)
 
+  const [kugouFallback, setKugouFallback] = useState(false)
+  const [coverBusy, setCoverBusy] = useState(false)
+  const [coverError, setCoverError] = useState('')
+
+  const [tmdb, setTmdb] = useState({ configured: false, persisted: false })
+  const [tmdbInput, setTmdbInput] = useState('')
+  const [tmdbBusy, setTmdbBusy] = useState(false)
+  const [tmdbError, setTmdbError] = useState('')
+
   const [tokenConfigured, setTokenConfigured] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
   const [tokenError, setTokenError] = useState('')
@@ -169,12 +178,32 @@ export default function Settings() {
       }
       const cfg = asRow(await res.json().catch(() => ({})))
       if (!aliveRef.current) return
-      const picked = cfg.resourceRoot ?? asRow(cfg.settings).resourcePath
+      const settingsRow = asRow(cfg.settings)
+      const picked = cfg.resourceRoot ?? settingsRow.resourcePath
       setRoot(typeof picked === 'string' ? picked : '')
+      setKugouFallback(settingsRow.kugouCoverFallback === true)
       setRootSwitchError(asString(cfg.rootSwitchError))
       setRootError('')
     } catch {
       if (aliveRef.current) setRootError('无法读取配置，可重试')
+    }
+  }, [])
+
+  const loadTmdb = useCallback(async () => {
+    try {
+      const res = await api('/api/settings/tmdb')
+      if (!aliveRef.current) return
+      if (res.status === 401) return
+      if (!res.ok) {
+        setTmdbError('TMDB 配置读取失败，可重试')
+        return
+      }
+      const body = asRow(await res.json().catch(() => ({})))
+      if (!aliveRef.current) return
+      setTmdb({ configured: body.configured === true, persisted: body.persisted === true })
+      setTmdbError('')
+    } catch {
+      if (aliveRef.current) setTmdbError('TMDB 配置读取失败，可重试')
     }
   }, [])
 
@@ -229,10 +258,11 @@ export default function Settings() {
     void loadConfig()
     void loadSecrets()
     void loadDeepSeek()
+    void loadTmdb()
     return () => {
       aliveRef.current = false
     }
-  }, [loadConfig, loadSecrets, loadDeepSeek])
+  }, [loadConfig, loadSecrets, loadDeepSeek, loadTmdb])
 
   // ---------- 资源目录 ----------
 
@@ -371,6 +401,90 @@ export default function Settings() {
       if (aliveRef.current) setTokenError('token 没有清除，请稍后重试')
     } finally {
       if (aliveRef.current) setTokenBusy(false)
+    }
+  }
+
+  async function toggleKugouFallback(next: boolean): Promise<void> {
+    if (coverBusy) return
+    const prev = kugouFallback
+    setKugouFallback(next)
+    setCoverBusy(true)
+    setCoverError('')
+    try {
+      const res = await api('/api/config', {
+        method: 'PUT',
+        body: JSON.stringify({ kugouCoverFallback: next }),
+      })
+      const body = asRow(await res.json().catch(() => ({})))
+      if (!aliveRef.current) return
+      if (!res.ok) {
+        setKugouFallback(prev)
+        setCoverError(asString(body.message) || '封面设置保存失败，请稍后重试')
+        return
+      }
+      setKugouFallback(asRow(body.settings).kugouCoverFallback === true)
+      showToast(next ? '已开启酷狗封面兜底' : '已关闭酷狗封面兜底')
+    } catch {
+      if (aliveRef.current) {
+        setKugouFallback(prev)
+        setCoverError('封面设置保存失败，请稍后重试')
+      }
+    } finally {
+      if (aliveRef.current) setCoverBusy(false)
+    }
+  }
+
+  // ---------- TMDB ----------
+
+  async function saveTmdbToken(): Promise<void> {
+    const token = tmdbInput.trim()
+    if (token === '' || tmdbBusy) return
+    setTmdbBusy(true)
+    setTmdbError('')
+    try {
+      const res = await api('/api/settings/tmdb', { method: 'PUT', body: JSON.stringify({ token }) })
+      const body = asRow(await res.json().catch(() => ({})))
+      if (!aliveRef.current) return
+      if (!res.ok) {
+        setTmdbError(asString(body.message) || 'TMDB 配置保存失败，请稍后重试')
+        return
+      }
+      setTmdb({ configured: body.configured === true, persisted: body.persisted === true })
+      setTmdbInput('')
+      showToast('TMDB 读访问令牌已保存')
+    } catch {
+      if (aliveRef.current) setTmdbError('TMDB 配置保存失败，请稍后重试')
+    } finally {
+      if (aliveRef.current) setTmdbBusy(false)
+    }
+  }
+
+  async function clearTmdbToken(): Promise<void> {
+    if (tmdbBusy) return
+    const ok = await confirmDialog({
+      title: '清除 TMDB 读访问令牌',
+      message: '清除后影视封面将不再从 TMDB 获取。',
+      okText: '清除',
+      danger: true,
+    })
+    if (!ok || !aliveRef.current) return
+    setTmdbBusy(true)
+    setTmdbError('')
+    try {
+      const res = await api('/api/settings/tmdb/key', { method: 'DELETE' })
+      const body = asRow(await res.json().catch(() => ({})))
+      if (!aliveRef.current) return
+      if (!res.ok) {
+        setTmdbError(asString(body.message) || 'TMDB 配置清除失败，请稍后重试')
+        return
+      }
+      setTmdb({ configured: body.configured === true, persisted: body.persisted === true })
+      setTmdbInput('')
+      showToast('TMDB 读访问令牌已清除')
+    } catch {
+      if (aliveRef.current) setTmdbError('TMDB 配置清除失败，请稍后重试')
+    } finally {
+      if (aliveRef.current) setTmdbBusy(false)
     }
   }
 
@@ -778,6 +892,93 @@ export default function Settings() {
 
               <div data-testid="settings.deepseek.error">
                 {dsError !== '' ? <Alert className="err-alert" type="error" showIcon message={dsError} /> : null}
+              </div>
+            </div>
+          </section>
+
+          {/* 封面 */}
+          <section className="panel" data-testid="settings.group-cover">
+            <div className="panel-head">
+              <h2>封面</h2>
+            </div>
+            <div className="card-body">
+              <div className="line">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="name">
+                    TMDB 读访问令牌
+                    <span
+                      className={`badge ${tmdb.configured ? 'green' : ''}`}
+                      data-testid="settings.tmdb.status"
+                      style={{ marginLeft: 6 }}
+                    >
+                      {tmdb.configured ? '已配置' : '未配置'}
+                    </span>
+                  </div>
+                  <div className="muted">
+                    用于电影/剧集封面；在 TMDB 申请页面复制 API Read Access Token。令牌经系统加密后单独保存，永不回显明文
+                  </div>
+                  {tmdb.configured && !tmdb.persisted ? (
+                    <div className="hintline" data-testid="settings.tmdb.persisted">
+                      系统加密不可用，TMDB 令牌只在本机本次会话有效（persisted: false）
+                    </div>
+                  ) : null}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Input.Password
+                    data-testid="settings.tmdb.input"
+                    aria-label="TMDB 读访问令牌"
+                    autoComplete="off"
+                    placeholder={tmdb.configured ? '输入新令牌可替换' : 'TMDB Read Access Token'}
+                    value={tmdbInput}
+                    onChange={(event) => setTmdbInput(event.target.value)}
+                    style={{ width: 240 }}
+                  />
+                  <Button
+                    size="small"
+                    autoInsertSpace={false}
+                    data-testid="settings.tmdb.save"
+                    disabled={tmdbBusy}
+                    onClick={() => void saveTmdbToken()}
+                  >
+                    保存
+                  </Button>
+                  {tmdb.configured ? (
+                    <Button
+                      size="small"
+                      autoInsertSpace={false}
+                      danger
+                      data-testid="settings.tmdb.clear"
+                      disabled={tmdbBusy}
+                      onClick={() => void clearTmdbToken()}
+                    >
+                      清除
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+              <div data-testid="settings.tmdb.error">
+                {tmdbError !== '' ? <Alert className="err-alert" type="error" showIcon message={tmdbError} /> : null}
+              </div>
+
+              <div className="line">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="name">酷狗封面兜底</div>
+                  <div className="muted">
+                    音乐/有声书封面依次取本地同目录或内嵌封面、iTunes、MusicBrainz；都找不到且开关打开时才用酷狗公开搜索兜底（默认关闭）
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Switch
+                    data-testid="settings.cover.kugou"
+                    aria-label="酷狗封面兜底"
+                    checked={kugouFallback}
+                    disabled={coverBusy}
+                    onChange={(checked) => void toggleKugouFallback(checked)}
+                  />
+                </div>
+              </div>
+              <div data-testid="settings.cover.error">
+                {coverError !== '' ? <Alert className="err-alert" type="error" showIcon message={coverError} /> : null}
               </div>
             </div>
           </section>

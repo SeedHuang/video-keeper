@@ -91,6 +91,7 @@ const KIND_LABEL: Record<string, string> = {
 const ERROR_TEXT: Record<string, string> = {
   E_DEEPSEEK_UNAUTHORIZED: 'DeepSeek API Key 无效或无权限，已停止本轮',
   E_SHARD_BUILD_FAILED: '分片重建失败，已写入的 IP 数据保留',
+  E_ROOT_UNRESOLVED: '所属作品待选择或未查到，先处理作品根后再重试单集',
   E_INTERRUPTED: '上次运行被中断，已恢复',
   E_REQUEST_LIMIT: '达到本轮请求上限，已停止',
   E_STILL_AMBIGUOUS: '二次查询仍返回多个候选',

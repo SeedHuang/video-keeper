@@ -729,10 +729,20 @@ describe('DeepSeek 同步入口与原著行', () => {
       if (url.includes('/api/library/ips')) return jsonResponse({ items: ips, total: 2, counts: { all: 2 } })
       if (url.includes('/api/library/ip/ip1')) {
         return jsonResponse({
-          ip: { id: 'ip1', kind: 'movie', title: '九门', year: 2026, foreignName: null, overview: null, poster: null, airDate: null },
-          origin: { id: 'o1', title: '九门原著', year: 2010, authors: ['作者甲'] },
+          ip: {
+            id: 'ip1',
+            kind: 'movie',
+            title: '九门',
+            year: 2026,
+            foreignName: 'Jiu Men',
+            overview: '九门简介',
+            poster: null,
+            airDate: '2026-07-30',
+            tags: ['剧情', '奇幻'],
+          },
+          origin: { id: 'o1', title: '九门原著', year: 2010, overview: '原著简介', authors: ['作者甲'] },
           materials: [],
-          credits: [],
+          credits: [{ person_id: 'p1', name: '陈伟霆', role: 'actor', character_name: '张启山', cast_role: 'lead' }],
         })
       }
       if (url.includes('/api/library/ip/ip2')) {
@@ -755,8 +765,15 @@ describe('DeepSeek 同步入口与原著行', () => {
     await waitFor(() => expect(screen.getByTestId('library.drawer-origin')).toHaveTextContent('九门原著'))
     expect(screen.getByTestId('library.drawer-origin')).toHaveTextContent('作者甲')
     expect(screen.getByTestId('library.sec-origin')).not.toHaveAttribute('hidden')
+    // 作品详情补齐全部 IP 信息与角色
+    expect(screen.getByTestId('library.drawer-ip-info')).toHaveTextContent('外文名：Jiu Men')
+    expect(screen.getByTestId('library.drawer-ip-info')).toHaveTextContent('首播：2026-07-30')
+    expect(screen.getByTestId('library.drawer-ip-info')).toHaveTextContent('九门简介')
+    expect(screen.getByTestId('library.drawer-tags')).toHaveTextContent('剧情')
+    expect(screen.getByTestId('library.drawer-credits')).toHaveTextContent('饰 张启山')
 
     fireEvent.click(document.querySelector('[data-open-ip="ip2"]') as HTMLElement)
-    await waitFor(() => expect(screen.getByTestId('library.sec-origin')).toHaveAttribute('hidden'))
+    await waitFor(() => expect(screen.getByTestId('library.drawer-origin')).toHaveTextContent('暂无原著信息'))
+    expect(screen.getByTestId('library.sec-origin')).not.toHaveAttribute('hidden')
   })
 })

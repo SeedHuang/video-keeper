@@ -158,3 +158,18 @@ test('TC-B0-10 config.json 损坏的两级回退 + 只在写成功后广播', ()
   assert.equal(events, 1, '成功写入应广播一次')
   assert.ok(existsSync(join(root, 'config.json')))
 })
+
+test('TC-COVER-CFG 酷狗封面兜底默认关闭，可开关并持久化', () => {
+  const root = newRoot()
+  const svc = createConfigService({ root })
+  assert.equal(DEFAULT_SETTINGS.kugouCoverFallback, false)
+  assert.equal(svc.getSettings().kugouCoverFallback, false)
+  svc.updateSettings({ kugouCoverFallback: true })
+  assert.equal(svc.getSettings().kugouCoverFallback, true)
+  const onDisk = JSON.parse(readFileSync(join(root, 'config.json'), 'utf8')) as { kugouCoverFallback?: boolean }
+  assert.equal(onDisk.kugouCoverFallback, true)
+  const reloaded = createConfigService({ root })
+  assert.equal(reloaded.getSettings().kugouCoverFallback, true)
+  reloaded.updateSettings({ kugouCoverFallback: false })
+  assert.equal(reloaded.getSettings().kugouCoverFallback, false)
+})

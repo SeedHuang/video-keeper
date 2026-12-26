@@ -54,6 +54,27 @@ test('TC-DS-N3 clueFromPath 与垃圾名', () => {
   assert.equal(s.episode, 3)
   assert.equal(clueFromPath('media/video/纪录片.mp4').isEpisode, false)
 
+  // 中文数字季集 / 下划线 / 父目录季集 / 欧美 0day 均按名称模式识别
+  assert.deepEqual(clueFromPath('media/video/九门_第一季_第三集.mp4'), {
+    title: '九门',
+    year: null,
+    season: 1,
+    episode: 3,
+    isEpisode: true,
+  })
+  assert.deepEqual(clueFromPath('media/video/九门/第一季/第03集.mp4'), {
+    title: '九门',
+    year: null,
+    season: 1,
+    episode: 3,
+    isEpisode: true,
+  })
+  const western = clueFromPath('media/video/The.Blacklist.S08E01.1080p.WEB.h264-cakes.mkv')
+  assert.equal(western.title, 'the blacklist')
+  assert.equal(western.season, 8)
+  assert.equal(western.episode, 1)
+  assert.equal(western.isEpisode, true)
+
   assert.equal(isGarbageTitle(''), true)
   assert.equal(isGarbageTitle('123--__'), true)
   assert.equal(isGarbageTitle('a'), true)

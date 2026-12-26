@@ -70,7 +70,7 @@ test('TC-DS-PL2 未绑定文件归组：集文件建根+集，垃圾名 skip_gar
   db.close()
 })
 
-test('TC-DS-PL3 增量/全量过滤：success/skipped 跳过、ambiguous 复用、failed 上限 3、unknown 全量也跳', () => {
+test('TC-DS-PL3 增量/全量过滤：success/skipped 增量跳过、ambiguous 复用、failed 上限 3、unknown 全量重查', () => {
   const { db } = rootWith([
     'media/video/成功片.2020.mp4',
     'media/video/未知片.2020.mp4',
@@ -106,7 +106,9 @@ test('TC-DS-PL3 增量/全量过滤：success/skipped 跳过、ambiguous 复用�
   assert.ok(full.items.some((i) => i.key === keyOf('成功片') && i.action === 'sync'))
   assert.ok(full.items.some((i) => i.key === keyOf('多候选') && i.action === 'sync'))
   assert.ok(full.items.some((i) => i.key === keyOf('失败片') && i.action === 'sync'))
-  assert.equal(full.items.some((i) => i.key === keyOf('未知片')), false, 'unknown 全量也跳过')
+  const revived = full.items.find((i) => i.key === keyOf('未知片'))
+  assert.equal(revived?.action, 'sync', 'unknown 全量重新进入分类')
+  assert.equal(revived?.kind, null, '清空旧分类')
   db.close()
 })
 
@@ -131,7 +133,7 @@ test('TC-DS-PL4 ip_id 映射稳定 key；未绑定文件匹配已有 IP 走 rebi
   db.close()
 })
 
-test('TC-DS-PL5 kind=unknown 且 status=failed：增量与全量都跳过', () => {
+test('TC-DS-PL5 kind=unknown：增量跳过（即使 failed），全量重新进入分类', () => {
   const { db } = rootWith(['media/video/未知失败.2020.mp4'])
   const ipId = (db.prepare('SELECT id FROM library_ip WHERE title = ?').get('未知失败') as { id: string }).id
   const key = syncRootKey('未知失败', 2020)
@@ -144,8 +146,83 @@ test('TC-DS-PL5 kind=unknown 且 status=failed：增量与全量都跳过', () =
   assert.equal(inc.counts.objects, 0)
 
   const full = buildPlan(db, 'full')
-  assert.equal(full.items.some((i) => i.key === key), false, 'unknown 全量也跳过')
-  assert.equal(full.counts.objects, 0)
+  const fullItem = full.items.find((i) => i.key === key)
+  assert.ok(fullItem, '全量保留 unknown 对象以重新分类')
+  assert.equal(fullItem.action, 'sync')
+  assert.equal(fullItem.kind, null, '清空旧分类以便重新分类')
+  assert.equal(full.counts.roots, 1)
+  assert.equal(full.counts.objects, 1)
+  assert.equal(full.estimatedBatches.classify, 1)
+  db.close()
+})
+
+test('TC-DS-PL5b 全量 unknown 剧集根与单集都重新纳入：根待分类、集为 episode 详情', () => {
+  const { db } = rootWith(['media/video/九门.S01E01.mkv', 'media/video/九门.S01E02.mkv'])
+  const rootKey = syncRootKey('九门', null)
+  const ep1 = syncEpisodeKey(rootKey, 1, 1)
+  const ep2 = syncEpisodeKey(rootKey, 1, 2)
+  const rows = db.prepare('SELECT id, season, episode FROM library_ip WHERE kind = ? ORDER BY episode').all('episode') as { id: string; season: number; episode: number }[]
+  const rootIp = (db.prepare("SELECT id FROM library_ip WHERE kind = 'tvseries'").get() as { id: string }).id
+  const ins = db.prepare('INSERT INTO library_deepseek_sync (key, ip_id, kind, status, fail_count, updated_at) VALUES (?,?,?,?,0,1)')
+  ins.run(rootKey, rootIp, 'unknown', 'skipped')
+  ins.run(ep1, rows[0].id, 'unknown', 'skipped')
+  ins.run(ep2, rows[1].id, 'unknown', 'skipped')
+
+  const inc = buildPlan(db, 'incremental')
+  assert.equal(inc.counts.objects, 0, '增量跳过 unknown')
+
+  const full = buildPlan(db, 'full')
+  const rootItem = full.items.find((i) => i.key === rootKey)
+  assert.equal(rootItem?.action, 'sync')
+  assert.equal(rootItem?.kind, null)
+  const epItem = full.items.find((i) => i.key === ep1)
+  assert.equal(epItem?.action, 'sync')
+  assert.equal(epItem?.detailKind, 'episode')
+  assert.equal(full.counts.roots, 1)
+  assert.equal(full.counts.episodes, 2)
+  assert.equal(full.estimatedBatches.classify, 1, '仅剧集根需要重新分类')
+  db.close()
+})
+
+test('TC-DS-PL7 未绑定文件名称模式归组：中文季集/混合命名/父目录都归到同一剧集根', () => {
+  const root = mkdtempSync(join(tmpdir(), 'keeper-plan-name-'))
+  ensureDatabases(root)
+  const db = new DatabaseSync(join(root, 'library.db'))
+  const now = 1
+  const paths = [
+    'media/video/九门_第一季_第三集.mp4',
+    'media/video/九门_第一季_第四集.mp4',
+    'media/video/九门.S01E01.mkv',
+    'media/video/九门/第一季/第02集.mp4',
+    'media/video/The.Blacklist.S08E01.1080p.WEB.h264-cakes.mkv',
+  ]
+  for (const path of paths) {
+    insertPendingFile(db, {
+      relPath: path,
+      kind: 'video',
+      format: path.slice(path.lastIndexOf('.') + 1),
+      size: 10,
+      mtime: now,
+      now,
+    })
+  }
+  const plan = buildPlan(db, 'incremental')
+  const rootKey = syncRootKey('九门', null)
+  assert.equal(plan.counts.roots, 2, '九门一个根 + the blacklist 一个根')
+  assert.equal(plan.counts.episodes, 5, '九门 4 集 + the blacklist 1 集')
+  assert.equal(plan.counts.unboundFiles, 5)
+  const jiMenRoot = plan.items.find((i) => i.key === rootKey)
+  assert.ok(jiMenRoot)
+  assert.equal(jiMenRoot?.ipId, null)
+  assert.equal(jiMenRoot?.materialIds.length, 0)
+  for (const ep of [1, 2, 3, 4]) {
+    const item = plan.items.find((i) => i.key === syncEpisodeKey(rootKey, 1, ep))
+    assert.ok(item, `缺少 S01E0${ep}`)
+    assert.equal(item?.materialIds.length, 1)
+  }
+  const westernRoot = syncRootKey('the blacklist', null)
+  assert.ok(plan.items.some((i) => i.key === westernRoot))
+  assert.ok(plan.items.some((i) => i.key === syncEpisodeKey(westernRoot, 8, 1)))
   db.close()
 })
 

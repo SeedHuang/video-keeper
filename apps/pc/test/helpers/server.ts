@@ -1,5 +1,7 @@
+import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { DeepSeekConfig } from '../../src/main/config/deepseek.ts'
+import { TmdbConfig } from '../../src/main/config/tmdb.ts'
 import type { DeepSeekSyncService } from '../../src/main/library/deepseek-sync/service.ts'
 import type { ImportService } from '../../src/main/library/import.ts'
 import { startServer } from '../../src/main/server/index.ts'
@@ -15,9 +17,11 @@ export async function startTestServer(deps: {
   crawlerSecrets?: CrawlerSecrets
   importService?: ImportService
   deepseek?: DeepSeekConfig
+  tmdb?: TmdbConfig
   getRootSwitchError?: () => string | null
   deepseekSync?: DeepSeekSyncService
 }) {
+  const tmdb = deps.tmdb ?? new TmdbConfig({ dir: join(deps.root, '.test-tmdb'), cipher: null })
   return startServer({
     port: 0,
     retries: 0,
@@ -31,6 +35,7 @@ export async function startTestServer(deps: {
         crawlerSecrets: deps.crawlerSecrets,
         importService: deps.importService,
         deepseek: deps.deepseek,
+        tmdb,
         getRootSwitchError: deps.getRootSwitchError,
         deepseekSync: deps.deepseekSync,
       }),

@@ -26,7 +26,8 @@ test('TC-015 no guess on unknown formats', () => {
   }
   ensureDatabases(root)
   const db = new DatabaseSync(join(root, 'library.db'))
-  for (const name of fixtures) {
+  // 第 1 话 已由新的名称解析器识别为剧集单集，见 TC-NAME-B3；此处验证真正无结构的花絮/电影文件名不建分组
+  for (const name of ['九门 花絮.mkv', '九门.2024.1080p.mkv']) {
     writeFileSync(join(root, 'media', 'video', name), Buffer.alloc(1024))
   }
   scanAll(db, root)

@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Clock } from '../../clock.ts'
 import { ConfigError, type ConfigService } from '../../config/settings.ts'
 import { bindAll } from '../../library/bind.ts'
+import { coverFilePath, mimeOfCoverFile } from '../../library/covers/service.ts'
 import { addCredit, getEffectiveCredits, getPersonDetail, listPeople, removeCredit } from '../../library/people.ts'
 import { getIpDetail, getStats, listFiles, listIps, type LibraryQueryInput } from '../../library/query.ts'
 import { buildShards } from '../../library/shards.ts'
@@ -23,6 +24,8 @@ export interface LibraryDeps {
   deviceId: string
   /** `%USERPROFILE%\.video-keeper\cache\thumbs` */
   cacheDir: string
+  /** 本地封面缓存目录；缺省取 cacheDir 同级的 covers */
+  coversDir?: string
   repoRoot?: string
 }
 
@@ -171,6 +174,22 @@ export function registerLibrary(app: FastifyInstance, deps: LibraryDeps) {
       return { error: 'E_CREDIT_NOT_FOUND' }
     }
     return { ok: true }
+  })
+
+  app.get('/api/library/cover/:id', async (req, reply) => {
+    if (!needAuth(req)) {
+      reply.code(401)
+      return UNAUTHORIZED
+    }
+    const { id } = req.params as { id: string }
+    const coversDir = deps.coversDir ?? join(deps.cacheDir, '..', 'covers')
+    const file = coverFilePath(coversDir, id)
+    if (!file) {
+      reply.code(404)
+      return { error: 'E_COVER_NOT_FOUND' }
+    }
+    reply.type(mimeOfCoverFile(file))
+    return reply.send(createReadStream(file))
   })
 
   app.get('/api/library/thumb', async (req, reply) => {

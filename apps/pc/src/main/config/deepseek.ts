@@ -49,6 +49,32 @@ export interface ChatJsonOptions {
   timeoutMs?: number
 }
 
+export interface DeepSeekWebSearchItem {
+  title: string
+  url: string
+  snippet: string
+  summary: string
+  content: string
+  date: string | null
+  siteName: string | null
+}
+
+export type DeepSeekWebSearchOutcome =
+  | { ok: true; results: DeepSeekWebSearchItem[] }
+  | {
+      ok: false
+      kind: 'not_configured' | 'unauthorized' | 'rate_limited' | 'http' | 'network' | 'timeout' | 'cancelled'
+      status?: number
+    }
+
+export interface DeepSeekWebSearchOptions {
+  query: string
+  count?: number
+  needContent?: boolean
+  signal?: AbortSignal
+  timeoutMs?: number
+}
+
 /** Retry-After 支持秒数或 HTTP 日期；非法返回 null */
 export function parseRetryAfter(value: string | null): number | null {
   if (value === null) return null
@@ -285,6 +311,61 @@ export class DeepSeekConfig {
         return { ok: false, kind: 'timeout', message: '请求超时' }
       }
       return { ok: false, kind: 'network', message: '网络不可达' }
+    }
+  }
+
+  /** 官方网页搜索接口：`POST {baseUrl}/v1/tools/search`，Key 只在本方法内使用 */
+  async searchWeb(opts: DeepSeekWebSearchOptions): Promise<DeepSeekWebSearchOutcome> {
+    this.ensureLoaded()
+    const key = this.memoryKey
+    if (key === null) return { ok: false, kind: 'not_configured' }
+    const query = opts.query.trim()
+    if (query === '') return { ok: true, results: [] }
+    const timeoutSignal = AbortSignal.timeout(opts.timeoutMs ?? 30_000)
+    const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal
+    const base = this.baseUrl.endsWith('/v1') ? this.baseUrl : `${this.baseUrl}/v1`
+    try {
+      const res = await this.fetchImpl(`${base}/tools/search`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          query,
+          count: opts.count ?? 5,
+          need_content: opts.needContent ?? false,
+        }),
+        signal,
+      })
+      if (res.status === 401 || res.status === 403) return { ok: false, kind: 'unauthorized', status: res.status }
+      if (res.status === 429) return { ok: false, kind: 'rate_limited', status: 429 }
+      if (!res.ok) return { ok: false, kind: 'http', status: res.status }
+      const body = (await res.json().catch(() => null)) as { results?: unknown } | null
+      const raw = Array.isArray(body?.results) ? body.results : []
+      const asText = (value: unknown): string => (typeof value === 'string' ? value : '')
+      const results: DeepSeekWebSearchItem[] = []
+      for (const entry of raw) {
+        if (entry === null || typeof entry !== 'object') continue
+        const obj = entry as Record<string, unknown>
+        const title = asText(obj.title).trim()
+        const url = asText(obj.url).trim()
+        if (title === '' && url === '') continue
+        results.push({
+          title,
+          url,
+          snippet: asText(obj.snippet),
+          summary: asText(obj.summary),
+          content: asText(obj.content),
+          date: typeof obj.date === 'string' ? obj.date : null,
+          siteName: typeof obj.site_name === 'string' ? obj.site_name : null,
+        })
+      }
+      return { ok: true, results }
+    } catch (err) {
+      if (opts.signal?.aborted) return { ok: false, kind: 'cancelled' }
+      const name = err instanceof Error ? err.name : ''
+      if (timeoutSignal.aborted || name === 'TimeoutError' || name === 'AbortError') {
+        return { ok: false, kind: 'timeout' }
+      }
+      return { ok: false, kind: 'network' }
     }
   }
 
